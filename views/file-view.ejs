@@ -1,0 +1,51 @@
+<%- include('partials/head', { wide: true }) %>
+<div class="viewer-bar">
+  <div class="viewer-title">
+    <a class="btn btn-sm btn-ghost" href="/submissions/<%= sub.id %>"><%- icon('right') %> الإرسال #<%= sub.id %></a>
+    <span class="viewer-name"><%- icon(file.kind === 'image' ? 'image' : file.kind) %> <%= file.original_name %></span>
+    <span class="muted small"><%= sub.city_name %> / <%= sub.branch_name %> · <%= fmtPeriod(sub.period) %> · <%= fmtSize(file.size) %></span>
+    <% if (file.status !== 'active') { %><span class="tag tag-red"><%= file.status === 'deleted' ? 'محذوف' : 'نسخة مستبدلة' %></span><% } %>
+  </div>
+  <div class="viewer-nav">
+    <% if (count > 1 && pos >= 0) { %>
+      <% if (prev) { %><a class="btn btn-sm" href="/files/<%= prev.id %>/view" data-key-prev><%- icon('right') %> السابق</a><% } else { %><span class="btn btn-sm disabled"><%- icon('right') %> السابق</span><% } %>
+      <span class="muted small"><%= pos + 1 %> / <%= count %></span>
+      <% if (next) { %><a class="btn btn-sm" href="/files/<%= next.id %>/view" data-key-next>التالي <%- icon('left') %></a><% } else { %><span class="btn btn-sm disabled">التالي <%- icon('left') %></span><% } %>
+    <% } %>
+    <a class="btn btn-sm btn-primary" href="/files/<%= file.id %>/raw?download=1"><%- icon('download') %> تنزيل</a>
+  </div>
+</div>
+
+<div class="viewer">
+  <% if (file.kind === 'pdf') { %>
+    <iframe class="pdf-frame" src="/files/<%= file.id %>/raw" title="<%= file.original_name %>"></iframe>
+  <% } else if (file.kind === 'image' && browserImage) { %>
+    <a href="/files/<%= file.id %>/raw" target="_blank" rel="noopener" class="image-view"><img src="/files/<%= file.id %>/raw" alt="<%= file.original_name %>"></a>
+  <% } else if (preview) { %>
+    <% if (preview.names.length > 1) { %>
+      <div class="sheet-tabs">
+        <% preview.names.forEach(function (n, i) { %><a href="?sheet=<%= i %>" class="<%= i === preview.idx ? 'active' : '' %>"><%= n %></a><% }) %>
+      </div>
+    <% } %>
+    <div class="sheet-wrap">
+      <% if (!preview.rows.length) { %><p class="muted pad">الورقة فارغة.</p><% } else { %>
+      <table class="sheet">
+        <thead><tr><th class="rn"></th><% for (let c = 0; c < preview.width; c++) { %><th><%= XLSXcol(c) %></th><% } %></tr></thead>
+        <tbody>
+          <% preview.rows.forEach(function (row, ri) { %>
+            <tr><th class="rn"><%= ri + 1 %></th><% for (let c = 0; c < preview.width; c++) { %><td><%= row[c] ?? '' %></td><% } %></tr>
+          <% }) %>
+        </tbody>
+      </table>
+      <% } %>
+    </div>
+    <% if (preview.truncated) { %><p class="muted small pad">تُعرض أول 500 صف فقط. نزّل الملف لرؤية كامل البيانات.</p><% } %>
+  <% } else { %>
+    <div class="card center-card">
+      <div class="empty-icon"><%- icon(file.kind === 'image' ? 'image' : 'file') %></div>
+      <p class="muted"><%= previewError || 'لا تتوفر معاينة لهذا النوع من الملفات في المتصفح.' %></p>
+      <a class="btn btn-primary" href="/files/<%= file.id %>/raw?download=1"><%- icon('download') %> تنزيل الملف</a>
+    </div>
+  <% } %>
+</div>
+<%- include('partials/foot') %>

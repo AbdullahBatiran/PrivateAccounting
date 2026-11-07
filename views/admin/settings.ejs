@@ -1,0 +1,94 @@
+<%- include('../partials/head', { wide: true }) %>
+<div class="page-head"><h1><%- icon('settings') %> المدن والفروع والتصنيفات</h1></div>
+<p class="muted">الإيقاف بدلاً من الحذف: المدينة أو الفرع الموقوف لا يظهر في نموذج الرفع، لكن ملفاته السابقة تبقى محفوظة وقابلة للتصفح.</p>
+
+<div class="settings-grid">
+  <div class="card">
+    <h2><%- icon('pin') %> المدن</h2>
+    <form method="post" action="/admin/cities" class="inline-add">
+      <input type="hidden" name="_csrf" value="<%= csrf %>">
+      <input name="name" placeholder="اسم المدينة الجديدة" required maxlength="100">
+      <button class="btn btn-primary btn-sm" type="submit"><%- icon('plus') %> إضافة</button>
+    </form>
+    <table class="table compact">
+      <tbody>
+      <% cities.forEach(function (c) { %>
+        <tr class="<%= c.is_active ? '' : 'inactive' %>">
+          <td>
+            <form method="post" action="/admin/cities/<%= c.id %>" class="row-form">
+              <input type="hidden" name="_csrf" value="<%= csrf %>">
+              <input name="name" value="<%= c.name %>" required maxlength="100" aria-label="اسم المدينة">
+              <label class="checkbox small"><input type="checkbox" name="is_active" value="1" <%= c.is_active ? 'checked' : '' %>> نشطة</label>
+              <button class="btn btn-sm btn-ghost" type="submit">حفظ</button>
+              <span class="muted small"><%= c.n %> فرع</span>
+            </form>
+          </td>
+        </tr>
+      <% }) %>
+      <% if (!cities.length) { %><tr><td class="muted">لا توجد مدن بعد — ابدأ بإضافة مدينة.</td></tr><% } %>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2><%- icon('branch') %> الفروع</h2>
+    <% if (cities.length) { %>
+    <form method="post" action="/admin/branches" class="inline-add">
+      <input type="hidden" name="_csrf" value="<%= csrf %>">
+      <select name="city_id" required aria-label="المدينة">
+        <% cities.filter(c => c.is_active).forEach(function (c) { %><option value="<%= c.id %>"><%= c.name %></option><% }) %>
+      </select>
+      <input name="name" placeholder="اسم الفرع الجديد" required maxlength="100">
+      <button class="btn btn-primary btn-sm" type="submit"><%- icon('plus') %> إضافة</button>
+    </form>
+    <% } else { %><p class="muted">أضف مدينة أولاً.</p><% } %>
+    <table class="table compact">
+      <tbody>
+      <% branches.forEach(function (b) { %>
+        <tr class="<%= b.is_active ? '' : 'inactive' %>">
+          <td>
+            <form method="post" action="/admin/branches/<%= b.id %>" class="row-form">
+              <input type="hidden" name="_csrf" value="<%= csrf %>">
+              <select name="city_id" aria-label="المدينة">
+                <% cities.forEach(function (c) { %><option value="<%= c.id %>" <%= c.id === b.city_id ? 'selected' : '' %>><%= c.name %></option><% }) %>
+              </select>
+              <input name="name" value="<%= b.name %>" required maxlength="100" aria-label="اسم الفرع">
+              <label class="checkbox small"><input type="checkbox" name="is_active" value="1" <%= b.is_active ? 'checked' : '' %>> نشط</label>
+              <button class="btn btn-sm btn-ghost" type="submit">حفظ</button>
+              <span class="muted small"><a href="<%= buildUrl('/admin/browse', { branch: b.id }) %>"><%= b.subs %> إرسال</a> · <%= b.users %> مستخدم</span>
+            </form>
+          </td>
+        </tr>
+      <% }) %>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2><%- icon('file') %> أنواع البيانات (التصنيفات)</h2>
+    <form method="post" action="/admin/categories" class="inline-add">
+      <input type="hidden" name="_csrf" value="<%= csrf %>">
+      <input name="name" placeholder="تصنيف جديد" required maxlength="100">
+      <button class="btn btn-primary btn-sm" type="submit"><%- icon('plus') %> إضافة</button>
+    </form>
+    <table class="table compact">
+      <tbody>
+      <% categories.forEach(function (c) { %>
+        <tr class="<%= c.is_active ? '' : 'inactive' %>">
+          <td>
+            <form method="post" action="/admin/categories/<%= c.id %>" class="row-form">
+              <input type="hidden" name="_csrf" value="<%= csrf %>">
+              <input name="sort_order" value="<%= c.sort_order %>" class="tiny" inputmode="numeric" aria-label="الترتيب" title="الترتيب">
+              <input name="name" value="<%= c.name %>" required maxlength="100" aria-label="اسم التصنيف">
+              <label class="checkbox small"><input type="checkbox" name="is_active" value="1" <%= c.is_active ? 'checked' : '' %>> نشط</label>
+              <button class="btn btn-sm btn-ghost" type="submit">حفظ</button>
+              <span class="muted small"><%= c.subs %> إرسال</span>
+            </form>
+          </td>
+        </tr>
+      <% }) %>
+      </tbody>
+    </table>
+  </div>
+</div>
+<%- include('../partials/foot') %>

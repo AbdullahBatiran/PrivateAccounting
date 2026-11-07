@@ -1,0 +1,196 @@
+<%- include('partials/head') %>
+<% const isAdmin = user.isAdmin; %>
+<div class="page-head">
+  <div>
+    <div class="crumbs muted small">
+      <% if (isAdmin) { %>
+        <a href="/admin/browse">تصفح الملفات</a> ‹
+        <a href="<%= buildUrl('/admin/browse', { city: sub.city_id }) %>"><%= sub.city_name %></a> ‹
+        <a href="<%= buildUrl('/admin/browse', { branch: sub.branch_id }) %>"><%= sub.branch_name %></a> ‹
+        <a href="<%= buildUrl('/admin/browse', { branch: sub.branch_id, year: sub.period.slice(0,4), month: Number(sub.period.slice(5)) }) %>"><%= fmtPeriod(sub.period) %></a>
+      <% } else { %>
+        <a href="/my">رفعاتي</a>
+      <% } %>
+    </div>
+    <h1>الإرسال #<%= sub.id %> <span class="muted">— <%= sub.city_name %> / <%= sub.branch_name %> — <%= fmtPeriod(sub.period) %></span></h1>
+  </div>
+  <% if (isAdmin && !sub.deleted_at) { %>
+    <form method="post" action="/submissions/<%= sub.id %>/delete" data-confirm="سيتم نقل الإرسال #<%= sub.id %> وجميع ملفاته إلى سلة المحذوفات. متابعة؟">
+      <input type="hidden" name="_csrf" value="<%= csrf %>">
+      <button class="btn btn-danger-ghost" type="submit"><%- icon('trash') %> حذف الإرسال</button>
+    </form>
+  <% } %>
+</div>
+
+<% if (sub.deleted_at) { %>
+  <div class="alert alert-error deleted-banner">
+    <%- icon('trash') %>
+    <span>هذا الإرسال محذوف — حذفه <b><%= sub.deleted_by_name %></b> في <span dir="ltr"><%= fmtDateTime(sub.deleted_at) %></span></span>
+    <form method="post" action="/submissions/<%= sub.id %>/restore" class="inline"><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="btn btn-sm" type="submit"><%- icon('restore') %> استرجاع</button></form>
+    <form method="post" action="/submissions/<%= sub.id %>/purge" class="inline" data-confirm="حذف نهائي لا يمكن التراجع عنه: سيتم مسح الملفات من الخادم. متابعة؟"><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="btn btn-sm btn-danger" type="submit">حذف نهائي</button></form>
+  </div>
+<% } %>
+
+<div class="detail-layout">
+  <section class="detail-main">
+    <div class="card">
+      <div class="card-head">
+        <h2><%- icon('file') %> الملفات (<%= sub.files.length %>)</h2>
+        <% if (sub.files.length) { %><a class="btn btn-sm btn-ghost" href="/files/<%= sub.files[0].id %>/view"><%- icon('eye') %> استعراض الكل</a><% } %>
+      </div>
+      <% if (!sub.files.length) { %><p class="muted">لا توجد ملفات نشطة في هذا الإرسال.</p><% } %>
+      <div class="file-grid">
+        <% sub.files.forEach(function (file) { %>
+          <div class="file-card kind-<%= file.kind %>">
+            <a class="file-thumb" href="/files/<%= file.id %>/view">
+              <% if (file.kind === 'image' && ['image/jpeg','image/png','image/gif','image/webp'].includes(file.mime)) { %>
+                <img src="/files/<%= file.id %>/raw" alt="" loading="lazy">
+              <% } else { %>
+                <span class="big-icon"><%- icon(file.kind === 'image' ? 'image' : file.kind) %><b><%= KIND_LABELS[file.kind] %></b></span>
+              <% } %>
+            </a>
+            <div class="file-body">
+              <div class="file-name" title="<%= file.original_name %>"><%= file.original_name %></div>
+              <div class="muted small"><%= fmtSize(file.size) %><% if (file.uploaded_by !== sub.uploaded_by) { %> · أضافه <%= file.uploader_name %><% } %></div>
+              <% if (isAdmin && duplicates[file.id]) { %>
+                <div class="dup-warn small"><%- icon('alert') %> نفس الملف موجود في:
+                  <% duplicates[file.id].forEach(function (d) { %><a href="/submissions/<%= d.submission_id %>">#<%= d.submission_id %></a> <% }) %>
+                </div>
+              <% } %>
+              <div class="file-actions">
+                <a class="btn btn-sm" href="/files/<%= file.id %>/view"><%- icon('eye') %> معاينة</a>
+                <a class="btn btn-sm btn-ghost" href="/files/<%= file.id %>/raw?download=1"><%- icon('download') %> تنزيل</a>
+              </div>
+              <% if (isAdmin && !sub.deleted_at) { %>
+                <details class="file-admin">
+                  <summary><%- icon('edit') %> تعديل</summary>
+                  <form method="post" action="/files/<%= file.id %>/rename" class="mini-form">
+                    <input type="hidden" name="_csrf" value="<%= csrf %>">
+                    <input name="name" value="<%= file.original_name %>" maxlength="200" aria-label="اسم الملف">
+                    <button class="btn btn-sm" type="submit">إعادة تسمية</button>
+                  </form>
+                  <form method="post" action="/files/<%= file.id %>/replace" enctype="multipart/form-data" class="mini-form">
+                    <input type="hidden" name="_csrf" value="<%= csrf %>">
+                    <input type="file" name="file" accept="<%= accept %>" required aria-label="الملف البديل">
+                    <button class="btn btn-sm" type="submit">استبدال</button>
+                  </form>
+                  <form method="post" action="/files/<%= file.id %>/delete" data-confirm="حذف الملف &quot;<%= file.original_name %>&quot;؟ (يمكن استرجاعه لاحقاً)">
+                    <input type="hidden" name="_csrf" value="<%= csrf %>">
+                    <button class="btn btn-sm btn-danger-ghost" type="submit"><%- icon('trash') %> حذف الملف</button>
+                  </form>
+                </details>
+              <% } %>
+            </div>
+          </div>
+        <% }) %>
+      </div>
+
+      <% if (isAdmin && !sub.deleted_at) { %>
+        <form method="post" action="/submissions/<%= sub.id %>/files" enctype="multipart/form-data" class="add-files">
+          <input type="hidden" name="_csrf" value="<%= csrf %>">
+          <span><%- icon('plus') %> إضافة ملفات لهذا الإرسال:</span>
+          <input type="file" name="files" multiple accept="<%= accept %>" required>
+          <button class="btn btn-sm" type="submit">إضافة</button>
+        </form>
+      <% } %>
+    </div>
+
+    <% if (isAdmin && sub.oldFiles.length) { %>
+      <div class="card">
+        <h2><%- icon('history') %> نسخ سابقة وملفات محذوفة</h2>
+        <table class="table">
+          <thead><tr><th>الملف</th><th>الحالة</th><th>بواسطة</th><th>التاريخ</th><th></th></tr></thead>
+          <tbody>
+          <% sub.oldFiles.forEach(function (f) { %>
+            <tr>
+              <td><%- icon(f.kind === 'image' ? 'image' : f.kind) %> <%= f.original_name %> <span class="muted small">(<%= fmtSize(f.size) %>)</span></td>
+              <td><span class="tag <%= f.status === 'deleted' ? 'tag-red' : 'tag-grey' %>"><%= f.status === 'deleted' ? 'محذوف' : 'نسخة مستبدلة' %></span></td>
+              <td><%= f.deleted_by_name || '' %></td>
+              <td dir="ltr" class="nowrap"><%= fmtDateTime(f.deleted_at) %></td>
+              <td class="nowrap">
+                <a class="btn btn-sm btn-ghost" href="/files/<%= f.id %>/view"><%- icon('eye') %></a>
+                <a class="btn btn-sm btn-ghost" href="/files/<%= f.id %>/raw?download=1"><%- icon('download') %></a>
+                <% if (f.status === 'deleted' && !sub.deleted_at) { %>
+                  <form method="post" action="/files/<%= f.id %>/restore" class="inline"><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="btn btn-sm" type="submit"><%- icon('restore') %> استرجاع</button></form>
+                <% } %>
+              </td>
+            </tr>
+          <% }) %>
+          </tbody>
+        </table>
+      </div>
+    <% } %>
+
+    <% if (isAdmin) { %>
+      <div class="card">
+        <h2><%- icon('history') %> سجل التغييرات على هذا الإرسال</h2>
+        <%- include('partials/audit-list', { rows: history, compact: true }) %>
+      </div>
+    <% } %>
+  </section>
+
+  <aside class="detail-side">
+    <div class="card">
+      <h2><%- icon('file') %> البيانات</h2>
+      <dl class="meta-list">
+        <div><dt>المدينة / الفرع</dt><dd><%= sub.city_name %> / <%= sub.branch_name %></dd></div>
+        <div><dt>الشهر</dt><dd><%= fmtPeriod(sub.period) %></dd></div>
+        <div><dt>النوع</dt><dd><%= sub.category_name || '—' %></dd></div>
+        <div><dt>المبلغ</dt><dd dir="ltr"><%= sub.amount != null ? fmtAmount(sub.amount) : '—' %></dd></div>
+        <div><dt>ملاحظات</dt><dd class="pre"><%= sub.notes || '—' %></dd></div>
+        <div><dt>رفعه</dt><dd><%= sub.uploader_name %> <span class="muted small" dir="ltr">(<%= sub.uploader_username %>)</span></dd></div>
+        <div><dt>وقت الرفع</dt><dd dir="ltr"><%= fmtDateTime(sub.created_at) %></dd></div>
+        <% if (sub.updated_at) { %><div><dt>آخر تعديل</dt><dd><%= sub.updated_by_name %> · <span dir="ltr"><%= fmtDateTime(sub.updated_at) %></span></dd></div><% } %>
+      </dl>
+      <% if (!isAdmin) { %>
+        <p class="muted small"><%- icon('lock') %> لا يمكن تعديل أو حذف هذا الإرسال. للتصحيح تواصل مع المشرف.</p>
+      <% } %>
+    </div>
+
+    <% if (isAdmin && !sub.deleted_at) { %>
+      <details class="card edit-card">
+        <summary><h2><%- icon('edit') %> تعديل البيانات</h2></summary>
+        <form method="post" action="/submissions/<%= sub.id %>/edit" class="form">
+          <input type="hidden" name="_csrf" value="<%= csrf %>">
+          <label class="field"><span>الفرع</span>
+            <select name="branch_id">
+              <% let found = false; cities.forEach(function (c) { %>
+                <optgroup label="<%= c.name %>">
+                  <% c.branches.forEach(function (b) { if (b.id === sub.branch_id) found = true; %>
+                    <option value="<%= b.id %>" <%= b.id === sub.branch_id ? 'selected' : '' %>><%= b.name %> (<%= c.name %>)</option>
+                  <% }) %>
+                </optgroup>
+              <% }) %>
+              <% if (!found) { %><option value="<%= sub.branch_id %>" selected><%= sub.branch_name %> (موقوف)</option><% } %>
+            </select>
+          </label>
+          <div class="grid-2">
+            <label class="field"><span>الشهر</span>
+              <select name="month">
+                <% MONTHS_AR.forEach(function (m, i) { %><option value="<%= i + 1 %>" <%= Number(sub.period.slice(5)) === i + 1 ? 'selected' : '' %>><%= m %></option><% }) %>
+              </select>
+            </label>
+            <label class="field"><span>السنة</span>
+              <select name="year">
+                <% const sy = Number(sub.period.slice(0,4)); const ylist = years.includes(sy) ? years : [sy].concat(years); ylist.forEach(function (y) { %><option value="<%= y %>" <%= sy === y ? 'selected' : '' %>><%= y %></option><% }) %>
+              </select>
+            </label>
+          </div>
+          <label class="field"><span>النوع</span>
+            <select name="category_id">
+              <option value="">— غير محدد —</option>
+              <% let catFound = !sub.category_id; categories.forEach(function (c) { if (c.id === sub.category_id) catFound = true; %>
+                <option value="<%= c.id %>" <%= c.id === sub.category_id ? 'selected' : '' %>><%= c.name %></option>
+              <% }) %>
+              <% if (!catFound) { %><option value="<%= sub.category_id %>" selected><%= sub.category_name %></option><% } %>
+            </select>
+          </label>
+          <label class="field"><span>المبلغ</span><input name="amount" value="<%= sub.amount ?? '' %>" inputmode="decimal" dir="ltr"></label>
+          <label class="field"><span>ملاحظات</span><textarea name="notes" rows="3" maxlength="2000"><%= sub.notes || '' %></textarea></label>
+          <button class="btn btn-primary" type="submit">حفظ التعديلات</button>
+        </form>
+      </details>
+    <% } %>
+  </aside>
+</div>
+<%- include('partials/foot') %>

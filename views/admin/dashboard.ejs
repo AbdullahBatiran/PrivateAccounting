@@ -1,0 +1,86 @@
+<%- include('../partials/head', { wide: true }) %>
+<div class="page-head">
+  <h1><%- icon('grid') %> لوحة المتابعة</h1>
+  <div class="head-actions">
+    <a class="btn btn-primary" href="/admin/browse"><%- icon('folder') %> تصفح الملفات</a>
+  </div>
+</div>
+
+<% if (needsBranches || needsUsers) { %>
+  <div class="card onboarding">
+    <h2>ابدأ من هنا</h2>
+    <ol class="steps">
+      <li class="<%= needsBranches ? '' : 'done' %>"><%- icon(needsBranches ? 'branch' : 'check') %> <a href="/admin/settings">أضف المدن والفروع</a></li>
+      <li class="<%= needsUsers ? '' : 'done' %>"><%- icon(needsUsers ? 'users' : 'check') %> <a href="/admin/users/new">أنشئ حسابات الأشخاص الذين سيرفعون الملفات واربط كل منهم بفرعه</a></li>
+      <li><%- icon('upload') %> أرسل لكل شخص رابط النظام واسم المستخدم وكلمة المرور المؤقتة</li>
+    </ol>
+  </div>
+<% } %>
+
+<div class="stats">
+  <div class="stat"><div class="stat-n"><%= stats.monthSubs %></div><div class="stat-l">إرسالات <%= fmtPeriod(cur) %></div></div>
+  <div class="stat"><div class="stat-n"><%= stats.todaySubs %></div><div class="stat-l">رفعات آخر 24 ساعة</div></div>
+  <div class="stat <%= missing.length ? 'warn' : 'ok' %>"><div class="stat-n"><%= stats.branches - missing.length %> / <%= stats.branches %></div><div class="stat-l">فروع رفعت هذا الشهر</div></div>
+  <div class="stat"><div class="stat-n"><%= stats.files.n %></div><div class="stat-l">ملف · <%= fmtSize(stats.files.bytes) %></div></div>
+  <div class="stat"><div class="stat-n"><%= stats.users %></div><div class="stat-l">مستخدم رفع نشط</div></div>
+</div>
+
+<div class="card">
+  <div class="card-head">
+    <h2><%- icon('calendar') %> متابعة الرفع الشهري — <%= year %></h2>
+    <form method="get" action="/admin" class="inline-form">
+      <select name="year" data-autosubmit aria-label="السنة">
+        <% years.forEach(function (y) { %><option value="<%= y %>" <%= y === year ? 'selected' : '' %>><%= y %></option><% }) %>
+      </select>
+    </form>
+  </div>
+  <p class="muted small">كل خانة = عدد الإرسالات للفرع في ذلك الشهر. اضغط على أي خانة لفتح ملفاتها.
+    <span class="legend"><i class="lg has"></i> يوجد رفع <i class="lg none"></i> لا يوجد <i class="lg cur"></i> الشهر الحالي</span></p>
+  <% if (!cities.length) { %>
+    <p class="muted">لا توجد فروع. <a href="/admin/settings">أضف الفروع</a></p>
+  <% } else { %>
+  <div class="table-scroll">
+    <table class="grid-table">
+      <thead>
+        <tr><th class="sticky">الفرع</th>
+          <% months.forEach(function (m) { %><th class="<%= m === cur ? 'cur' : '' %>"><a href="<%= buildUrl('/admin/browse', { year: m.slice(0,4), month: Number(m.slice(5)) }) %>"><%= MONTHS_AR[Number(m.slice(5)) - 1] %></a></th><% }) %>
+        </tr>
+      </thead>
+      <tbody>
+        <% cities.forEach(function (c) { %>
+          <tr class="city-row"><th class="sticky" colspan="13"><a href="<%= buildUrl('/admin/browse', { city: c.id, year }) %>"><%- icon('pin') %> <%= c.name %></a></th></tr>
+          <% c.branches.forEach(function (b) { %>
+            <tr>
+              <th class="sticky"><a href="<%= buildUrl('/admin/browse', { branch: b.id, year }) %>"><%= b.name %></a></th>
+              <% months.forEach(function (m) { const n = grid.get(b.id + '|' + m) || 0; const future = m > cur; %>
+                <td class="cell <%= n ? 'has' : (future ? 'future' : 'none') %> <%= m === cur ? 'cur' : '' %>">
+                  <% if (n || !future) { %><a href="<%= buildUrl('/admin/browse', { branch: b.id, year: m.slice(0,4), month: Number(m.slice(5)) }) %>" title="<%= b.name %> — <%= fmtPeriod(m) %>"><%= n || '·' %></a><% } %>
+                </td>
+              <% }) %>
+            </tr>
+          <% }) %>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+  <% } %>
+</div>
+
+<div class="two-col">
+  <div class="card">
+    <h2><%- icon('upload') %> آخر الرفعات</h2>
+    <% if (!recent.length) { %><p class="muted">لا توجد رفعات بعد.</p><% } %>
+    <div class="sub-list compact">
+      <% recent.forEach(function (s) { %><%- include('../partials/sub-row', { s, showUploader: true }) %><% }) %>
+    </div>
+  </div>
+  <div class="card">
+    <h2><%- icon('alert') %> فروع لم ترفع عن <%= fmtPeriod(cur) %> (<%= missing.length %>)</h2>
+    <% if (!missing.length) { %><p class="muted"><%- icon('check') %> جميع الفروع رفعت هذا الشهر.</p><% } else { %>
+      <ul class="missing-list">
+        <% missing.forEach(function (b) { %><li><a href="<%= buildUrl('/admin/browse', { branch: b.id }) %>"><%= b.city_name %> / <%= b.name %></a></li><% }) %>
+      </ul>
+    <% } %>
+  </div>
+</div>
+<%- include('../partials/foot') %>

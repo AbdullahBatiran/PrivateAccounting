@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title><%= typeof title !== 'undefined' ? title + ' — ' : '' %><%= appName %></title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="/static/css/app.css?v=1">
+  <script src="/static/js/app.js?v=1" defer></script>
+</head>
+<body class="<%= typeof bodyClass !== 'undefined' ? bodyClass : '' %>">
+<% if (user) { %>
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="/"><span class="brand-mark"><%- icon('folder') %></span><span class="brand-name"><%= appName %></span></a>
+    <button class="nav-toggle" type="button" data-toggle-nav aria-label="القائمة"><%- icon('menu') %></button>
+    <nav class="nav" id="mainnav">
+      <% const navItem = (href, ic, label, match) => { const active = match ? match.test(path) : path === href; %>
+        <a href="<%= href %>" class="<%= active ? 'active' : '' %>"><%- icon(ic) %><span><%= label %></span></a>
+      <% } %>
+      <% if (user.isAdmin) { %>
+        <% navItem('/admin', 'grid', 'لوحة المتابعة', /^\/admin\/?$/) %>
+        <% navItem('/admin/browse', 'folder', 'تصفح الملفات', /^\/(admin\/browse|submissions|files)/) %>
+        <% navItem('/upload', 'upload', 'رفع', /^\/(upload|uploaded)/) %>
+        <% navItem('/admin/trash', 'trash', 'المحذوفات') %>
+        <% navItem('/admin/audit', 'history', 'سجل التغييرات') %>
+        <% navItem('/admin/users', 'users', 'المستخدمون', /^\/admin\/users/) %>
+        <% navItem('/admin/settings', 'settings', 'الفروع والإعدادات') %>
+      <% } else { %>
+        <% navItem('/upload', 'upload', 'رفع ملفات', /^\/(upload|uploaded)/) %>
+        <% navItem('/my', 'inbox', 'رفعاتي', /^\/(my|submissions|files)/) %>
+      <% } %>
+    </nav>
+    <div class="userbox">
+      <a href="/account/password" class="user-link" title="تغيير كلمة المرور"><%- icon('key') %><span><%= user.full_name %></span><small class="role-pill <%= user.role %>"><%= ROLE_LABELS[user.role] %></small></a>
+      <form method="post" action="/logout" class="inline">
+        <input type="hidden" name="_csrf" value="<%= csrf %>">
+        <button class="btn-icon" type="submit" title="تسجيل الخروج"><%- icon('logout') %></button>
+      </form>
+    </div>
+  </div>
+</header>
+<% } %>
+<main class="<%= typeof wide !== 'undefined' && wide ? 'container wide' : 'container' %>">
+<% if (flash && flash.length) { %>
+  <div class="flashes">
+  <% flash.forEach(function (m) { %>
+    <div class="alert <%= m.type === 'error' ? 'alert-error' : 'alert-success' %>"><%- icon(m.type === 'error' ? 'alert' : 'check') %><span><%= m.message %></span></div>
+  <% }) %>
+  </div>
+<% } %>

@@ -1,0 +1,37 @@
+<%- include('partials/head') %>
+<div class="page-head">
+  <h1><%- icon('inbox') %> رفعاتي</h1>
+  <a class="btn btn-primary" href="/upload"><%- icon('upload') %> رفع جديد</a>
+</div>
+<p class="muted">هذه قائمة بما رفعته أنت فقط، للاطلاع. لا يمكن تعديل أو حذف الملفات بعد رفعها — إذا وجدت خطأً تواصل مع المشرف أو ارفع نسخة صحيحة مع ملاحظة.</p>
+
+<form class="filters card" method="get" action="/my">
+  <% if (branches.length > 1) { %>
+  <label class="field"><span>الفرع</span>
+    <select name="branch"><option value="">الكل</option>
+      <% branches.forEach(function (b) { %><option value="<%= b.id %>" <%= f.branch === b.id ? 'selected' : '' %>><%= b.city_name %> / <%= b.name %></option><% }) %>
+    </select></label>
+  <% } %>
+  <label class="field"><span>السنة</span>
+    <select name="year"><option value="">الكل</option>
+      <% years.forEach(function (y) { %><option value="<%= y %>" <%= f.year === y ? 'selected' : '' %>><%= y %></option><% }) %>
+    </select></label>
+  <label class="field"><span>الشهر</span>
+    <select name="month"><option value="">الكل</option>
+      <% MONTHS_AR.forEach(function (m, i) { %><option value="<%= i + 1 %>" <%= f.month === i + 1 ? 'selected' : '' %>><%= m %></option><% }) %>
+    </select></label>
+  <div class="filter-actions"><button class="btn" type="submit"><%- icon('filter') %> عرض</button></div>
+</form>
+
+<% if (!rows.length) { %>
+  <div class="card center-card"><div class="empty-icon"><%- icon('inbox') %></div><p class="muted">لا توجد رفعات.</p></div>
+<% } else { %>
+  <div class="result-count muted"><%= total %> إرسال</div>
+  <div class="sub-list">
+  <% rows.forEach(function (s) { %>
+    <%- include('partials/sub-row', { s, showUploader: false }) %>
+  <% }) %>
+  </div>
+  <%- include('partials/pagination', { pages, base: '/my', params: { branch: f.branch, year: f.year, month: f.month } }) %>
+<% } %>
+<%- include('partials/foot') %>

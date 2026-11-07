@@ -1,0 +1,99 @@
+<%- include('partials/head') %>
+<div class="page-head">
+  <h1><%- icon('upload') %> رفع ملفات جديدة</h1>
+  <% if (!user.isAdmin) { %><a class="btn btn-ghost" href="/my"><%- icon('inbox') %> رفعاتي السابقة</a><% } %>
+</div>
+
+<% if (!branchCount) { %>
+  <div class="card center-card">
+    <div class="empty-icon"><%- icon('branch') %></div>
+    <% if (user.isAdmin) { %>
+      <h2>لا توجد فروع بعد</h2>
+      <p class="muted">أضف المدن والفروع أولاً.</p>
+      <a class="btn btn-primary" href="/admin/settings">إضافة فروع</a>
+    <% } else { %>
+      <h2>حسابك غير مرتبط بأي فرع</h2>
+      <p class="muted">تواصل مع المشرف لربط حسابك بالفرع الخاص بك.</p>
+    <% } %>
+  </div>
+<% } else { %>
+<form class="card upload-form" method="post" action="/upload" enctype="multipart/form-data" data-upload-form data-max-mb="<%= maxFileMB %>" data-max-files="<%= maxFiles %>" data-accept="<%= accept %>">
+  <input type="hidden" name="_csrf" value="<%= csrf %>">
+  <div class="alert alert-error" data-upload-error <%- error ? '' : 'hidden' %>><%- icon('alert') %><span><%= error || '' %></span></div>
+
+  <div class="grid-3">
+    <label class="field">
+      <span>الفرع <b class="req">*</b></span>
+      <% if (branchCount === 1) { const b = cities[0].branches[0]; %>
+        <input type="hidden" name="branch_id" value="<%= b.id %>">
+        <div class="static-field"><%- icon('branch') %> <%= b.city_name %> / <%= b.name %></div>
+      <% } else { %>
+        <select name="branch_id" required>
+          <option value="">— اختر الفرع —</option>
+          <% cities.forEach(function (c) { %>
+            <optgroup label="<%= c.name %>">
+              <% c.branches.forEach(function (b) { %>
+                <option value="<%= b.id %>" <%= String(form.branch_id) === String(b.id) ? 'selected' : '' %>><%= b.name %> (<%= c.name %>)</option>
+              <% }) %>
+            </optgroup>
+          <% }) %>
+        </select>
+      <% } %>
+    </label>
+    <label class="field">
+      <span>الشهر (الفترة المحاسبية) <b class="req">*</b></span>
+      <select name="period" required>
+        <% periods.forEach(function (p) { %>
+          <option value="<%= p %>" <%= form.period === p ? 'selected' : '' %>><%= fmtPeriod(p) %></option>
+        <% }) %>
+      </select>
+    </label>
+    <label class="field">
+      <span>نوع البيانات</span>
+      <select name="category_id">
+        <option value="">— غير محدد —</option>
+        <% categories.forEach(function (c) { %>
+          <option value="<%= c.id %>" <%= String(form.category_id) === String(c.id) ? 'selected' : '' %>><%= c.name %></option>
+        <% }) %>
+      </select>
+    </label>
+  </div>
+
+  <div class="grid-3">
+    <label class="field">
+      <span>المبلغ الإجمالي (اختياري)</span>
+      <input name="amount" inputmode="decimal" value="<%= form.amount || '' %>" placeholder="0.00" dir="ltr">
+    </label>
+    <label class="field span-2">
+      <span>ملاحظات (اختياري)</span>
+      <input name="notes" value="<%= form.notes || '' %>" maxlength="2000" placeholder="مثال: فواتير الأسبوع الأول">
+    </label>
+  </div>
+
+  <div class="dropzone" data-dropzone>
+    <input id="files" type="file" name="files" multiple accept="<%= accept %>" data-file-input>
+    <div class="dz-inner">
+      <div class="dz-icon"><%- icon('upload') %></div>
+      <div class="dz-title">اسحب الملفات وأفلتها هنا</div>
+      <div class="muted">أو</div>
+      <div class="dz-buttons">
+        <label for="files" class="btn btn-primary"><%- icon('folder') %> اختيار ملفات</label>
+        <label class="btn btn-ghost camera-btn"><%- icon('image') %> التقاط صورة
+          <input type="file" name="files" accept="image/*" capture="environment" data-file-input hidden>
+        </label>
+      </div>
+      <div class="muted small">المسموح: <%= allowedLabel %> — حتى <%= maxFileMB %> م.ب للملف، و<%= maxFiles %> ملفاً في المرة</div>
+    </div>
+  </div>
+  <ul class="selected-files" data-file-list hidden></ul>
+
+  <div class="progress" data-progress hidden><div class="progress-bar" data-progress-bar></div><span data-progress-text></span></div>
+
+  <div class="alert alert-warn"><%- icon('lock') %><span>تنبيه: بعد الرفع <b>لا يمكن تعديل الملفات أو حذفها</b> من حسابك. تأكد من اختيار الفرع والشهر والملفات الصحيحة قبل الإرسال.</span></div>
+
+  <div class="form-actions">
+    <button class="btn btn-primary btn-lg" type="submit" data-submit><%- icon('upload') %> رفع الملفات</button>
+  </div>
+</form>
+<% } %>
+<%- include('partials/foot') %>

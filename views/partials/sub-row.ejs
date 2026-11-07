@@ -1,0 +1,23 @@
+<article class="sub-row">
+  <a class="sub-main" href="/submissions/<%= s.id %>">
+    <div class="sub-period"><span class="m"><%= MONTHS_AR[Number(s.period.slice(5)) - 1] %></span><span class="y"><%= s.period.slice(0, 4) %></span></div>
+    <div class="sub-info">
+      <div class="sub-title">
+        <span class="sub-id">#<%= s.id %></span>
+        <strong><%= s.city_name %> / <%= s.branch_name %></strong>
+        <% if (s.category_name) { %><span class="tag"><%= s.category_name %></span><% } %>
+        <% if (s.amount != null) { %><span class="amount" dir="ltr"><%= fmtAmount(s.amount) %></span><% } %>
+      </div>
+      <div class="sub-meta muted small">
+        <% if (showUploader) { %><span><%- icon('users') %> <%= s.uploader_name %></span><% } %>
+        <span dir="ltr"><%- icon('calendar') %> <%= fmtDateTime(s.created_at) %></span>
+        <% if (s.updated_at) { %><span class="edited" title="آخر تعديل: <%= fmtDateTime(s.updated_at) %>"><%- icon('edit') %> معدّل</span><% } %>
+        <% if (s.notes) { %><span class="notes"><%= s.notes %></span><% } %>
+      </div>
+    </div>
+  </a>
+  <div class="sub-files">
+    <% s.files.forEach(function (file) { %><%- include('file-chip', { file }) %><% }) %>
+    <% if (!s.files.length) { %><span class="muted small">لا توجد ملفات</span><% } %>
+  </div>
+</article>

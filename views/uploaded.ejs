@@ -1,0 +1,24 @@
+<%- include('partials/head') %>
+<div class="card narrow center-card">
+  <div class="empty-icon success"><%- icon('check') %></div>
+  <h1>تم الرفع بنجاح</h1>
+  <p class="muted">رقم الإرسال المرجعي</p>
+  <div class="ref-number">#<%= sub.id %></div>
+  <dl class="meta-list">
+    <div><dt>الفرع</dt><dd><%= sub.city_name %> / <%= sub.branch_name %></dd></div>
+    <div><dt>الشهر</dt><dd><%= fmtPeriod(sub.period) %></dd></div>
+    <% if (sub.category_name) { %><div><dt>النوع</dt><dd><%= sub.category_name %></dd></div><% } %>
+    <% if (sub.amount != null) { %><div><dt>المبلغ</dt><dd dir="ltr"><%= fmtAmount(sub.amount) %></dd></div><% } %>
+    <div><dt>الوقت</dt><dd dir="ltr"><%= fmtDateTime(sub.created_at) %></dd></div>
+  </dl>
+  <ul class="plain-list">
+    <% files.forEach(function (f) { %>
+      <li><%- icon(f.kind === 'image' ? 'image' : f.kind) %> <%= f.original_name %> <span class="muted small">(<%= fmtSize(f.size) %>)</span></li>
+    <% }) %>
+  </ul>
+  <div class="form-actions center">
+    <a class="btn btn-primary" href="/upload"><%- icon('plus') %> رفع ملفات أخرى</a>
+    <a class="btn btn-ghost" href="<%= user.isAdmin ? '/submissions/' + sub.id : '/my' %>"><%- icon('inbox') %> <%= user.isAdmin ? 'عرض الإرسال' : 'رفعاتي' %></a>
+  </div>
+</div>
+<%- include('partials/foot') %>

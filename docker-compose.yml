@@ -1,0 +1,34 @@
+# تشغيل على خادم (VPS) مع HTTPS تلقائي عبر Caddy
+# 1) انسخ .env.example إلى .env وضع اسم النطاق
+# 2) docker compose up -d --build
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      PORT: "3000"
+      TRUST_PROXY: "true"
+      SECURE_COOKIES: "true"
+      APP_TZ: ${APP_TZ:-Asia/Riyadh}
+      APP_NAME: ${APP_NAME:-نظام الملفات المحاسبية}
+    volumes:
+      - ./data:/app/data
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app
+
+volumes:
+  caddy_data:
+  caddy_config:

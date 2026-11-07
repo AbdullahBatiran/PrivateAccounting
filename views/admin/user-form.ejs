@@ -1,0 +1,60 @@
+<%- include('../partials/head') %>
+<div class="page-head">
+  <h1><%- icon('users') %> <%= title %></h1>
+  <a class="btn btn-ghost" href="/admin/users"><%- icon('right') %> رجوع</a>
+</div>
+<% const selected = new Set((form.branch_ids || []).map(Number)); %>
+<form class="card form" method="post" action="<%= editUser ? '/admin/users/' + editUser.id : '/admin/users/new' %>">
+  <input type="hidden" name="_csrf" value="<%= csrf %>">
+  <% if (error) { %><div class="alert alert-error"><%- icon('alert') %><span><%= error %></span></div><% } %>
+  <div class="grid-2">
+    <label class="field"><span>الاسم الكامل <b class="req">*</b></span><input name="full_name" value="<%= form.full_name || '' %>" required maxlength="100"></label>
+    <label class="field"><span>اسم المستخدم (للدخول، بالإنجليزية) <b class="req">*</b></span>
+      <input name="username" value="<%= form.username || '' %>" dir="ltr" autocapitalize="none" spellcheck="false" <%= editUser ? 'disabled' : 'required' %> pattern="[a-zA-Z0-9._-]{3,50}">
+    </label>
+  </div>
+  <div class="grid-2">
+    <fieldset class="field">
+      <span>الدور</span>
+      <label class="radio"><input type="radio" name="role" value="uploader" <%= form.role !== 'admin' ? 'checked' : '' %> data-role> مستخدم رفع — يرفع لفروعه فقط، ويرى ما رفعه هو فقط، ولا يستطيع التعديل أو الحذف</label>
+      <label class="radio"><input type="radio" name="role" value="admin" <%= form.role === 'admin' ? 'checked' : '' %> data-role> مشرف — يرى كل الملفات ويعدّل ويحذف ويدير المستخدمين</label>
+    </fieldset>
+    <% if (!editUser) { %>
+      <label class="field"><span>كلمة مرور مؤقتة (8 أحرف على الأقل) <b class="req">*</b></span>
+        <div class="input-row"><input name="password" dir="ltr" minlength="8" required autocomplete="off" data-password><button class="btn btn-sm" type="button" data-generate-password>توليد</button></div>
+        <small class="muted">سيُطلب من المستخدم تغييرها عند أول دخول.</small>
+      </label>
+    <% } else { %>
+      <label class="checkbox field"><input type="checkbox" name="is_active" value="1" <%= form.is_active ? 'checked' : '' %>> الحساب نشط (إلغاء التحديد يوقف الدخول فوراً)</label>
+    <% } %>
+  </div>
+  <% if (!editUser) { %><input type="hidden" name="is_active" value="1"><% } %>
+
+  <fieldset class="field branch-picker" data-branch-picker>
+    <span>الفروع المسموح له الرفع إليها <small class="muted">(للمستخدم العادي)</small></span>
+    <% if (!cities.length) { %><p class="muted">لا توجد فروع بعد. <a href="/admin/settings">أضف الفروع أولاً</a></p><% } %>
+    <div class="branch-groups">
+    <% cities.forEach(function (c) { %>
+      <div class="branch-group">
+        <div class="bg-title"><%- icon('pin') %> <%= c.name %></div>
+        <% c.branches.forEach(function (b) { %>
+          <label class="checkbox <%= b.is_active && b.city_active ? '' : 'muted' %>"><input type="checkbox" name="branch_ids" value="<%= b.id %>" <%= selected.has(b.id) ? 'checked' : '' %>> <%= b.name %><%= b.is_active && b.city_active ? '' : ' (موقوف)' %></label>
+        <% }) %>
+      </div>
+    <% }) %>
+    </div>
+  </fieldset>
+  <div class="form-actions"><button class="btn btn-primary" type="submit">حفظ</button></div>
+</form>
+
+<% if (editUser) { %>
+  <form class="card form" method="post" action="/admin/users/<%= editUser.id %>/password" data-confirm="تعيين كلمة مرور مؤقتة جديدة لهذا المستخدم؟ سيتم تسجيل خروجه من كل الأجهزة.">
+    <input type="hidden" name="_csrf" value="<%= csrf %>">
+    <h2><%- icon('key') %> إعادة تعيين كلمة المرور</h2>
+    <label class="field"><span>كلمة مرور مؤقتة جديدة</span>
+      <div class="input-row"><input name="password" dir="ltr" minlength="8" required autocomplete="off" data-password><button class="btn btn-sm" type="button" data-generate-password>توليد</button></div>
+    </label>
+    <div class="form-actions"><button class="btn" type="submit">تعيين</button></div>
+  </form>
+<% } %>
+<%- include('../partials/foot') %>

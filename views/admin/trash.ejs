@@ -1,0 +1,59 @@
+<%- include('../partials/head', { wide: true }) %>
+<div class="page-head"><h1><%- icon('trash') %> سلة المحذوفات</h1></div>
+<p class="muted">العناصر المحذوفة تبقى هنا ويمكن استرجاعها. الحذف النهائي يمسح الملفات من الخادم ولا يمكن التراجع عنه، ويبقى مسجلاً في سجل التغييرات.</p>
+
+<div class="card">
+  <h2>إرسالات محذوفة (<%= subs.total %>)</h2>
+  <% if (!subs.rows.length) { %><p class="muted">لا توجد إرسالات محذوفة.</p><% } else { %>
+  <div class="table-scroll">
+  <table class="table">
+    <thead><tr><th>#</th><th>الفرع</th><th>الشهر</th><th>رفعه</th><th>الملفات</th><th>حذفه</th><th>وقت الحذف</th><th></th></tr></thead>
+    <tbody>
+      <% subs.rows.forEach(function (s) { %>
+        <tr>
+          <td><a href="/submissions/<%= s.id %>">#<%= s.id %></a></td>
+          <td><%= s.city_name %> / <%= s.branch_name %></td>
+          <td><%= fmtPeriod(s.period) %></td>
+          <td><%= s.uploader_name %></td>
+          <td><%= s.files.length %></td>
+          <td><%= s.deleted_by_name %></td>
+          <td dir="ltr" class="nowrap"><%= fmtDateTime(s.deleted_at) %></td>
+          <td class="nowrap">
+            <form method="post" action="/submissions/<%= s.id %>/restore" class="inline"><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="btn btn-sm" type="submit"><%- icon('restore') %> استرجاع</button></form>
+            <form method="post" action="/submissions/<%= s.id %>/purge" class="inline" data-confirm="حذف نهائي للإرسال #<%= s.id %> وملفاته من الخادم؟ لا يمكن التراجع."><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="btn btn-sm btn-danger" type="submit">حذف نهائي</button></form>
+          </td>
+        </tr>
+      <% }) %>
+    </tbody>
+  </table>
+  </div>
+  <%- include('../partials/pagination', { pages: subs.pages, base: '/admin/trash', params: {} }) %>
+  <% } %>
+</div>
+
+<div class="card">
+  <h2>ملفات محذوفة من إرسالات قائمة (<%= files.length %>)</h2>
+  <% if (!files.length) { %><p class="muted">لا توجد ملفات محذوفة.</p><% } else { %>
+  <div class="table-scroll">
+  <table class="table">
+    <thead><tr><th>الملف</th><th>الإرسال</th><th>الفرع</th><th>حذفه</th><th>وقت الحذف</th><th></th></tr></thead>
+    <tbody>
+      <% files.forEach(function (fl) { %>
+        <tr>
+          <td><%- icon(fl.kind === 'image' ? 'image' : fl.kind) %> <a href="/files/<%= fl.id %>/view"><%= fl.original_name %></a></td>
+          <td><a href="/submissions/<%= fl.submission_id %>">#<%= fl.submission_id %></a> · <%= fmtPeriod(fl.period) %></td>
+          <td><%= fl.city_name %> / <%= fl.branch_name %></td>
+          <td><%= fl.deleted_by_name %></td>
+          <td dir="ltr" class="nowrap"><%= fmtDateTime(fl.deleted_at) %></td>
+          <td class="nowrap">
+            <form method="post" action="/files/<%= fl.id %>/restore" class="inline"><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="btn btn-sm" type="submit"><%- icon('restore') %> استرجاع</button></form>
+            <form method="post" action="/files/<%= fl.id %>/purge" class="inline" data-confirm="حذف نهائي للملف من الخادم؟ لا يمكن التراجع."><input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="back" value="/admin/trash"><button class="btn btn-sm btn-danger" type="submit">حذف نهائي</button></form>
+          </td>
+        </tr>
+      <% }) %>
+    </tbody>
+  </table>
+  </div>
+  <% } %>
+</div>
+<%- include('../partials/foot') %>

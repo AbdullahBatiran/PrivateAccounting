@@ -1,0 +1,11 @@
+<% if (pages > 1) { %>
+<nav class="pagination" aria-label="الصفحات">
+  <% const cur = locals.page || (locals.f && f.page) || 1; %>
+  <% const link = (p) => buildUrl(base, Object.assign({}, params, { page: p })); %>
+  <% if (cur > 1) { %><a href="<%= link(cur - 1) %>"><%- icon('right') %> السابق</a><% } %>
+  <% for (let p = Math.max(1, cur - 3); p <= Math.min(pages, cur + 3); p++) { %>
+    <a href="<%= link(p) %>" class="<%= p === cur ? 'current' : '' %>"><%= p %></a>
+  <% } %>
+  <% if (cur < pages) { %><a href="<%= link(cur + 1) %>">التالي <%- icon('left') %></a><% } %>
+</nav>
+<% } %>

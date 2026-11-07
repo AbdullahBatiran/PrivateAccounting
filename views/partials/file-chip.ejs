@@ -1,0 +1,3 @@
+<a class="file-chip kind-<%= file.kind %>" href="/files/<%= file.id %>/view" title="<%= file.original_name %> — <%= fmtSize(file.size) %>">
+  <%- icon(file.kind === 'image' ? 'image' : file.kind) %><span><%= file.original_name %></span>
+</a>

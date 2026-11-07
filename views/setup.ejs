@@ -1,0 +1,21 @@
+<%- include('partials/head', { bodyClass: 'auth-page' }) %>
+<div class="auth-wrap">
+  <div class="auth-card wide">
+    <div class="auth-logo"><%- icon('lock') %></div>
+    <h1>الإعداد الأولي</h1>
+    <p class="muted">أنشئ حساب المشرف الأول. رمز الإعداد مطبوع في نافذة تشغيل الخادم (Terminal).</p>
+    <% if (error) { %><div class="alert alert-error"><%- icon('alert') %><span><%= error %></span></div><% } %>
+    <form method="post" action="/setup" class="form">
+      <input type="hidden" name="_csrf" value="<%= csrf %>">
+      <label class="field"><span>رمز الإعداد</span><input name="code" required inputmode="numeric" dir="ltr" autocomplete="one-time-code"></label>
+      <label class="field"><span>الاسم الكامل</span><input name="full_name" value="<%= form.full_name || '' %>" required></label>
+      <label class="field"><span>اسم المستخدم (بالإنجليزية)</span><input name="username" value="<%= form.username || '' %>" required dir="ltr" autocapitalize="none" pattern="[a-zA-Z0-9._-]{3,50}"></label>
+      <div class="grid-2">
+        <label class="field"><span>كلمة المرور</span><input name="password" type="password" minlength="8" required dir="ltr" autocomplete="new-password"></label>
+        <label class="field"><span>تأكيد كلمة المرور</span><input name="password2" type="password" minlength="8" required dir="ltr" autocomplete="new-password"></label>
+      </div>
+      <button class="btn btn-primary btn-block" type="submit">إنشاء حساب المشرف</button>
+    </form>
+  </div>
+</div>
+<%- include('partials/foot') %>

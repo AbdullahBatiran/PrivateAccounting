@@ -1,0 +1,23 @@
+<%- include('partials/head', { bodyClass: 'auth-page' }) %>
+<div class="auth-wrap">
+  <div class="auth-card">
+    <div class="auth-logo"><%- icon('folder') %></div>
+    <h1><%= appName %></h1>
+    <p class="muted">سجّل الدخول للمتابعة</p>
+    <% if (error) { %><div class="alert alert-error"><%- icon('alert') %><span><%= error %></span></div><% } %>
+    <form method="post" action="/login" class="form">
+      <input type="hidden" name="_csrf" value="<%= csrf %>">
+      <input type="hidden" name="next" value="<%= next %>">
+      <label class="field">
+        <span>اسم المستخدم</span>
+        <input name="username" value="<%= username %>" autocomplete="username" required autofocus dir="ltr" autocapitalize="none" spellcheck="false">
+      </label>
+      <label class="field">
+        <span>كلمة المرور</span>
+        <input name="password" type="password" autocomplete="current-password" required dir="ltr">
+      </label>
+      <button class="btn btn-primary btn-block" type="submit">دخول</button>
+    </form>
+  </div>
+</div>
+<%- include('partials/foot') %>

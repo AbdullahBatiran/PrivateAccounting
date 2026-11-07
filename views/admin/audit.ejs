@@ -1,0 +1,31 @@
+<%- include('../partials/head', { wide: true }) %>
+<div class="page-head"><h1><%- icon('history') %> سجل التغييرات</h1></div>
+<p class="muted">يُسجَّل هنا كل رفع وتعديل وحذف واسترجاع، ومن قام به ومتى. هذا السجل لا يمكن تعديله أو حذفه من داخل النظام.</p>
+
+<form class="filters card" method="get" action="/admin/audit">
+  <label class="field"><span>العرض</span>
+    <select name="scope" data-autosubmit>
+      <option value="changes" <%= fl.scope === 'changes' ? 'selected' : '' %>>التغييرات فقط</option>
+      <option value="access" <%= fl.scope === 'access' ? 'selected' : '' %>>الدخول والتنزيلات</option>
+      <option value="all" <%= fl.scope === 'all' ? 'selected' : '' %>>كل الأحداث</option>
+    </select></label>
+  <label class="field"><span>الإجراء</span>
+    <select name="action" data-autosubmit><option value="">الكل</option>
+      <% Object.keys(ACTION_LABELS).forEach(function (a) { %><option value="<%= a %>" <%= fl.action === a ? 'selected' : '' %>><%= ACTION_LABELS[a] %></option><% }) %>
+    </select></label>
+  <label class="field"><span>المستخدم</span>
+    <select name="user" data-autosubmit><option value="">الكل</option>
+      <% users.forEach(function (u) { %><option value="<%= u.id %>" <%= fl.user === u.id ? 'selected' : '' %>><%= u.full_name %></option><% }) %>
+    </select></label>
+  <label class="field"><span>من تاريخ</span><input type="date" name="from" value="<%= fl.from %>"></label>
+  <label class="field"><span>إلى تاريخ</span><input type="date" name="to" value="<%= fl.to %>"></label>
+  <label class="field"><span>رقم الإرسال</span><input name="submission" value="<%= fl.submission || '' %>" inputmode="numeric" placeholder="#"></label>
+  <div class="filter-actions"><button class="btn" type="submit"><%- icon('filter') %> عرض</button></div>
+</form>
+
+<div class="card">
+  <div class="result-count muted"><%= total %> حدث</div>
+  <%- include('../partials/audit-list', { rows, compact: false, ACTION_LABELS }) %>
+  <%- include('../partials/pagination', { pages, page, base: '/admin/audit', params: { scope: fl.scope, action: fl.action, user: fl.user, from: fl.from, to: fl.to, submission: fl.submission } }) %>
+</div>
+<%- include('../partials/foot') %>

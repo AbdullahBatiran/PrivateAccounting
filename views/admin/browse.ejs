@@ -1,0 +1,97 @@
+<%- include('../partials/head', { wide: true }) %>
+<% const keep = { year: f.year, month: f.month, category: f.category, uploader: f.uploader, kind: f.kind, q: f.q, sort: f.sort === 'period_desc' ? '' : f.sort }; %>
+<% const exportParams = Object.assign({}, keep, { city: f.city, branch: f.branch }); %>
+<div class="page-head">
+  <h1><%- icon('folder') %> تصفح الملفات
+    <% if (selectedBranch) { %><span class="muted">— <%= selectedBranch.city_name %> / <%= selectedBranch.name %></span>
+    <% } else if (selectedCity) { %><span class="muted">— <%= selectedCity.name %></span><% } %>
+    <% if (f.year || f.month) { %><span class="muted">— <%= f.month ? MONTHS_AR[f.month - 1] : '' %> <%= f.year || '' %></span><% } %>
+  </h1>
+  <div class="head-actions">
+    <a class="btn" href="<%= buildUrl('/admin/export.zip', exportParams) %>" data-confirm-zip="<%= total %>"><%- icon('zip') %> تنزيل الملفات (ZIP)</a>
+    <a class="btn btn-ghost" href="<%= buildUrl('/admin/export.xlsx', exportParams) %>"><%- icon('excel') %> تصدير القائمة Excel</a>
+  </div>
+</div>
+
+<div class="browse-layout">
+  <aside class="tree card">
+    <div class="tree-head"><%- icon('pin') %> المدن والفروع</div>
+    <a class="tree-item <%= !f.city && !f.branch ? 'active' : '' %>" href="<%= buildUrl('/admin/browse', keep) %>"><span>الكل</span><b><%= treeTotal %></b></a>
+    <% tree.forEach(function (c) { const open = f.city === c.id || c.branches.some(b => b.id === f.branch); %>
+      <details class="tree-city" <%= open || tree.length <= 6 ? 'open' : '' %>>
+        <summary class="tree-item city <%= f.city === c.id && !f.branch ? 'active' : '' %>">
+          <a href="<%= buildUrl('/admin/browse', Object.assign({}, keep, { city: c.id })) %>"><%- icon('pin') %> <%= c.name %></a><b><%= c.n %></b>
+        </summary>
+        <% c.branches.forEach(function (b) { %>
+          <a class="tree-item branch <%= f.branch === b.id ? 'active' : '' %> <%= b.n ? '' : 'empty' %>" href="<%= buildUrl('/admin/browse', Object.assign({}, keep, { branch: b.id })) %>">
+            <span><%- icon('branch') %> <%= b.name %><% if (!b.is_active) { %> <small class="muted">(موقوف)</small><% } %></span><b><%= b.n %></b>
+          </a>
+        <% }) %>
+      </details>
+    <% }) %>
+    <% if (!tree.length) { %><p class="muted small pad">لا توجد فروع. <a href="/admin/settings">أضف فروعاً</a></p><% } %>
+  </aside>
+
+  <section class="browse-main">
+    <form class="filters card" method="get" action="/admin/browse">
+      <% if (f.branch) { %><input type="hidden" name="branch" value="<%= f.branch %>"><% } else if (f.city) { %><input type="hidden" name="city" value="<%= f.city %>"><% } %>
+      <label class="field"><span>السنة</span>
+        <select name="year" data-autosubmit><option value="">كل السنوات</option>
+          <% years.forEach(function (y) { %><option value="<%= y %>" <%= f.year === y ? 'selected' : '' %>><%= y %></option><% }) %>
+        </select></label>
+      <label class="field"><span>الشهر</span>
+        <select name="month" data-autosubmit><option value="">كل الأشهر</option>
+          <% MONTHS_AR.forEach(function (m, i) { %><option value="<%= i + 1 %>" <%= f.month === i + 1 ? 'selected' : '' %>><%= String(i + 1).padStart(2, '0') %> - <%= m %></option><% }) %>
+        </select></label>
+      <label class="field"><span>النوع</span>
+        <select name="category" data-autosubmit><option value="">الكل</option>
+          <% categories.forEach(function (c) { %><option value="<%= c.id %>" <%= f.category === c.id ? 'selected' : '' %>><%= c.name %></option><% }) %>
+        </select></label>
+      <label class="field"><span>رفعه</span>
+        <select name="uploader" data-autosubmit><option value="">الكل</option>
+          <% uploaders.forEach(function (u) { %><option value="<%= u.id %>" <%= f.uploader === u.id ? 'selected' : '' %>><%= u.full_name %><%= u.is_active ? '' : ' (موقوف)' %></option><% }) %>
+        </select></label>
+      <label class="field"><span>صيغة الملف</span>
+        <select name="kind" data-autosubmit><option value="">الكل</option>
+          <% Object.keys(KIND_LABELS).forEach(function (k) { %><option value="<%= k %>" <%= f.kind === k ? 'selected' : '' %>><%= KIND_LABELS[k] %></option><% }) %>
+        </select></label>
+      <label class="field"><span>الترتيب</span>
+        <select name="sort" data-autosubmit>
+          <option value="period_desc" <%= f.sort === 'period_desc' ? 'selected' : '' %>>الشهر: الأحدث أولاً</option>
+          <option value="period_asc" <%= f.sort === 'period_asc' ? 'selected' : '' %>>الشهر: الأقدم أولاً</option>
+          <option value="created_desc" <%= f.sort === 'created_desc' ? 'selected' : '' %>>وقت الرفع: الأحدث</option>
+          <option value="created_asc" <%= f.sort === 'created_asc' ? 'selected' : '' %>>وقت الرفع: الأقدم</option>
+          <option value="branch" <%= f.sort === 'branch' ? 'selected' : '' %>>حسب الفرع</option>
+        </select></label>
+      <label class="field grow"><span>بحث</span>
+        <input name="q" value="<%= f.q %>" placeholder="اسم ملف، ملاحظة، أو رقم إرسال"></label>
+      <div class="filter-actions">
+        <button class="btn" type="submit"><%- icon('search') %> بحث</button>
+        <% if (f.year || f.month || f.category || f.uploader || f.kind || f.q) { %><a class="btn btn-ghost" href="<%= buildUrl('/admin/browse', { city: f.city, branch: f.branch }) %>"><%- icon('x') %> مسح</a><% } %>
+      </div>
+    </form>
+
+    <% if (f.year) { %>
+      <div class="month-strip">
+        <% MONTHS_AR.forEach(function (m, i) { %>
+          <a href="<%= buildUrl('/admin/browse', Object.assign({}, keep, { city: f.city, branch: f.branch, month: f.month === i + 1 ? '' : i + 1 })) %>" class="<%= f.month === i + 1 ? 'active' : '' %>"><%= m %></a>
+        <% }) %>
+      </div>
+    <% } %>
+
+    <div class="result-count muted"><%= total %> إرسال</div>
+    <% if (!rows.length) { %>
+      <div class="card center-card"><div class="empty-icon"><%- icon('inbox') %></div><p class="muted">لا توجد نتائج مطابقة.</p></div>
+    <% } else { %>
+      <% let lastGroup = null; %>
+      <div class="sub-list">
+        <% rows.forEach(function (s) { const g = f.sort.startsWith('period') ? s.period : null; %>
+          <% if (g && g !== lastGroup) { lastGroup = g; %><div class="group-head"><%- icon('calendar') %> <%= fmtPeriod(g) %></div><% } %>
+          <%- include('../partials/sub-row', { s, showUploader: true }) %>
+        <% }) %>
+      </div>
+      <%- include('../partials/pagination', { pages, base: '/admin/browse', params: Object.assign({}, keep, { city: f.city, branch: f.branch }) }) %>
+    <% } %>
+  </section>
+</div>
+<%- include('../partials/foot') %>

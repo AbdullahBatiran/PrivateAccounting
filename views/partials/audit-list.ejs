@@ -1,0 +1,34 @@
+<% if (!rows.length) { %>
+  <p class="muted">لا توجد سجلات.</p>
+<% } else { %>
+<ol class="timeline">
+  <% rows.forEach(function (r) { const d = r.detailsObj !== undefined ? r.detailsObj : (r.details ? JSON.parse(r.details) : null); %>
+    <li class="tl-item act-<%= r.action.split('_')[0] %> act-<%= r.action %>">
+      <div class="tl-head">
+        <span class="tag tl-action"><%= (locals.ACTION_LABELS || {})[r.action] || r.action %></span>
+        <span class="tl-user"><%= r.username || 'غير معروف' %></span>
+        <span class="muted small" dir="ltr"><%= fmtDateTime(r.at) %></span>
+        <% if (!compact && r.submission_id) { %><a class="small" href="/submissions/<%= r.submission_id %>">#<%= r.submission_id %></a><% } %>
+        <% if (!compact && r.ip) { %><span class="muted small" dir="ltr">IP <%= r.ip %></span><% } %>
+      </div>
+      <div class="tl-summary"><%= r.summary %></div>
+      <% if (d && typeof d === 'object' && Object.keys(d).length) { %>
+        <table class="diff">
+          <% Object.keys(d).forEach(function (k) { const v = d[k]; %>
+            <tr>
+              <th><%= k %></th>
+              <% if (Array.isArray(v) && v.length === 2 && !Array.isArray(v[0])) { %>
+                <td class="old"><%= v[0] == null || v[0] === '' ? '—' : v[0] %></td>
+                <td class="arrow">←</td>
+                <td class="new"><%= v[1] == null || v[1] === '' ? '—' : v[1] %></td>
+              <% } else { %>
+                <td colspan="3"><%= Array.isArray(v) ? v.join('، ') : v %></td>
+              <% } %>
+            </tr>
+          <% }) %>
+        </table>
+      <% } %>
+    </li>
+  <% }) %>
+</ol>
+<% } %>
