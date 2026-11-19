@@ -122,6 +122,7 @@
     }
     showError('');
     render();
+    form.dispatchEvent(new CustomEvent('files-added', { detail: Array.from(files) }));
   }
 
   $$('[data-file-input]', form).forEach((input) => input.addEventListener('change', () => {

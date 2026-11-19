@@ -5,13 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title><%= typeof title !== 'undefined' ? title + ' — ' : '' %><%= appName %></title>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="theme-color" content="#0b3b37">
+  <link rel="apple-touch-icon" href="/static/icons/icon-192.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap">
-  <link rel="stylesheet" href="/static/css/app.css?v=1">
-  <script src="/static/js/app.js?v=1" defer></script>
+  <link rel="stylesheet" href="/static/css/app.css?v=<%= assetV %>">
+  <script src="/static/js/app.js?v=<%= assetV %>" defer></script>
 </head>
 <body class="<%= typeof bodyClass !== 'undefined' ? bodyClass : '' %>">
+<% if (banner) { %><div class="test-banner" role="note"><%= banner %></div><% } %>
 <% if (user) { %>
 <header class="topbar">
   <div class="topbar-inner">
@@ -22,16 +26,20 @@
         <a href="<%= href %>" class="<%= active ? 'active' : '' %>"><%- icon(ic) %><span><%= label %></span></a>
       <% } %>
       <% if (user.isAdmin) { %>
+        <% navItem('/admin/report', 'excel', 'التقرير المالي', /^\/admin\/report/) %>
         <% navItem('/admin', 'grid', 'لوحة المتابعة', /^\/admin\/?$/) %>
         <% navItem('/admin/browse', 'folder', 'تصفح الملفات', /^\/(admin\/browse|submissions|files)/) %>
         <% navItem('/upload', 'upload', 'رفع', /^\/(upload|uploaded)/) %>
+        <% navItem('/admin/inventory', 'box', 'جرد المخزون', /^\/(admin\/)?inventory/) %>
         <% navItem('/admin/trash', 'trash', 'المحذوفات') %>
+        <% navItem('/admin/backups', 'restore', 'النسخ الاحتياطية') %>
         <% navItem('/admin/audit', 'history', 'سجل التغييرات') %>
         <% navItem('/admin/users', 'users', 'المستخدمون', /^\/admin\/users/) %>
         <% navItem('/admin/settings', 'settings', 'الفروع والإعدادات') %>
       <% } else { %>
         <% navItem('/upload', 'upload', 'رفع ملفات', /^\/(upload|uploaded)/) %>
         <% navItem('/my', 'inbox', 'رفعاتي', /^\/(my|submissions|files)/) %>
+        <% navItem('/inventory', 'box', 'جرد المخزون', /^\/inventory/) %>
       <% } %>
     </nav>
     <div class="userbox">

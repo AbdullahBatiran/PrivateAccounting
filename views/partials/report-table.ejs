@@ -1,0 +1,20 @@
+<table class="table report-table">
+  <thead>
+    <tr><th>النوع</th><th>اسم الصرف</th><th>المبلغ</th><th>التاريخ</th><th>فاتورة</th><th>أمر صرف</th><th>الحالة</th><th>الشهر</th><th>الدار</th></tr>
+  </thead>
+  <tbody>
+    <% rows.forEach(function (r) { %>
+      <tr>
+        <td><%= r.type %></td>
+        <td class="name"><%= r.name %></td>
+        <td dir="ltr"><b><%= fmtAmount(r.amount) %></b></td>
+        <td dir="ltr"><%= r.date %></td>
+        <td><% if (r.invoiceId) { %><a class="doc-link" href="/submissions/<%= r.invoiceId %>" title="<%= r.invoiceFiles.map(function (x) { return x.original_name; }).join('، ') %>"><%- icon('file') %> فاتورة<%= r.invoiceFiles.length > 1 ? ' (' + r.invoiceFiles.length + ')' : '' %></a><% } else { %><span class="muted">-</span><% } %></td>
+        <td><% if (r.orderId) { %><a class="doc-link" href="/submissions/<%= r.orderId %>" title="<%= r.orderFiles.map(function (x) { return x.original_name; }).join('، ') %>"><%- icon('file') %> أمر صرف<%= r.orderFiles.length > 1 ? ' (' + r.orderFiles.length + ')' : '' %></a><% } else { %><span class="muted">-</span><% } %></td>
+        <td><span class="st <%= r.status %>"><%= r.statusLabel %></span></td>
+        <td><%= r.month %></td>
+        <td><%= r.city %></td>
+      </tr>
+    <% }) %>
+  </tbody>
+</table>

@@ -1,0 +1,70 @@
+<%- include('../partials/head', { wide: true }) %>
+<div class="page-head">
+  <h1><%- icon('box') %> جرد مخزون <%= c.city_name %> — <%= fmtPeriod(c.period) %></h1>
+  <a class="btn btn-ghost" href="<%= user.isAdmin ? buildUrl('/admin/inventory', { period: c.period }) : '/inventory' %>"><%- icon('right') %> رجوع</a>
+</div>
+
+<% if (c.reopened_at) { %>
+  <div class="alert alert-error"><%- icon('restore') %><span>هذا الجرد <b><%= c.closed_kind === 'edit' ? 'عُدِّل (هذه النسخة السابقة)' : c.closed_kind === 'delete' ? 'محذوف' : c.closed_kind === 'restored' ? 'محذوف ثم استُرجع بنسخة جديدة' : 'أُعيد فتحه' %></b> بواسطة <%= c.reopener_name %> في <%= fmtDateTime(c.reopened_at) %> — السبب: <%= c.reopen_reason %>. هو محفوظ للاطلاع فقط ولا يدخل في الملخص.</span></div>
+<% } else { %>
+  <div class="alert alert-success" data-inv-clear-draft="inv-<%= c.city_id %>-<%= c.period %>"><%- icon('lock') %><span><%= user.isAdmin ? 'تم الإرسال — الدار لا تستطيع تعديله، والمشرفون يعدّلونه أو يحذفونه من الأسفل.' : 'تم الإرسال — هذا الجرد نهائي ولا يمكن تعديله.' %></span></div>
+  <script src="/static/js/inventory.js?v=<%= assetV %>" defer></script>
+<% } %>
+
+<div class="stats">
+  <div class="stat"><div class="stat-n"><%= s.items %></div><div class="stat-l">صنف</div></div>
+  <div class="stat <%= s.finished ? 'warn' : 'ok' %>"><div class="stat-n"><%= s.finished %></div><div class="stat-l">صنف نافد (المتبقي 0)</div></div>
+  <div class="stat <%= s.diffs ? 'warn' : 'ok' %>"><div class="stat-n"><%= s.diffs %></div><div class="stat-l">صنف فيه فرق</div></div>
+  <div class="stat"><div class="stat-n"><%= c.cases_count ?? '—' %></div><div class="stat-l">عدد الحالات</div></div>
+</div>
+
+<div class="card">
+  <dl class="meta-list">
+    <dt>تاريخ الجرد</dt><dd><%= c.count_date %></dd>
+    <dt>الموظفة</dt><dd><%= c.employee_name %></dd>
+    <dt>أرسله</dt><dd><%= c.submitter_name %> — <%= fmtDateTime(c.submitted_at) %></dd>
+    <% if (c.notes) { %><dt>ملاحظات</dt><dd><%= c.notes %></dd><% } %>
+  </dl>
+  <div class="table-scroll">
+    <table class="table inv-table readonly">
+      <thead>
+        <tr><th>#</th><th>المجموعة</th><th>الصنف</th><th>الوحدة</th><th>بداية الشهر</th><th>المشتراة</th><th>المستخدمة</th><th>المتبقية</th><th>الفرق</th><th>ملاحظات</th></tr>
+      </thead>
+      <tbody>
+        <% lines.forEach(function (l, i) { const d = lineDiff(l); %>
+          <tr class="<%= l.remaining <= 0 ? 'inv-finished' : '' %>">
+            <td class="muted"><%= i + 1 %></td><td><%= l.grp || '' %></td><td><%= l.name %></td><td><%= l.unit %></td>
+            <td dir="ltr"><%= fmtQty(l.opening) %></td><td dir="ltr"><%= fmtQty(l.purchased) %></td><td dir="ltr"><%= fmtQty(l.used) %></td>
+            <td dir="ltr"><b><%= fmtQty(l.remaining) %></b></td>
+            <td dir="ltr" class="<%= d ? 'inv-diff' : 'muted' %>"><%= d ? (d > 0 ? '+' : '') + fmtQty(d) : '—' %></td>
+            <td><%= l.notes || '' %></td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+  <p class="muted small">الفرق = المتبقية − (بداية الشهر + المشتراة − المستخدمة). الصفوف المظللة أصناف نافدة.</p>
+</div>
+
+<% if (user.isAdmin && !c.reopened_at) { %>
+  <div class="card">
+    <h2><%- icon('edit') %> صلاحيات المشرف</h2>
+    <div class="actions-row">
+      <a class="btn btn-primary" href="/admin/inventory/<%= c.id %>/edit"><%- icon('edit') %> تعديل الجرد</a>
+      <form method="post" action="/admin/inventory/<%= c.id %>/delete" class="inline" data-confirm="حذف جرد <%= c.city_name %> لشهر <%= fmtPeriod(c.period) %>؟ ينتقل إلى سلة المحذوفات ويمكن استرجاعه.">
+        <input type="hidden" name="_csrf" value="<%= csrf %>"><button class="btn btn-danger-ghost" type="submit"><%- icon('trash') %> حذف الجرد</button>
+      </form>
+    </div>
+    <p class="muted small">التعديل والحذف يُسجَّلان في سجل التغييرات، والنسخة القديمة تبقى محفوظة.</p>
+  </div>
+  <form class="card" method="post" action="/admin/inventory/<%= c.id %>/reopen" data-confirm="إعادة فتح الجرد تجعله ملغى وتسمح للدار بإدخاله من جديد. الجرد الحالي يبقى محفوظاً في السجل. متابعة؟">
+    <h2><%- icon('restore') %> إعادة فتح الجرد</h2>
+    <p class="muted small">استخدمها فقط إذا كان في الجرد خطأ ويجب إعادة إدخاله. لا يُحذف شيء، ويُسجَّل الإجراء في سجل التغييرات.</p>
+    <input type="hidden" name="_csrf" value="<%= csrf %>">
+    <div class="input-row">
+      <input name="reason" maxlength="500" placeholder="سبب إعادة الفتح" required>
+      <button class="btn btn-danger-ghost" type="submit">إعادة فتح</button>
+    </div>
+  </form>
+<% } %>
+<%- include('../partials/foot') %>

@@ -1,0 +1,270 @@
+// اختبار جرد المخزون: الصلاحيات، القفل بعد الإرسال، السنة، الملخص، إعادة الفتح. التشغيل: npm test
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'acct-inv-test-'));
+process.env.DATA_DIR = dataDir;
+process.env.APP_TZ = 'UTC';
+// نختبر على السنة الحالية حتى تكون بعض الأشهر مفتوحة (يجب ضبطها قبل تحميل أي وحدة من التطبيق)
+const now = new Date();
+const YEAR = String(now.getUTCFullYear());
+const CUR = `${YEAR}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+process.env.APP_START_YEAR = YEAR;
+process.env.APP_END_YEAR = YEAR;
+const { shiftPeriod } = await import('../src/util.js');
+
+const { createApp } = await import('../server.js');
+const authMod = await import('../src/routes/auth.js');
+const { db } = await import('../src/db.js');
+const XLSX = (await import('xlsx')).default;
+
+let server;
+let base;
+before(async () => {
+  authMod.initSetupCode();
+  server = createApp().listen(0);
+  await new Promise((r) => server.once('listening', r));
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+after(() => {
+  server.close();
+  try { db.close(); fs.rmSync(dataDir, { recursive: true, force: true }); } catch { /* ويندوز قد يمنع حذف الملف المفتوح */ }
+});
+
+function client() {
+  let cookie = '';
+  let csrf = '';
+  const c = {
+    async req(method, url, { form } = {}) {
+      const h = {};
+      if (cookie) h.cookie = cookie;
+      let body;
+      if (form) {
+        h['content-type'] = 'application/x-www-form-urlencoded';
+        const sp = new URLSearchParams();
+        for (const [k, v] of Object.entries({ _csrf: csrf, ...form })) for (const item of [].concat(v)) sp.append(k, item);
+        body = sp.toString();
+      }
+      const res = await fetch(base + url, { method, headers: h, body, redirect: 'manual' });
+      for (const s of res.headers.getSetCookie?.() || []) {
+        const [kv] = s.split(';');
+        if (kv.startsWith('sid=')) cookie = kv.endsWith('=') ? '' : kv;
+      }
+      const type = res.headers.get('content-type') || '';
+      const buf = Buffer.from(await res.arrayBuffer());
+      const text = type.includes('text') || type.includes('json') ? buf.toString('utf8') : '';
+      const m = text.match(/name="_csrf" value="([^"]+)"/);
+      if (m) csrf = m[1];
+      return { status: res.status, location: res.headers.get('location'), text, buf };
+    },
+    get: (url) => c.req('GET', url),
+    post: (url, form) => c.req('POST', url, { form }),
+  };
+  return c;
+}
+
+const admin = client();
+const sara = client(); // موظفة دار التجربة
+const ids = {};
+
+function countForm(cityId, period, lines, extra = {}) {
+  return {
+    city_id: String(cityId), period, count_date: `${period}-28`, employee_name: 'سارة', cases_count: '3', confirm: '1',
+    l_grp: lines.map((l) => l[0]), l_name: lines.map((l) => l[1]), l_unit: lines.map((l) => l[2]),
+    l_open: lines.map((l) => l[3]), l_buy: lines.map((l) => l[4]), l_used: lines.map((l) => l[5]),
+    l_rem: lines.map((l) => l[6]), l_notes: lines.map(() => ''),
+    ...extra,
+  };
+}
+
+test('تجهيز: مشرف، داران، وموظفة مرتبطة بدار واحدة', async () => {
+  await admin.get('/setup');
+  let r = await admin.post('/setup', { code: authMod.setupCode, full_name: 'المشرف', username: 'admin', password: 'Admin12345', password2: 'Admin12345' });
+  assert.equal(r.status, 302);
+  await admin.get('/admin/settings');
+  await admin.post('/admin/cities', { name: 'دار التجربة' });
+  await admin.post('/admin/cities', { name: 'دار أخرى' });
+  const cities = db.prepare('SELECT id, name FROM cities ORDER BY id').all();
+  ids.city = cities[0].id;
+  ids.other = cities[1].id;
+  await admin.post('/admin/branches', { city_id: ids.city, name: 'العهد' });
+  await admin.post('/admin/branches', { city_id: ids.other, name: 'العهد' });
+  const branch = db.prepare('SELECT id FROM branches WHERE city_id = ?').get(ids.city).id;
+  await admin.get('/admin/users/new');
+  r = await admin.post('/admin/users/new', { full_name: 'سارة', username: 'sara', password: 'TempPass123', role: 'uploader', is_active: '1', branch_ids: [String(branch)] });
+  assert.equal(r.status, 302);
+  await sara.get('/login');
+  r = await sara.post('/login', { username: 'sara', password: 'TempPass123' });
+  assert.equal(r.status, 302);
+  await sara.get('/account/password');
+  r = await sara.post('/account/password', { current: 'TempPass123', password: 'SaraPass123', password2: 'SaraPass123' });
+  assert.equal(r.status, 302);
+});
+
+test('الموظفة ترى دارها فقط، ولا تدخل جرد دار أخرى أو خارج السنة', async () => {
+  let r = await sara.get('/inventory');
+  assert.equal(r.status, 200);
+  assert.match(r.text, /دار التجربة/);
+  assert.doesNotMatch(r.text, /دار أخرى/);
+  r = await sara.get(`/inventory/new?city=${ids.other}&period=${CUR}`);
+  assert.equal(r.status, 403);
+  r = await sara.get(`/inventory/new?city=${ids.city}&period=${Number(YEAR) + 1}-01`);
+  assert.equal(r.status, 400, 'شهر خارج سنة الجرد يُرفض');
+  r = await sara.get(`/inventory/new?city=${ids.city}&period=${Number(YEAR) - 1}-12`);
+  assert.equal(r.status, 400);
+  if (CUR.slice(5) !== '12') {
+    r = await sara.get(`/inventory/new?city=${ids.city}&period=${shiftPeriod(CUR, 1)}`);
+    assert.equal(r.status, 400, 'شهر لم يبدأ يُرفض');
+  }
+  r = await sara.get('/admin/inventory');
+  assert.equal(r.status, 403);
+});
+
+test('التحقق من الكميات، ثم الإرسال، ثم منع التعديل والإرسال الثاني', async () => {
+  const period = `${YEAR}-01`;
+  let r = await sara.get(`/inventory/new?city=${ids.city}&period=${period}`);
+  assert.equal(r.status, 200);
+  // كمية ناقصة وكمية نصية
+  r = await sara.post('/inventory', countForm(ids.city, period, [
+    ['معلبات', 'تونة', 'كرتون', '3', '', '2', '1'],
+    ['', 'سكر', 'كيس', 'نص', '1', '0', '1'],
+  ]));
+  assert.equal(r.status, 400);
+  assert.match(r.text, /أدخل الكمية المشتراة/);
+  assert.match(r.text, /يجب أن تكون رقماً/);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_counts').get().n, 0);
+  // بدون تأكيد
+  r = await sara.post('/inventory', countForm(ids.city, period, [['', 'تونة', 'كرتون', '3', '0', '2', '1']], { confirm: '' }));
+  assert.equal(r.status, 400);
+
+  r = await sara.post('/inventory', countForm(ids.city, period, [
+    ['معلبات', 'تونة', 'كرتون', '3', '0', '2', '1'],
+    ['معلبات', 'قشطة', 'كرتون', '1/2', '2', '٢', '0'], // 0.5 + 2 − 2 = 0.5 لكن المتبقي 0 → فرق
+    ['', 'سكر', 'كيس', '1', '1', '2', '0'],
+    ['', '', '', '', '', '', ''], // سطر فارغ يُتجاهل
+  ]));
+  assert.equal(r.status, 302);
+  ids.count1 = Number(r.location.split('/').pop());
+  const lines = db.prepare('SELECT * FROM inventory_lines WHERE count_id = ? ORDER BY sort').all(ids.count1);
+  assert.equal(lines.length, 3);
+  assert.equal(lines[1].opening, 0.5);
+  assert.equal(lines[1].used, 2);
+
+  r = await sara.get(`/inventory/${ids.count1}`);
+  assert.equal(r.status, 200);
+  assert.match(r.text, /نهائي ولا يمكن تعديله/);
+  assert.doesNotMatch(r.text, /إعادة فتح الجرد/, 'الموظفة لا ترى زر إعادة الفتح');
+
+  // إرسال ثانٍ لنفس الشهر
+  r = await sara.post('/inventory', countForm(ids.city, period, [['', 'تونة', 'كرتون', '9', '0', '0', '9']]));
+  assert.equal(r.status, 400);
+  assert.match(r.text, /مسبقاً/);
+  r = await sara.get(`/inventory/new?city=${ids.city}&period=${period}`);
+  assert.equal(r.location, `/inventory/${ids.count1}`);
+  // لا يوجد مسار للتعديل، وقاعدة البيانات نفسها تمنعه
+  r = await sara.post(`/admin/inventory/${ids.count1}/reopen`, { reason: 'x' });
+  assert.equal(r.status, 403);
+  assert.throws(() => db.exec(`UPDATE inventory_lines SET remaining = 99`), /locked/);
+  assert.throws(() => db.exec(`DELETE FROM inventory_lines`), /locked/);
+  assert.throws(() => db.exec(`UPDATE inventory_counts SET employee_name = 'x'`), /locked/);
+  assert.throws(() => db.exec(`DELETE FROM inventory_counts`), /locked/);
+});
+
+test('جرد الشهر التالي يبدأ بأصناف الشهر السابق ومتبقيه', async (t) => {
+  if (CUR.slice(5) === '01') return t.skip('يحتاج شهرين مفتوحين');
+  const r = await sara.get(`/inventory/new?city=${ids.city}&period=${YEAR}-02`);
+  assert.equal(r.status, 200);
+  assert.match(r.text, /value="تونة"/);
+  assert.match(r.text, /name="l_open" value="1"/);
+  assert.match(r.text, /مأخوذة من جرد/);
+});
+
+test('المشرف يرى المتابعة والملخص ويصدّر Excel', async () => {
+  let r = await admin.get(`/admin/inventory?period=${YEAR}-01`);
+  assert.equal(r.status, 200);
+  assert.match(r.text, /1 \/ 2 أرسلت/);
+  assert.match(r.text, /href="\/inventory\/\d+"/);
+  r = await admin.get('/admin/inventory/export.xlsx');
+  assert.equal(r.status, 200);
+  const wb = XLSX.read(r.buf, { type: 'buffer' });
+  assert.deepEqual(wb.SheetNames, ['الملخص', 'التفاصيل']);
+  const summary = XLSX.utils.sheet_to_json(wb.Sheets['الملخص'], { header: 1 });
+  const row = summary.find((x) => x[0] === 'دار التجربة' && x[2] === 'مُرسل');
+  assert.ok(row);
+  assert.equal(row[6], 3); // أصناف
+  assert.equal(row[7], 2); // نافدة (قشطة وسكر)
+  assert.equal(row[8], 1); // فيها فرق: القشطة فقط (0.5 + 2 − 2 = 0.5 والمتبقي 0)
+  const details = XLSX.utils.sheet_to_json(wb.Sheets['التفاصيل'], { header: 1 });
+  assert.equal(details.length, 4);
+});
+
+test('إعادة الفتح تحتاج سبباً، تحفظ القديم، وتسمح بإدخال جديد', async () => {
+  await admin.get(`/inventory/${ids.count1}`);
+  let r = await admin.post(`/admin/inventory/${ids.count1}/reopen`, { reason: '' });
+  assert.equal(db.prepare('SELECT reopened_at FROM inventory_counts WHERE id = ?').get(ids.count1).reopened_at, null);
+  r = await admin.post(`/admin/inventory/${ids.count1}/reopen`, { reason: 'خطأ في كمية التونة' });
+  assert.equal(r.status, 302);
+  r = await sara.get(`/inventory/${ids.count1}`);
+  assert.match(r.text, /أُعيد فتحه/);
+  assert.throws(() => db.exec(`UPDATE inventory_counts SET reopened_at = NULL WHERE id = ${ids.count1}`), /locked/);
+  r = await sara.get(`/inventory/new?city=${ids.city}&period=${YEAR}-01`);
+  assert.equal(r.status, 200);
+  r = await sara.post('/inventory', countForm(ids.city, `${YEAR}-01`, [['', 'تونة', 'كرتون', '3', '0', '2', '1']]));
+  assert.equal(r.status, 302);
+  const audit = db.prepare(`SELECT action FROM audit_log WHERE action LIKE 'inventory_%'`).all().map((x) => x.action);
+  assert.deepEqual(audit.filter((a) => a !== 'inventory_export'), ['inventory_submit', 'inventory_reopen', 'inventory_submit']);
+});
+
+test('المشرف يعدّل الجرد المرسل ويحذفه ويسترجعه، والنسخ القديمة محفوظة، والموظفة لا تستطيع', async () => {
+  const live = () => db.prepare(`SELECT * FROM inventory_counts WHERE city_id = ? AND period = ? AND reopened_at IS NULL`).get(ids.city, `${YEAR}-01`);
+  const first = live();
+  // الموظفة لا تعدّل ولا تحذف
+  await sara.get(`/inventory/${first.id}`);
+  let r = await sara.post(`/admin/inventory/${first.id}/delete`, {});
+  assert.notEqual(r.status, 302);
+  assert.equal(live().id, first.id);
+  // التعديل: صفحة معبأة بالأصناف، والحفظ يُنشئ نسخة جديدة ويغلق القديمة
+  r = await admin.get(`/admin/inventory/${first.id}/edit`);
+  assert.equal(r.status, 200);
+  assert.match(r.text, /حفظ التعديل/);
+  assert.match(r.text, /value="تونة"/);
+  r = await admin.post(`/admin/inventory/${first.id}/edit`, countForm(ids.city, `${YEAR}-01`, [['', 'تونة', 'كرتون', '3', '0', '2', '1'], ['', 'رز', 'كيس', '5', '0', '1', '4']]));
+  assert.equal(r.status, 302);
+  const edited = live();
+  assert.notEqual(edited.id, first.id);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM inventory_lines WHERE count_id = ?').get(edited.id).n, 2);
+  assert.equal(db.prepare('SELECT closed_kind FROM inventory_counts WHERE id = ?').get(first.id).closed_kind, 'edit');
+  // الحذف إلى السلة، ثم الاسترجاع بنسخة مطابقة
+  await admin.get(`/inventory/${edited.id}`);
+  r = await admin.post(`/admin/inventory/${edited.id}/delete`, {});
+  assert.equal(r.status, 302);
+  assert.equal(live(), undefined);
+  r = await admin.get('/admin/trash');
+  assert.match(r.text, /جرد مخزون محذوف \(1\)/);
+  r = await admin.post(`/admin/inventory/${edited.id}/restore`, {});
+  assert.equal(r.status, 302);
+  const restored = live();
+  assert.ok(restored && restored.id !== edited.id);
+  assert.deepEqual(db.prepare('SELECT name, remaining FROM inventory_lines WHERE count_id = ? ORDER BY sort').all(restored.id).map((x) => [x.name, x.remaining]), [['تونة', 1], ['رز', 4]]);
+  // البيانات المرسلة نفسها لا تتغير أبداً
+  assert.throws(() => db.exec(`UPDATE inventory_counts SET notes = 'x' WHERE id = ${edited.id}`), /locked/);
+  const acts = db.prepare(`SELECT action FROM audit_log WHERE action IN ('inventory_edit','inventory_delete','inventory_restore')`).all().map((x) => x.action);
+  assert.deepEqual(acts, ['inventory_edit', 'inventory_delete', 'inventory_restore']);
+});
+
+test('قائمة أصناف الدار تُلصق من Google Sheets وتظهر في أول جرد', async () => {
+  await admin.get(`/admin/inventory/items?city=${ids.other}`);
+  const pasted = 'م\tاسم الصنف\tالكمية الموجودة بداية الشهر\nمعلبات\t1\tتونة الخير\t3 كراتين\n\t2\tقشطة حلا\t2 كرتون\nألبان\t3\tلبنه بالكيلو\t2 كيلو';
+  let r = await admin.post('/admin/inventory/items', { city_id: String(ids.other), items: pasted });
+  assert.equal(r.status, 302);
+  const tpl = db.prepare('SELECT grp, name, unit FROM inventory_templates WHERE city_id = ? ORDER BY sort').all(ids.other);
+  assert.deepEqual(tpl.map((x) => [x.grp, x.name, x.unit]), [['معلبات', 'تونة الخير', 'كرتون'], ['معلبات', 'قشطة حلا', 'كرتون'], ['ألبان', 'لبنه بالكيلو', 'كيلو']]);
+  r = await admin.get(`/inventory/new?city=${ids.other}&period=${YEAR}-01`);
+  assert.equal(r.status, 200);
+  assert.match(r.text, /value="لبنه بالكيلو"/);
+  r = await sara.get(`/admin/inventory/items?city=${ids.other}`);
+  assert.equal(r.status, 403);
+});

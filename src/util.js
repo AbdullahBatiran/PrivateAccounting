@@ -45,6 +45,34 @@ export function isValidPeriod(s) {
   return typeof s === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(s);
 }
 
+/** سنوات عمل النظام (مثلاً 2027..2030) */
+export function systemYears() {
+  const out = [];
+  for (let y = config.startYear; y <= config.endYear; y++) out.push(y);
+  return out;
+}
+
+/** هل الشهر ضمن سنوات عمل النظام؟ */
+export function inSystemRange(period) {
+  return isValidPeriod(period) && Number(period.slice(0, 4)) >= config.startYear && Number(period.slice(0, 4)) <= config.endYear;
+}
+
+/** الأشهر المتاحة للإدخال الآن: ضمن سنوات النظام وحتى الشهر الحالي، الأحدث أولاً */
+export function openPeriods() {
+  const cur = currentPeriod();
+  const out = [];
+  for (let p = `${config.endYear}-12`; p >= `${config.startYear}-01`; p = shiftPeriod(p, -1)) {
+    if (p <= cur) out.push(p);
+  }
+  return out;
+}
+
+/** السنة الافتراضية للعرض: السنة الحالية إن كانت ضمن النظام، وإلا أقرب سنة له */
+export function defaultYear() {
+  const y = Number(currentPeriod().slice(0, 4));
+  return Math.min(Math.max(y, config.startYear), config.endYear);
+}
+
 /** "2026-03" → "مارس 2026" */
 export function fmtPeriod(period) {
   if (!isValidPeriod(period)) return period || '';
@@ -102,7 +130,7 @@ export function XLSXcol(c) {
 /** مساعدات متاحة داخل كل القوالب */
 export const viewHelpers = {
   fmtDateTime, fmtDate, fmtPeriod, fmtSize, fmtAmount, buildUrl, XLSXcol,
-  MONTHS_AR, ROLE_LABELS, KIND_LABELS,
+  MONTHS_AR, ROLE_LABELS, KIND_LABELS, systemStart: config.startYear, systemEnd: config.endYear,
 };
 
 /** يقرأ مبلغاً (يقبل الأرقام العربية والفواصل). يُرجع null للفارغ، و NaN للخطأ */

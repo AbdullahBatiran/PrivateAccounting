@@ -9,16 +9,16 @@ import { storedPath, contentDisposition } from '../files.js';
 import {
   parseFilters, filterSql, listSubmissions, attachFiles, allBranches, activeBranches, groupByCity,
 } from '../queries.js';
-import { currentPeriod, fmtPeriod, fmtDateTime, toInt, str, ROLE_LABELS, MONTHS_AR } from '../util.js';
+import { currentPeriod, fmtPeriod, fmtDateTime, toInt, str, ROLE_LABELS, MONTHS_AR, systemYears, defaultYear } from '../util.js';
+import { reportRows, reportTotals } from '../expenses.js';
+import { createBackup, listBackups, backupPath, mirroredFilesCount, backupDir } from '../backup.js';
 
 export const router = Router();
 router.use('/admin', requireLogin, requireAdmin);
 
+/** سنوات عمل النظام، الأحدث أولاً */
 function yearsList() {
-  const cur = Number(currentPeriod().slice(0, 4));
-  const ys = new Set(q.all(`SELECT DISTINCT substr(period,1,4) AS y FROM submissions`).map((r) => Number(r.y)));
-  ys.add(cur);
-  return [...ys].filter(Boolean).sort((a, b) => b - a);
+  return systemYears().reverse();
 }
 
 function uploadersList() {
@@ -28,7 +28,7 @@ function uploadersList() {
 // ======================= لوحة المتابعة =======================
 router.get('/admin', (req, res) => {
   const cur = currentPeriod();
-  const year = toInt(req.query.year, Number(cur.slice(0, 4)));
+  const year = systemYears().includes(toInt(req.query.year)) ? toInt(req.query.year) : defaultYear();
   const branches = activeBranches();
   const counts = q.all(
     `SELECT branch_id, period, COUNT(*) AS n FROM submissions WHERE deleted_at IS NULL AND period LIKE ? GROUP BY branch_id, period`,
@@ -55,7 +55,9 @@ router.get('/admin', (req, res) => {
       WHERE s.deleted_at IS NULL ORDER BY s.created_at DESC LIMIT 8`,
   );
   attachFiles(recent);
+  const reportAll = reportRows({ year });
   res.render('admin/dashboard', {
+    report: { totals: reportTotals(reportAll), latest: reportAll.slice(-8).reverse() },
     title: 'لوحة المتابعة', year, years: yearsList(), months, cur, grid,
     cities: groupByCity(branches), missing, stats, recent,
     needsBranches: branches.length === 0,
@@ -181,7 +183,56 @@ router.get('/admin/trash', (req, res) => {
        JOIN cities c ON c.id = b.city_id LEFT JOIN users d ON d.id = f.deleted_by
       WHERE f.status = 'deleted' AND s.deleted_at IS NULL ORDER BY f.deleted_at DESC LIMIT 200`,
   );
-  res.render('admin/trash', { title: 'سلة المحذوفات', subs, files, f });
+  // التقرير المالي: السطور والمرفقات المحذوفة (قابلة للاسترجاع)
+  const SHEETS = { expense: 'المصروفات', revenue: 'الإيرادات', volunteer: 'الخدمات التطوعية' };
+  const reportRowsDeleted = [
+    ...q.all(`
+      SELECT e.id, e.deleted_at, COALESCE(e.m_amount, i.amount, o.amount) AS amount, COALESCE(e.m_date, i.expense_date, o.expense_date) AS date,
+             COALESCE(e.m_name, COALESCE(o.expense_reason, i.expense_reason) || COALESCE(' (' || COALESCE(i.payee, o.payee) || ')', '')) AS label
+        FROM expense_entries e LEFT JOIN submissions i ON i.id = e.invoice_submission_id LEFT JOIN submissions o ON o.id = e.order_submission_id
+       WHERE e.deleted_at IS NOT NULL`).map((r) => ({ ...r, entity: 'expense' })),
+    ...q.all('SELECT id, deleted_at, amount, date, name AS label FROM revenues WHERE deleted_at IS NOT NULL').map((r) => ({ ...r, entity: 'revenue' })),
+    ...q.all('SELECT id, deleted_at, financial_return AS amount, date, volunteer AS label FROM volunteer_services WHERE deleted_at IS NOT NULL').map((r) => ({ ...r, entity: 'volunteer' })),
+  ].map((r) => ({ ...r, sheet: SHEETS[r.entity] })).sort((a, b) => (a.deleted_at < b.deleted_at ? 1 : -1));
+  const reportFilesDeleted = q.all(
+    `SELECT rf.*, u.full_name AS deleted_by_name FROM report_files rf LEFT JOIN users u ON u.id = rf.deleted_by
+      WHERE rf.deleted_at IS NOT NULL ORDER BY rf.deleted_at DESC LIMIT 200`,
+  ).map((r) => ({ ...r, sheet: SHEETS[r.entity_type] }));
+  // جرد المخزون المحذوف (يُسترجع بنسخة مطابقة)
+  const inventoryDeleted = q.all(
+    `SELECT ic.id, ic.period, ic.reopened_at AS deleted_at, ci.name AS city_name, u.full_name AS deleted_by_name,
+            (SELECT COUNT(*) FROM inventory_lines l WHERE l.count_id = ic.id) AS items
+       FROM inventory_counts ic JOIN cities ci ON ci.id = ic.city_id LEFT JOIN users u ON u.id = ic.reopened_by
+      WHERE ic.closed_kind = 'delete' ORDER BY ic.reopened_at DESC LIMIT 200`,
+  );
+  const usersDeleted = q.all(
+    `SELECT u.*, d.full_name AS deleted_by_name FROM users u LEFT JOIN users d ON d.id = u.deleted_by
+      WHERE u.deleted_at IS NOT NULL ORDER BY u.deleted_at DESC`,
+  ).map((u) => ({ ...u, activity: userActivity(u.id) }));
+  res.render('admin/trash', { title: 'سلة المحذوفات', subs, files, f, reportRowsDeleted, reportFilesDeleted, inventoryDeleted, usersDeleted });
+});
+
+// ======================= النسخ الاحتياطية =======================
+router.get('/admin/backups', (req, res) => {
+  res.render('admin/backups', {
+    title: 'النسخ الاحتياطية', list: listBackups(), mirrored: mirroredFilesCount(), dir: backupDir,
+    keep: Number(process.env.BACKUP_KEEP || 90),
+  });
+});
+
+router.post('/admin/backups', (req, res) => {
+  const b = createBackup();
+  audit(req, { action: 'backup_create', summary: `أخذ نسخة احتياطية يدوية ${b.name} (+${b.copiedFiles} ملف)` });
+  flash(req, 'success', `تم أخذ نسخة احتياطية: ${b.name}`);
+  res.redirect('/admin/backups');
+});
+
+router.get('/admin/backups/:name', (req, res) => {
+  const p = backupPath(req.params.name);
+  if (!p) return res.status(404).render('error', { title: 'غير موجود', message: 'النسخة غير موجودة.' });
+  audit(req, { action: 'backup_download', summary: `تنزيل النسخة الاحتياطية ${req.params.name}` });
+  res.set({ 'Content-Type': 'application/octet-stream', 'Content-Disposition': contentDisposition('attachment', req.params.name) });
+  fs.createReadStream(p).pipe(res);
 });
 
 // ======================= سجل التغييرات =======================
@@ -227,7 +278,7 @@ router.get('/admin/users', (req, res) => {
   const users = q.all(`
     SELECT u.*, (SELECT COUNT(*) FROM submissions s WHERE s.uploaded_by = u.id AND s.deleted_at IS NULL) AS subs,
            (SELECT MAX(created_at) FROM submissions s WHERE s.uploaded_by = u.id AND s.deleted_at IS NULL) AS last_upload
-      FROM users u ORDER BY u.is_active DESC, u.role, u.full_name`);
+      FROM users u WHERE u.deleted_at IS NULL ORDER BY u.is_active DESC, u.role, u.full_name`);
   users.forEach((u) => { u.branches = userBranches(u.id); });
   res.render('admin/users', { title: 'المستخدمون', users });
 });
@@ -290,13 +341,13 @@ router.post('/admin/users/new', (req, res) => {
 });
 
 router.get('/admin/users/:id', (req, res) => {
-  const user = q.get('SELECT * FROM users WHERE id = ?', toInt(req.params.id));
+  const user = q.get('SELECT * FROM users WHERE id = ? AND deleted_at IS NULL', toInt(req.params.id));
   if (!user) return res.redirect('/admin/users');
   res.render('admin/user-form', userFormData(user));
 });
 
 router.post('/admin/users/:id', (req, res) => {
-  const user = q.get('SELECT * FROM users WHERE id = ?', toInt(req.params.id));
+  const user = q.get('SELECT * FROM users WHERE id = ? AND deleted_at IS NULL', toInt(req.params.id));
   if (!user) return res.redirect('/admin/users');
   const form = readUserForm(req.body);
   form.username = user.username;
@@ -326,6 +377,73 @@ router.post('/admin/users/:id', (req, res) => {
   if (!form.is_active || form.role !== user.role) destroyUserSessions(user.id);
   flash(req, 'success', 'تم حفظ بيانات المستخدم');
   res.redirect('/admin/users');
+});
+
+/** ما يرتبط بالمستخدم في النظام (ما رفعه وما سجّله): إن وُجد لا يُحذف نهائياً حتى لا تضيع نسبة الملفات لأصحابها */
+function userActivity(id) {
+  const n = (sql) => q.get(sql, id).n;
+  return n('SELECT COUNT(*) AS n FROM submissions WHERE uploaded_by = ?')
+    + n('SELECT COUNT(*) AS n FROM files WHERE uploaded_by = ?')
+    + n('SELECT COUNT(*) AS n FROM inventory_counts WHERE submitted_by = ?')
+    + n('SELECT COUNT(*) AS n FROM report_files WHERE uploaded_by = ?')
+    + n('SELECT COUNT(*) AS n FROM audit_log WHERE user_id = ?');
+}
+
+router.post('/admin/users/:id/delete', (req, res) => {
+  const user = q.get('SELECT * FROM users WHERE id = ? AND deleted_at IS NULL', toInt(req.params.id));
+  if (!user) return res.redirect('/admin/users');
+  if (user.id === req.user.id) { flash(req, 'error', 'لا يمكنك حذف حسابك أنت'); return res.redirect(`/admin/users/${user.id}`); }
+  if (user.role === 'admin' && q.get(`SELECT COUNT(*) AS n FROM users WHERE role='admin' AND is_active=1 AND deleted_at IS NULL AND id <> ?`, user.id).n === 0) {
+    flash(req, 'error', 'يجب أن يبقى مشرف واحد نشط على الأقل');
+    return res.redirect(`/admin/users/${user.id}`);
+  }
+  tx(() => {
+    q.run('UPDATE users SET deleted_at = ?, deleted_by = ?, is_active = 0 WHERE id = ?', new Date().toISOString(), req.user.id, user.id);
+    audit(req, {
+      action: 'user_delete', entityType: 'user', entityId: user.id,
+      summary: `حذف حساب ${user.full_name} (${user.username}) — ما رفعه يبقى محفوظاً، ويُسترجع الحساب من سلة المحذوفات`,
+      details: { الدور: ROLE_LABELS[user.role], الفروع: userBranches(user.id).map((b) => `${b.city_name} / ${b.name}`).join('، ') || '—' },
+    });
+  });
+  destroyUserSessions(user.id);
+  flash(req, 'success', `حُذف حساب ${user.full_name}، ولم يعد يستطيع الدخول. ما رفعه باقٍ في النظام، ويمكن استرجاع الحساب من سلة المحذوفات.`);
+  res.redirect('/admin/users');
+});
+
+router.post('/admin/users/:id/restore', (req, res) => {
+  const user = q.get('SELECT * FROM users WHERE id = ? AND deleted_at IS NOT NULL', toInt(req.params.id));
+  if (!user) return res.redirect('/admin/trash');
+  tx(() => {
+    q.run('UPDATE users SET deleted_at = NULL, deleted_by = NULL, is_active = 1 WHERE id = ?', user.id);
+    audit(req, { action: 'user_restore', entityType: 'user', entityId: user.id, summary: `استرجاع حساب ${user.full_name} (${user.username}) من سلة المحذوفات` });
+  });
+  flash(req, 'success', `تم استرجاع حساب ${user.full_name} وتفعيله، بنفس فروعه السابقة.`);
+  res.redirect(`/admin/users/${user.id}`);
+});
+
+/** حذف نهائي: فقط لحساب محذوف لم يرفع شيئاً ولم يُسجَّل له أي إجراء (مثل حساب أُنشئ بالخطأ) */
+router.post('/admin/users/:id/purge', (req, res) => {
+  const user = q.get('SELECT * FROM users WHERE id = ? AND deleted_at IS NOT NULL', toInt(req.params.id));
+  if (!user) return res.redirect('/admin/trash');
+  if (userActivity(user.id) > 0) {
+    flash(req, 'error', `لا يمكن حذف حساب ${user.full_name} نهائياً لأن له ملفات أو إجراءات مسجلة في النظام. يبقى محذوفاً ولا يستطيع الدخول.`);
+    return res.redirect('/admin/trash');
+  }
+  try {
+    tx(() => {
+      // حسابات أنشأها هذا المستخدم أو حذفها: يُزال الربط به فقط
+      q.run('UPDATE users SET created_by = NULL WHERE created_by = ?', user.id);
+      q.run('UPDATE users SET deleted_by = NULL WHERE deleted_by = ?', user.id);
+      q.run('DELETE FROM users WHERE id = ?', user.id);
+      audit(req, { action: 'user_purge', entityType: 'user', entityId: user.id, summary: `حذف نهائي لحساب ${user.full_name} (${user.username})` });
+    });
+  } catch (e) {
+    if (!/FOREIGN KEY/i.test(String(e.message))) throw e;
+    flash(req, 'error', `لا يمكن حذف حساب ${user.full_name} نهائياً لأنه مرتبط بسجلات في النظام. يبقى محذوفاً ولا يستطيع الدخول.`);
+    return res.redirect('/admin/trash');
+  }
+  flash(req, 'success', `حُذف حساب ${user.full_name} نهائياً.`);
+  res.redirect('/admin/trash');
 });
 
 router.post('/admin/users/:id/password', (req, res) => {

@@ -1,0 +1,39 @@
+<%- include('../partials/head', { wide: true }) %>
+<div class="page-head">
+  <h1><%- icon('box') %> جرد المخزون — <%= year %></h1>
+  <form method="get" action="/inventory" class="inline-form">
+    <select name="year" data-autosubmit aria-label="السنة">
+      <% years.forEach(function (y) { %><option value="<%= y %>" <%= y === year ? 'selected' : '' %>><%= y %></option><% }) %>
+    </select>
+  </form>
+</div>
+
+<% if (!cities.length) { %>
+  <div class="card center-card">
+    <div class="empty-icon"><%- icon('branch') %></div>
+    <h2>حسابك غير مرتبط بأي دار</h2>
+    <p class="muted">تواصل مع المشرف لربط حسابك بفروع الدار الخاصة بك.</p>
+  </div>
+<% } else { %>
+  <div class="alert alert-info"><%- icon('lock') %><span>أدخل جرد كل شهر مرة واحدة. <b>بعد الإرسال لا يمكن تعديل الجرد</b>، فراجع الكميات جيداً قبل الإرسال.</span></div>
+  <% if (cur < months[0]) { %>
+    <div class="alert alert-warn"><%- icon('calendar') %><span>يبدأ إدخال جرد هذه السنة من <b><%= fmtPeriod(months[0]) %></b>.</span></div>
+  <% } %>
+  <% cities.forEach(function (city) { %>
+    <div class="card">
+      <h2><%- icon('pin') %> <%= city.name %></h2>
+      <div class="inv-months">
+        <% months.forEach(function (m) { const c = counts.get(city.id + '|' + m); const open = m <= cur; %>
+          <% if (c) { %>
+            <a class="inv-month done" href="/inventory/<%= c.id %>"><b><%= MONTHS_AR[Number(m.slice(5)) - 1] %></b><span><%- icon('check') %> تم الإرسال</span></a>
+          <% } else if (open) { %>
+            <a class="inv-month todo" href="<%= buildUrl('/inventory/new', { city: city.id, period: m }) %>"><b><%= MONTHS_AR[Number(m.slice(5)) - 1] %></b><span><%- icon('plus') %> إدخال الجرد</span></a>
+          <% } else { %>
+            <div class="inv-month future"><b><%= MONTHS_AR[Number(m.slice(5)) - 1] %></b><span>لم يبدأ</span></div>
+          <% } %>
+        <% }) %>
+      </div>
+    </div>
+  <% }) %>
+<% } %>
+<%- include('../partials/foot') %>

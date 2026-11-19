@@ -20,4 +20,9 @@ export const config = {
   maxFilesPerUpload: Number(process.env.MAX_FILES_PER_UPLOAD || 20),
   timeZone: process.env.APP_TZ || Intl.DateTimeFormat().resolvedOptions().timeZone,
   appName: process.env.APP_NAME || 'نظام الملفات المحاسبية',
+  // شريط تحذير أعلى كل صفحة (للنسخ التجريبية حتى لا تُخلط بالنظام الأساسي)
+  banner: process.env.APP_BANNER || '',
+  // سنوات عمل النظام: لا يُقبل رفع ولا جرد لأي شهر خارجها
+  startYear: Number(process.env.APP_START_YEAR || 2027),
+  endYear: Number(process.env.APP_END_YEAR || 2030),
 };

@@ -1,0 +1,2 @@
+<%# قائمة كل حسابات قيود (للكتابة مع الاقتراح في خانة الحساب) %>
+<datalist id="qy-accounts"><% accounts.forEach(function (a) { %><option value="<%= (a.code ? a.code + ' - ' : '') + a.name %>" data-id="<%= a.id %>" data-code="<%= a.code %>" data-name="<%= a.name %>"><% }) %></datalist>

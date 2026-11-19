@@ -135,7 +135,12 @@
       <dl class="meta-list">
         <div><dt>المدينة / الفرع</dt><dd><%= sub.city_name %> / <%= sub.branch_name %></dd></div>
         <div><dt>الشهر</dt><dd><%= fmtPeriod(sub.period) %></dd></div>
-        <div><dt>النوع</dt><dd><%= sub.category_name || '—' %></dd></div>
+        <div><dt>نوع البيانات</dt><dd><%= sub.category_name || '—' %></dd></div>
+        <% if (sub.expense_reason) { %>
+        <div><dt>اسم الصرف</dt><dd><%= sub.expense_reason %><%= sub.payee ? ' (' + sub.payee + ')' : '' %></dd></div>
+        <div><dt>النوع</dt><dd><%= sub.expense_type || '—' %></dd></div>
+        <div><dt>تاريخ الصرف</dt><dd dir="ltr"><%= sub.expense_date || '—' %></dd></div>
+        <% } %>
         <div><dt>المبلغ</dt><dd dir="ltr"><%= sub.amount != null ? fmtAmount(sub.amount) : '—' %></dd></div>
         <div><dt>ملاحظات</dt><dd class="pre"><%= sub.notes || '—' %></dd></div>
         <div><dt>رفعه</dt><dd><%= sub.uploader_name %> <span class="muted small" dir="ltr">(<%= sub.uploader_username %>)</span></dd></div>
@@ -186,6 +191,10 @@
             </select>
           </label>
           <label class="field"><span>المبلغ</span><input name="amount" value="<%= sub.amount ?? '' %>" inputmode="decimal" dir="ltr"></label>
+          <label class="field"><span>النوع (للتقرير المالي)</span><input name="expense_type" value="<%= sub.expense_type || '' %>" maxlength="60"></label>
+          <label class="field"><span>سبب الصرف</span><input name="expense_reason" value="<%= sub.expense_reason || '' %>" maxlength="200"></label>
+          <label class="field"><span>الشركة أو الشخص المحوَّل له</span><input name="payee" value="<%= sub.payee || '' %>" maxlength="200"></label>
+          <label class="field"><span>تاريخ الصرف</span><input type="date" name="expense_date" value="<%= sub.expense_date || '' %>" dir="ltr"></label>
           <label class="field"><span>ملاحظات</span><textarea name="notes" rows="3" maxlength="2000"><%= sub.notes || '' %></textarea></label>
           <button class="btn btn-primary" type="submit">حفظ التعديلات</button>
         </form>

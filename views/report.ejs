@@ -1,0 +1,219 @@
+<%- include('partials/head', { wide: true }) %>
+<div class="page-head">
+  <h1><%- icon('excel') %> التقرير المالي لجمعية حماية الأسرة — <%= f.year %></h1>
+  <div class="head-actions">
+    <a class="btn btn-ghost" href="/admin/qoyod"><%- icon('link') %> الربط مع قيود</a>
+    <a class="btn btn-primary" href="<%= exportUrl %>"><%- icon('download') %> تنزيل Excel (الأوراق الثلاث)</a>
+  </div>
+</div>
+
+<% if (!ordersId) { %>
+  <form class="alert alert-warn" method="post" action="/admin/report/orders-folder">
+    <input type="hidden" name="_csrf" value="<%= csrf %>">
+    <%- icon('alert') %><span>مجلد <b>أوامر الصرف</b> غير موجود بعد.</span>
+    <button class="btn btn-sm btn-primary" type="submit"><%- icon('plus') %> إنشاء مجلد أوامر الصرف</button>
+  </form>
+<% } %>
+
+<form class="sheet-toolbar" method="get" action="/admin/report">
+  <input type="hidden" name="tab" value="<%= f.tab %>">
+  <select name="year" data-autosubmit aria-label="السنة"><% years.forEach(function (y) { %><option value="<%= y %>" <%= f.year === y ? 'selected' : '' %>><%= y %></option><% }) %></select>
+  <select name="month" data-autosubmit aria-label="الشهر"><option value="">كل الأشهر</option><% MONTHS_AR.forEach(function (m, i) { %><option value="<%= i + 1 %>" <%= f.month === i + 1 ? 'selected' : '' %>><%= m %></option><% }) %></select>
+  <% if (f.tab === 'expenses') { %>
+    <select name="city" data-autosubmit aria-label="الدار"><option value="">كل الدور</option><% cities.forEach(function (c) { %><option value="<%= c.id %>" <%= f.city === c.id ? 'selected' : '' %>><%= c.name %></option><% }) %></select>
+    <select name="status" data-autosubmit aria-label="الحالة"><option value="">كل الحالات</option><% Object.keys(STATUS).forEach(function (k) { %><option value="<%= k %>" <%= f.status === k ? 'selected' : '' %>><%= STATUS[k] %></option><% }) %></select>
+    <input name="q" value="<%= f.q %>" placeholder="بحث في اسم الصرف" aria-label="بحث">
+    <button class="btn btn-ghost btn-sm" type="submit"><%- icon('search') %></button>
+  <% } %>
+  <span class="save-state muted small" data-save-state></span>
+</form>
+
+<div class="sheet-tabs-bar" role="tablist">
+  <% Object.keys(TABS).forEach(function (t) { %>
+    <a role="tab" class="<%= f.tab === t ? 'active' : '' %>" href="<%= buildUrl('/admin/report', { tab: t, year: f.year, month: f.month }) %>"><%= TABS[t] %>
+      <small><%= t === 'expenses' ? expenses.length : t === 'revenues' ? revenues.length : volunteers.length %></small></a>
+  <% }) %>
+</div>
+
+<div class="sheet-card" data-report-sheet>
+<% if (f.tab === 'expenses') { %>
+  <div class="sheet-stats">
+    <span>الإجمالي: <b dir="ltr"><%= fmtAmount(totals.amount) %></b></span>
+    <span class="st complete"><%= STATUS.complete %>: <%= totals.complete %></span>
+    <span class="st ready"><%= STATUS.ready %>: <%= totals.ready %></span>
+    <span class="st no_order"><%= STATUS.no_order %>: <%= totals.no_order %></span>
+    <span class="st no_invoice"><%= STATUS.no_invoice %>: <%= totals.no_invoice %></span>
+    <% if (totals.no_docs) { %><span class="st no_invoice"><%= STATUS.no_docs %>: <%= totals.no_docs %></span><% } %>
+  </div>
+  <div class="sheet-scroll">
+  <table class="xl">
+    <thead><tr>
+      <th class="rn">#</th><th>النوع</th><th class="w-name">اسم الصرف</th><th>المبلغ</th><th>التاريخ</th><th>فاتورة</th><th>أمر صرف</th>
+      <th>البنك</th><th>إيصال</th><th>التقييد في قيود</th><th>الحالة</th><th>مرفقات إضافية</th><th>الشهر</th><th>الدار</th><th class="w-notes">ملاحظات</th><th></th>
+    </tr></thead>
+    <tbody>
+    <% if (!expenses.length) { %><tr><td colspan="16" class="empty">لا توجد عمليات صرف. كل ملف ترفعه الدور أو يُرفع في أوامر الصرف يظهر هنا تلقائياً، وتستطيعين إضافة مصروف بنفسك من الزر بالأسفل.</td></tr><% } %>
+    <% pageRows.forEach(function (r, i) {
+         const auto = function (k) { return r.manual ? '' : (r.auto[k] == null ? '' : String(r.auto[k])); }; %>
+      <tr id="expense-<%= r.id %>" data-entity="expense" data-id="<%= r.id %>" class="<%= r.manual ? 'manual-row' : '' %>">
+        <td class="rn" title="<%= r.manual ? 'سطر أضافه المشرف' : 'من الملفات المرفوعة' %>"><%= pg.offset + i + 1 %><%= r.manual ? '✎' : '' %></td>
+        <td class="<%= r.edited.type ? 'edited' : '' %>"><input data-cell="type" value="<%= r.type %>" placeholder="<%= auto('type') %>" list="exp-types"></td>
+        <td class="w-name <%= r.edited.name ? 'edited' : '' %>" title="<%= r.uploadNotes %>"><input data-cell="name" value="<%= r.name %>" placeholder="<%= auto('name') %>" class="w-name"></td>
+        <td class="<%= r.edited.amount ? 'edited' : '' %>"><input data-cell="amount" value="<%= r.amount ?? '' %>" placeholder="<%= auto('amount') %>" inputmode="decimal" dir="ltr" class="num"></td>
+        <td class="<%= r.edited.date ? 'edited' : '' %>"><input data-cell="date" type="date" value="<%= r.date %>" dir="ltr"></td>
+        <td><% if (r.invoiceId) { %><a class="doc-link" href="/submissions/<%= r.invoiceId %>" target="_blank" rel="noopener"><%- icon('file') %> فاتورة<%= r.invoiceFiles.length > 1 ? ' (' + r.invoiceFiles.length + ')' : '' %></a><% } %><%- include('partials/report-files', { files: r.attachments.invoice, field: 'invoice' }) %></td>
+        <td><% if (r.orderId) { %><a class="doc-link" href="/submissions/<%= r.orderId %>" target="_blank" rel="noopener"><%- icon('pdf') %> أمر صرف</a><% } %><%- include('partials/report-files', { files: r.attachments.order, field: 'order' }) %></td>
+        <td><input data-cell="bank" value="<%= r.bank %>" list="banks"></td>
+        <td><input data-cell="receipt" value="<%= r.receipt %>" placeholder="مثال: شيك رقم…"><%- include('partials/report-files', { files: r.attachments.receipt, field: 'receipt' }) %></td>
+        <td class="post-cell"><label class="post-toggle"><input type="checkbox" data-cell="posted" <%= r.postedAt ? 'checked' : '' %>> مقيّد</label><input data-cell="posted_ref" value="<%= r.postedRef %>" placeholder="رقم القيد" class="ref"><% if (qoyodOn && !r.postedAt) { %><button type="button" class="btn btn-primary qoyod-btn" data-qoyod>إرسال إلى قيود</button><% } else if (qoyodOn && r.qoyodId) { %><button type="button" class="btn btn-ghost qoyod-btn" data-qoyod-view>عرض القيد وتعديله</button><% } %></td>
+        <td><span class="st <%= r.status %>" data-status><%= r.statusLabel %></span></td>
+        <td><%- include('partials/report-files', { files: r.attachments.extra, field: 'extra' }) %></td>
+        <td class="<%= r.edited.month ? 'edited' : '' %>"><input data-cell="month" value="<%= r.month %>" list="months" data-month></td>
+        <td class="<%= r.edited.city ? 'edited' : '' %>"><input data-cell="city" value="<%= r.city %>" placeholder="<%= auto('city') %>" list="dars"></td>
+        <td><input data-cell="notes" value="<%= r.notes %>" class="w-notes"></td>
+        <td><button type="button" class="x" data-del-row title="حذف السطر">×</button></td>
+      </tr>
+    <% }) %>
+    </tbody>
+  </table>
+  </div>
+  <%- include('partials/report-pager') %>
+  <form method="post" action="/admin/report/expense/new" class="sheet-add"><input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="back" value="<%= back %>"><button class="btn btn-ghost btn-sm"><%- icon('plus') %> إضافة مصروف يدوي</button></form>
+  <p class="muted small sheet-help">تستطيعين الكتابة في <b>أي عمود</b>. الخانة الصفراء = قيمة كتبتِها بدل القيمة التلقائية (امسحيها لترجع القيمة التلقائية). ✎ = سطر أضفتِه بنفسك. العملية لا تكون <b>مكتملة</b> إلا بعد تحديد <b>مقيّد</b> (بعد تقييدها في برنامج قيود). المحذوف يذهب إلى <a href="/admin/trash">سلة المحذوفات</a>.</p>
+
+<% } else if (f.tab === 'revenues') { %>
+  <div class="sheet-stats"><span>إجمالي الإيرادات: <b dir="ltr"><%= fmtAmount(revenueTotal) %></b></span></div>
+  <div class="sheet-scroll">
+  <table class="xl">
+    <thead><tr><th class="rn">#</th><th class="w-name">اسم الإيراد</th><th>المبلغ</th><th>التاريخ</th><th>البنك</th><th>إيصال</th><th>الحالة</th><th>الشهر</th><th class="w-notes">ملاحظات</th><th>مرفقات إضافية</th><th></th></tr></thead>
+    <tbody>
+    <% pageRows.forEach(function (r, i) { %>
+      <tr id="revenue-<%= r.id %>" data-entity="revenue" data-id="<%= r.id %>">
+        <td class="rn"><%= pg.offset + i + 1 %></td>
+        <td><input data-cell="name" value="<%= r.name %>" class="w-name"></td>
+        <td><input data-cell="amount" value="<%= r.amount ?? '' %>" inputmode="decimal" dir="ltr" class="num"></td>
+        <td><input data-cell="date" type="date" value="<%= r.date || '' %>" dir="ltr"></td>
+        <td><input data-cell="bank" value="<%= r.bank || '' %>" list="banks"></td>
+        <td><input data-cell="receipt" value="<%= r.receipt || '' %>"><%- include('partials/report-files', { files: r.attachments.receipt, field: 'receipt' }) %></td>
+        <td><input data-cell="status" value="<%= r.status || '' %>" list="row-statuses"></td>
+        <td class="ro" data-month><%= r.month %></td>
+        <td><input data-cell="notes" value="<%= r.notes || '' %>" class="w-notes"></td>
+        <td><%- include('partials/report-files', { files: r.attachments.extra, field: 'extra' }) %></td>
+        <td><button type="button" class="x" data-del-row title="حذف السطر">×</button></td>
+      </tr>
+    <% }) %>
+    </tbody>
+  </table>
+  </div>
+  <%- include('partials/report-pager') %>
+  <form method="post" action="/admin/report/revenue/new" class="sheet-add"><input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="back" value="<%= back %>"><button class="btn btn-ghost btn-sm"><%- icon('plus') %> إضافة إيراد</button></form>
+
+<% } else { %>
+  <div class="sheet-stats"><span>إجمالي العائد المالي: <b dir="ltr"><%= fmtAmount(volunteerTotal) %></b></span></div>
+  <div class="sheet-scroll">
+  <table class="xl">
+    <thead><tr><th class="rn">#</th><th class="w-name">المتطوع</th><th>رقم الهوية</th><th>العائد المالي</th><th>الساعات</th><th>التاريخ</th><th>قسم التطوع</th><th>العقد</th><th>محضر التسعير</th><th>الحالة</th><th>الشهر</th><th class="w-notes">ملاحظات</th><th></th></tr></thead>
+    <tbody>
+    <% pageRows.forEach(function (r, i) { %>
+      <tr id="volunteer-<%= r.id %>" data-entity="volunteer" data-id="<%= r.id %>">
+        <td class="rn"><%= pg.offset + i + 1 %></td>
+        <td><input data-cell="volunteer" value="<%= r.volunteer %>" class="w-name"></td>
+        <td><input data-cell="national_id" value="<%= r.national_id || '' %>" dir="ltr"></td>
+        <td><input data-cell="financial_return" value="<%= r.financial_return ?? '' %>" inputmode="decimal" dir="ltr" class="num"></td>
+        <td><input data-cell="hours" value="<%= r.hours ?? '' %>" inputmode="decimal" dir="ltr" class="num"></td>
+        <td><input data-cell="date" type="date" value="<%= r.date || '' %>" dir="ltr"></td>
+        <td><input data-cell="department" value="<%= r.department || '' %>"></td>
+        <td><%- include('partials/report-files', { files: r.attachments.contract, field: 'contract' }) %></td>
+        <td><%- include('partials/report-files', { files: r.attachments.pricing, field: 'pricing' }) %></td>
+        <td><input data-cell="status" value="<%= r.status || '' %>" list="row-statuses"></td>
+        <td class="ro" data-month><%= r.month %></td>
+        <td><input data-cell="notes" value="<%= r.notes || '' %>" class="w-notes"></td>
+        <td><button type="button" class="x" data-del-row title="حذف السطر">×</button></td>
+      </tr>
+    <% }) %>
+    </tbody>
+  </table>
+  </div>
+  <%- include('partials/report-pager') %>
+  <form method="post" action="/admin/report/volunteer/new" class="sheet-add"><input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="back" value="<%= back %>"><button class="btn btn-ghost btn-sm"><%- icon('plus') %> إضافة خدمة تطوعية</button></form>
+<% } %>
+</div>
+<%# نموذجان مشتركان لكل الورقة (بدل نموذج داخل كل خلية، حتى تبقى الصفحة خفيفة) %>
+<form method="post" action="/admin/report/files" enctype="multipart/form-data" data-attach-form hidden>
+  <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="back" value="<%= back %>">
+  <input type="hidden" name="entity"><input type="hidden" name="id"><input type="hidden" name="field">
+</form>
+<form method="post" data-action-form hidden><input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="back" value="<%= back %>"></form>
+<% if (qoyodOn) { %>
+<dialog class="qy-dialog" data-qoyod-dialog>
+  <form class="qy-entry" data-qoyod-form novalidate>
+    <header class="qy-head"><h2 data-qy-title>قيد يدوي جديد</h2><span data-qy-template></span></header>
+    <div class="qy-body">
+      <div class="qy-fields">
+        <label class="qy-field"><span>نوع الحساب</span><select disabled><option>حسابات دفتر الأستاذ</option></select></label>
+        <label class="qy-field"><span>التاريخ <b class="req">*</b></span><input type="date" name="date" required dir="ltr"></label>
+        <label class="qy-field"><span>الوصف <b class="req">*</b></span><input name="description" maxlength="300" required></label>
+      </div>
+      <table class="qy-lines">
+        <thead><tr><th class="acc">الحساب</th><th>مدين</th><th>دائن</th><th>الموقع</th><th>المشروع</th><th>التعليقات</th><th class="x-col"></th></tr></thead>
+        <tbody data-qy-lines></tbody>
+        <tfoot><tr><td></td><td>المجموع: <b dir="ltr" data-qy-total="debit">0.00</b> ر.س</td><td>المجموع: <b dir="ltr" data-qy-total="credit">0.00</b> ر.س</td><td colspan="4"><span class="qy-balance" data-qy-balance></span></td></tr></tfoot>
+      </table>
+      <div class="actions-row">
+        <button type="button" class="btn btn-primary btn-sm" data-qy-add>+ إضافة المزيد</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-split-open>تقسيم على الدور</button>
+      </div>
+      <div class="qy-split" data-qy-split hidden>
+        <h3>تقسيم المبلغ على الدور</h3>
+        <p class="muted small">يُقسَّم <b>أول بند مدين</b> (بنفس الحساب والموقع) إلى بند لكل دار، ويأخذ كل بند <b>مشروع الدار</b> في قيود. حدّدي الدور واكتبي مبلغ كل دار أو وزّعي بالتساوي. المبلغ المطلوب توزيعه: <b dir="ltr" data-split-total>0.00</b> ر.س</p>
+        <div class="qy-split-grid">
+          <% qoyodDars.forEach(function (d) { %>
+            <label class="qy-split-row"><input type="checkbox" data-split-on><span><%= d.name %><%= d.project ? '' : ' (بدون مشروع)' %></span><input class="num" inputmode="decimal" dir="ltr" data-split-amount data-project="<%= d.project %>" data-name="<%= d.name %>" placeholder="0"></label>
+          <% }) %>
+        </div>
+        <div class="actions-row">
+          <button type="button" class="btn btn-ghost btn-sm" data-split-all>تحديد كل الدور</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-split-equal>توزيع بالتساوي على المحددة</button>
+          <span class="qy-balance" data-split-sum></span>
+        </div>
+        <div class="alert alert-error small" data-split-error hidden></div>
+        <div class="actions-row">
+          <button type="button" class="btn btn-primary btn-sm" data-split-apply>تطبيق التقسيم</button>
+          <button type="button" class="btn btn-dark btn-sm" data-split-cancel>إلغاء</button>
+        </div>
+      </div>
+      <details class="qy-section" open><summary>المرفقات</summary>
+        <ul class="qy-files" data-qy-files></ul>
+        <p class="muted small">واجهة قيود البرمجية لا تستقبل المرفقات: بعد الحفظ افتحي القيد في قيود واسحبي الملفات إلى قسم المرفقات.</p>
+      </details>
+      <div class="alert alert-error small" data-qoyod-error hidden></div>
+      <div class="qy-actions">
+        <button class="btn btn-primary" type="submit" data-qoyod-send>إرسال القيد إلى قيود</button>
+        <button class="btn btn-dark" type="button" data-qoyod-cancel>إلغاء</button>
+      </div>
+    </div>
+  </form>
+  <template data-qy-line>
+    <tr>
+      <td class="acc"><%- include('partials/qoyod-account', { name: 'line_account', id: '', label: '' }) %></td>
+      <td><input name="line_debit" inputmode="decimal" dir="ltr" class="num" value="0"></td>
+      <td><input name="line_credit" inputmode="decimal" dir="ltr" class="num" value="0"></td>
+      <td><select name="line_inventory"><option value="">اختر الموقع</option><% qoyodInventories.forEach(function (i) { %><option value="<%= i.id %>"><%= i.name %></option><% }) %></select></td>
+      <td><select name="line_project"><option value="">بدون مشروع</option><% qoyodProjects.forEach(function (p) { %><option value="<%= p.id %>"><%= p.name %></option><% }) %></select></td>
+      <td><input name="line_comment" maxlength="200"></td>
+      <td class="x-col"><button type="button" class="x" data-qy-remove title="حذف البند">×</button></td>
+    </tr>
+  </template>
+  <%- include('partials/qoyod-datalist', { accounts: qoyodAccounts }) %>
+</dialog>
+<% } %>
+<datalist id="banks"><option value="البلاد"><option value="الأهلي"><option value="الراجحي"><option value="الإنماء"><option value="الرياض"></datalist>
+<datalist id="exp-types"><option value="قيود يومية"><option value="مساعدات إجتماعية"><option value="أصول"></datalist>
+<datalist id="months"><% MONTHS_AR.forEach(function (m) { %><option value="<%= m %>"><% }) %></datalist>
+<datalist id="dars"><% cities.forEach(function (c) { %><option value="<%= c.name %>"><% }) %></datalist>
+<datalist id="row-statuses"><% ROW_STATUSES.forEach(function (s) { %><option value="<%= s %>"><% }) %></datalist>
+<input type="hidden" data-report-csrf value="<%= csrf %>">
+<% if (qoyodSync) { %><input type="hidden" data-qoyod-sync><% } %>
+<% if (qoyodOn) { %><script src="/static/js/qoyod-accounts.js?v=<%= assetV %>" defer></script><% } %>
+<script src="/static/js/report.js?v=<%= assetV %>" defer></script>
+<%- include('partials/foot') %>

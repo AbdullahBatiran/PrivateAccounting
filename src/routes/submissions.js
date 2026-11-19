@@ -12,7 +12,8 @@ import {
   getSubmission, getFile, canViewFile, canViewSubmission, activeBranches, activeCategories, groupByCity,
   periodFromParts, duplicatesFor,
 } from '../queries.js';
-import { fmtPeriod, toInt, str, parseAmount } from '../util.js';
+import { fmtPeriod, toInt, str, parseAmount, inSystemRange, systemYears } from '../util.js';
+import { linkExpense, unlinkExpense } from '../expenses.js';
 import { ACTION_LABELS } from '../audit.js';
 import { config } from '../config.js';
 
@@ -33,8 +34,7 @@ router.get('/submissions/:id', (req, res) => {
     data.duplicates = duplicatesFor(sub.files);
     data.accept = ACCEPT_ATTR;
     data.ACTION_LABELS = ACTION_LABELS;
-    const y = new Date().getFullYear();
-    data.years = Array.from({ length: 12 }, (_, i) => y + 1 - i);
+    data.years = systemYears().reverse();
   }
   res.render('submission', data);
 });
@@ -105,7 +105,10 @@ router.get('/files/:id/view', (req, res) => {
 const admin = Router();
 router.use(admin);
 
-const SUB_LABELS = { branch: 'الفرع', period: 'الفترة', category: 'التصنيف', amount: 'المبلغ', notes: 'الملاحظات' };
+const SUB_LABELS = {
+  branch: 'الفرع', period: 'الفترة', category: 'التصنيف', amount: 'المبلغ', notes: 'الملاحظات',
+  expense_type: 'النوع', expense_reason: 'سبب الصرف', payee: 'الجهة المحوَّل لها', expense_date: 'تاريخ الصرف',
+};
 
 function snapshot(subId) {
   const s = q.get(
@@ -122,6 +125,10 @@ function snapshot(subId) {
       category: s.category_name || '',
       amount: s.amount,
       notes: s.notes || '',
+      expense_type: s.expense_type || '',
+      expense_reason: s.expense_reason || '',
+      payee: s.payee || '',
+      expense_date: s.expense_date || '',
     },
   };
 }
@@ -137,17 +144,24 @@ admin.post('/submissions/:id/edit', requireAdmin, (req, res) => {
   const categoryId = toInt(req.body.category_id) || null;
   const amount = parseAmount(req.body.amount);
   const notes = str(req.body.notes, 2000) || null;
+  const expenseType = str(req.body.expense_type, 60) || null;
+  const expenseReason = str(req.body.expense_reason, 200) || null;
+  const payee = str(req.body.payee, 200) || null;
+  const expenseDate = str(req.body.expense_date, 10) || null;
 
   const branchOk = branchId === before.raw.branch_id || activeBranches().some((b) => b.id === branchId);
   if (!branchOk) { flash(req, 'error', 'الفرع غير صحيح'); return res.redirect(back); }
   if (!period) { flash(req, 'error', 'الفترة غير صحيحة'); return res.redirect(back); }
   if (Number.isNaN(amount)) { flash(req, 'error', 'المبلغ يجب أن يكون رقماً'); return res.redirect(back); }
+  if (expenseDate && !/^d{4}-d{2}-d{2}$/.test(expenseDate)) { flash(req, 'error', 'تاريخ الصرف غير صحيح'); return res.redirect(back); }
 
   tx(() => {
     q.run(
-      `UPDATE submissions SET branch_id = ?, period = ?, category_id = ?, amount = ?, notes = ?, updated_at = ?, updated_by = ? WHERE id = ?`,
-      branchId, period, categoryId, amount, notes, new Date().toISOString(), req.user.id, id,
+      `UPDATE submissions SET branch_id = ?, period = ?, category_id = ?, amount = ?, notes = ?,
+         expense_type = ?, expense_reason = ?, payee = ?, expense_date = ?, updated_at = ?, updated_by = ? WHERE id = ?`,
+      branchId, period, categoryId, amount, notes, expenseType, expenseReason, payee, expenseDate, new Date().toISOString(), req.user.id, id,
     );
+    linkExpense(id); // إن لم يكن في التقرير المالي بعد (مثلاً أُضيف سبب الصرف الآن) يُضاف
     const after = snapshot(id);
     const changes = diff(before.view, after.view, SUB_LABELS);
     if (Object.keys(changes).length) {
@@ -197,6 +211,7 @@ admin.post('/submissions/:id/purge', requireAdmin, (req, res) => {
   tx(() => {
     q.run('UPDATE files SET replaced_by = NULL WHERE submission_id = ?', id);
     q.run('DELETE FROM files WHERE submission_id = ?', id);
+    unlinkExpense(id); // يُفك من التقرير المالي قبل الحذف النهائي
     q.run('DELETE FROM submissions WHERE id = ?', id);
     audit(req, {
       action: 'submission_purge', entityType: 'submission', entityId: id, submissionId: id,

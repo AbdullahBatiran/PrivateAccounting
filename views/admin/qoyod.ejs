@@ -1,0 +1,108 @@
+<%- include('../partials/head', { wide: true }) %>
+<%
+  const accList = accounts.list || [];
+  const acc = function (name, id) { return include('../partials/qoyod-account', { name: name, id: id, label: accountLabel(id) }); };
+  const invOpts = function (selected) {
+    return '<option value="">اختر الموقع</option>' + accounts.inventories.map(function (i) {
+      return '<option value="' + i.id + '"' + (String(selected) === String(i.id) ? ' selected' : '') + '>' + String(i.name).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }) + '</option>';
+    }).join('');
+  };
+%>
+<div class="page-head">
+  <h1><%- icon('link') %> الربط مع قيود</h1>
+  <a class="btn btn-ghost" href="/admin/report"><%- icon('excel') %> التقرير المالي</a>
+</div>
+
+<div class="card">
+  <h2>الحالة</h2>
+  <ul class="plain-list">
+    <li><%- icon(keyPresent ? 'check' : 'alert') %> مفتاح قيود:
+      <% if (keyPresent) { %><b>موجود</b> في ملف <code dir="ltr">.env</code> (لا يظهر في أي صفحة)<% } else { %><b>غير موجود</b>. افتحي ملف <code dir="ltr">.env</code> في مجلد البرنامج، والصقي المفتاح بعد <code dir="ltr">QOYOD_API_KEY=</code>، ثم أعيدي تشغيل النظام.<% } %></li>
+    <li><%- icon(accList.length ? 'check' : 'alert') %> من قيود: <%= accList.length ? accList.length + ' حساب، ' + accounts.inventories.length + ' موقع، ' + accounts.projects.length + ' مشروع (آخر تحديث ' + fmtDateTime(accounts.at) + ')' : 'لم يُجلب دليل الحسابات بعد' %></li>
+    <li><%- icon(enabled ? 'check' : 'alert') %> الربط: <b><%= enabled ? 'يعمل' : 'متوقف' %></b><%= enabled ? ' — يظهر زر "إرسال إلى قيود" في التقرير المالي' : ' — التقييد يدوي (خانة مقيّد ورقم القيد)' %></li>
+    <li><%- icon('check') %> عمليات أُرسلت إلى قيود من النظام: <b><%= sent %></b></li>
+  </ul>
+  <div class="actions-row">
+    <form method="post" action="/admin/qoyod/accounts" class="inline">
+      <input type="hidden" name="_csrf" value="<%= csrf %>">
+      <button class="btn btn-ghost" type="submit" <%= keyPresent ? '' : 'disabled' %>><%- icon('restore') %> اختبار الاتصال وتحديث الحسابات والمواقع والمشاريع</button>
+    </form>
+    <form method="post" action="/admin/qoyod/toggle" class="inline" data-confirm="<%= enabled ? 'إيقاف الربط مع قيود؟ يرجع التقييد يدوياً، والقيود المرسلة سابقاً تبقى في قيود.' : 'تشغيل الربط مع قيود؟ كل قيد ترسلينه يُنشأ فعلياً في حسابكم على قيود.' %>">
+      <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="on" value="<%= enabled ? '0' : '1' %>">
+      <button class="btn <%= enabled ? 'btn-danger' : 'btn-primary' %>" type="submit" <%= keyPresent ? '' : 'disabled' %>><%= enabled ? 'إيقاف الربط' : 'تشغيل الربط' %></button>
+    </form>
+  </div>
+</div>
+
+<% if (accList.length) { %>
+<form method="post" action="/admin/qoyod/map">
+  <input type="hidden" name="_csrf" value="<%= csrf %>">
+  <div class="card">
+    <h2>قوالب القيود</h2>
+    <p class="muted">لكل نوع عملية قيد جاهز بنفس شكل <b>"قيد يدوي جديد"</b> في قيود. في خانة <b>الحساب</b> اكتبي رقم الحساب أو جزءاً من اسمه واختاري من الاقتراحات. عند الضغط على <b>إرسال إلى قيود</b> في التقرير المالي يُفتح القيد معبّأً من القالب: التاريخ والوصف والمبلغ من العملية، والحسابات والموقع من هنا، والمشروع حسب الدار. وتستطيعين تعديل أي شيء فيه قبل الحفظ.</p>
+  </div>
+
+  <% const prjOpts = function (selected) {
+       return '<option value="">مشروع الدار تلقائياً</option><option value="none"' + (selected === 'none' ? ' selected' : '') + '>بدون مشروع</option>' + accounts.projects.map(function (p) {
+         return '<option value="' + p.id + '"' + (String(selected) === String(p.id) ? ' selected' : '') + '>' + String(p.name).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }) + '</option>';
+       }).join('');
+     };
+     const tplRow = function (k, l) {
+       return '<tr><td class="acc">' + acc('t_' + k + '_account', l.account) + '</td>'
+         + '<td><select name="t_' + k + '_side"><option value="debit"' + (l.side === 'debit' ? ' selected' : '') + '>مدين</option><option value="credit"' + (l.side === 'credit' ? ' selected' : '') + '>دائن</option></select></td>'
+         + '<td><select name="t_' + k + '_inventory">' + invOpts(l.inventory) + '</select></td>'
+         + '<td><select name="t_' + k + '_project">' + prjOpts(l.project) + '</select></td>'
+         + '<td><input name="t_' + k + '_comment" value="' + String(l.comment || '').replace(/"/g, '&quot;') + '" placeholder="فارغ = اسم الجهة"></td>'
+         + '<td class="x-col"><button type="button" class="x" data-tpl-remove title="حذف البند">×</button></td></tr>';
+     }; %>
+  <% Object.keys(TEMPLATES).forEach(function (k) { const T = TEMPLATES[k]; const t = map.templates[k]; %>
+  <section class="qy-entry">
+    <header class="qy-head"><h2>قالب قيد: <%= T.title %></h2><span><%= T.hint %></span></header>
+    <div class="qy-body">
+      <div class="qy-fields">
+        <label class="qy-field"><span>نوع الحساب</span><select disabled><option>حسابات دفتر الأستاذ</option></select></label>
+        <label class="qy-field"><span>التاريخ <b class="req">*</b></span><input disabled value="تاريخ العملية من التقرير المالي"></label>
+        <label class="qy-field"><span>الوصف <b class="req">*</b></span><input disabled value="اسم الصرف — الدار (من التقرير المالي)"></label>
+      </div>
+      <table class="qy-lines">
+        <thead><tr><th class="acc">الحساب</th><th>مدين / دائن</th><th>الموقع</th><th>المشروع</th><th>التعليقات</th><th class="x-col"></th></tr></thead>
+        <tbody data-tpl-lines="<%= k %>"><% t.lines.forEach(function (l) { %><%- tplRow(k, l) %><% }) %></tbody>
+      </table>
+      <template data-tpl-line="<%= k %>"><%- tplRow(k, { side: 'debit', account: null, inventory: null, project: '', comment: '' }) %></template>
+      <button type="button" class="btn btn-primary btn-sm" data-tpl-add="<%= k %>">+ إضافة المزيد</button>
+      <p class="muted small">مثال <%= T.title %>: مدين <%= T.debitHint %>، دائن <%= T.creditHint %>. عند الإرسال يأخذ <b>أول بند مدين وأول بند دائن مبلغ العملية</b>، وباقي البنود تُكتب مبالغها في القيد قبل الإرسال.</p>
+      <div class="qy-actions"><button class="btn btn-primary" type="submit"><%- icon('check') %> حفظ القالب</button></div>
+    </div>
+  </section>
+  <% }) %>
+
+  <section class="qy-entry">
+    <header class="qy-head"><h2>معلومات إضافية: مشروع كل دار</h2><span>يُضاف القيد إلى مشروع الدار في قيود</span></header>
+    <div class="qy-body">
+      <% if (!accounts.projects.length) { %><p class="muted">لا توجد مشاريع في قيود.</p><% } else { %>
+      <div class="grid-3">
+        <% dars.forEach(function (d) { %>
+          <label class="qy-field"><span><%= d.name %></span><select name="project_<%= d.id %>"><option value="">— بدون مشروع —</option><% accounts.projects.forEach(function (p) { %><option value="<%= p.id %>" <%= String(map.projects[d.id]) === String(p.id) ? 'selected' : '' %>><%= p.name %></option><% }) %></select></label>
+        <% }) %>
+      </div>
+      <% } %>
+    </div>
+  </section>
+  <div class="qy-actions"><button class="btn btn-primary" type="submit"><%- icon('check') %> حفظ كل القوالب</button></div>
+<%- include('../partials/qoyod-datalist', { accounts: accList }) %>
+</form>
+<script src="/static/js/qoyod-accounts.js?v=<%= assetV %>" defer></script>
+<% } %>
+
+<div class="card">
+  <h2>كيف يعمل</h2>
+  <ul class="plain-list">
+    <li><%- icon('check') %> في التقرير المالي، بجانب كل عملية غير مقيّدة زر <b>إرسال إلى قيود</b>. يفتح <b>قيد يدوي جديد</b> بنفس شكل قيود: التاريخ، الوصف، الموقع، البنود (الحساب، مدين، دائن، التعليقات)، المرفقات، والمشروع.</li>
+    <li><%- icon('check') %> عند <b>حفظ</b> يُنشأ القيد في قيود، ويُكتب رقمه في التقرير وتصبح العملية <b>مكتملة (مقيّدة)</b>.</li>
+    <li><%- icon('alert') %> <b>المرفقات:</b> واجهة قيود البرمجية لا تستقبل مرفقات القيود اليدوية، فتظهر ملفات العملية في القيد مع رابط يفتح القيود في قيود لإرفاقها.</li>
+    <li><%- icon('check') %> كل إرسال يُسجَّل في <a href="/admin/audit">سجل التغييرات</a> مع البنود والمبالغ.</li>
+    <li><%- icon('check') %> <b>الإيقاف:</b> زر "إيقاف الربط" يرجعك للتقييد اليدوي فوراً. القيود المرسلة سابقاً تبقى في قيود.</li>
+  </ul>
+  <p class="muted small">العنوان المستخدم: <code dir="ltr"><%= base %></code></p>
+</div>
+<%- include('../partials/foot') %>

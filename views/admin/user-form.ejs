@@ -47,6 +47,14 @@
   <div class="form-actions"><button class="btn btn-primary" type="submit">حفظ</button></div>
 </form>
 
+<% if (editUser && editUser.id !== user.id) { %>
+  <form class="card form" method="post" action="/admin/users/<%= editUser.id %>/delete" data-confirm="حذف حساب <%= editUser.full_name %>؟ لن يستطيع الدخول، وما رفعه يبقى محفوظاً، ويمكن استرجاع الحساب من سلة المحذوفات.">
+    <input type="hidden" name="_csrf" value="<%= csrf %>">
+    <h2><%- icon('trash') %> حذف الحساب</h2>
+    <p class="muted small">لإيقاف الحساب مؤقتاً ألغي تحديد "الحساب نشط" بالأعلى. الحذف يخفي الحساب من قائمة المستخدمين ويمنعه من الدخول، ويبقى ما رفعه في النظام، ويُسترجع من <a href="/admin/trash">سلة المحذوفات</a>.</p>
+    <div class="form-actions"><button class="btn btn-danger" type="submit"><%- icon('trash') %> حذف الحساب</button></div>
+  </form>
+<% } %>
 <% if (editUser) { %>
   <form class="card form" method="post" action="/admin/users/<%= editUser.id %>/password" data-confirm="تعيين كلمة مرور مؤقتة جديدة لهذا المستخدم؟ سيتم تسجيل خروجه من كل الأجهزة.">
     <input type="hidden" name="_csrf" value="<%= csrf %>">

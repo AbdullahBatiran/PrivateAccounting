@@ -2,7 +2,8 @@ import crypto from 'node:crypto';
 import { q } from './db.js';
 import { config } from './config.js';
 
-export const SESSION_COOKIE = 'sid';
+// اسم كوكي الجلسة قابل للتغيير حتى تعمل نسختان على نفس الجهاز (مثل النسخة التجريبية) دون أن تتداخل جلساتهما
+export const SESSION_COOKIE = process.env.SESSION_COOKIE || 'sid';
 
 // ---------- كلمات المرور (scrypt المدمجة في Node) ----------
 const SCRYPT = { N: 16384, r: 8, p: 1, keylen: 64 };

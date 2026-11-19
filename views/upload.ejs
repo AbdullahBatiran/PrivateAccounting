@@ -4,7 +4,13 @@
   <% if (!user.isAdmin) { %><a class="btn btn-ghost" href="/my"><%- icon('inbox') %> رفعاتي السابقة</a><% } %>
 </div>
 
-<% if (!branchCount) { %>
+<% if (!periods.length) { %>
+  <div class="card center-card">
+    <div class="empty-icon"><%- icon('calendar') %></div>
+    <h2>يبدأ الرفع في يناير <%= systemStart %></h2>
+    <p class="muted">النظام يعمل من <%= systemStart %> إلى <%= systemEnd %>.</p>
+  </div>
+<% } else if (!branchCount) { %>
   <div class="card center-card">
     <div class="empty-icon"><%- icon('branch') %></div>
     <% if (user.isAdmin) { %>
@@ -25,7 +31,7 @@
     <label class="field">
       <span>الفرع <b class="req">*</b></span>
       <% if (branchCount === 1) { const b = cities[0].branches[0]; %>
-        <input type="hidden" name="branch_id" value="<%= b.id %>">
+        <input type="hidden" name="branch_id" value="<%= b.id %>" data-kind="<%= kindOf(b) %>">
         <div class="static-field"><%- icon('branch') %> <%= b.city_name %> / <%= b.name %></div>
       <% } else { %>
         <select name="branch_id" required>
@@ -33,7 +39,7 @@
           <% cities.forEach(function (c) { %>
             <optgroup label="<%= c.name %>">
               <% c.branches.forEach(function (b) { %>
-                <option value="<%= b.id %>" <%= String(form.branch_id) === String(b.id) ? 'selected' : '' %>><%= b.name %> (<%= c.name %>)</option>
+                <option value="<%= b.id %>" data-kind="<%= kindOf(b) %>" <%= String(form.branch_id) === String(b.id) ? 'selected' : '' %>><%= b.name %> (<%= c.name %>)</option>
               <% }) %>
             </optgroup>
           <% }) %>
@@ -59,16 +65,47 @@
     </label>
   </div>
 
-  <div class="grid-3">
-    <label class="field">
-      <span>المبلغ الإجمالي (اختياري)</span>
-      <input name="amount" inputmode="decimal" value="<%= form.amount || '' %>" placeholder="0.00" dir="ltr">
-    </label>
-    <label class="field span-2">
-      <span>ملاحظات (اختياري)</span>
-      <input name="notes" value="<%= form.notes || '' %>" maxlength="2000" placeholder="مثال: فواتير الأسبوع الأول">
-    </label>
-  </div>
+  <fieldset class="expense-box" data-expense-box>
+    <legend><%- icon('file') %> بيانات التحويل — تدخل التقرير المالي تلقائياً</legend>
+    <p class="muted small" data-kind-help="purchase">اكتب <b>اسم الشركة</b> التي حُوِّل لها المبلغ، و<b>تاريخ التحويل</b>، و<b>مبلغ التحويل</b>. الملف يُسجَّل <b>فاتورة</b> في التقرير المالي.</p>
+    <p class="muted small" data-kind-help="custody" hidden>هذا رفع <b>عهدة</b>: اكتب <b>اسم الشخص</b> الذي حُوِّلت له العهدة، و<b>تاريخ التحويل</b>، و<b>مبلغه</b>.</p>
+    <p class="muted small" data-kind-help="aid" hidden>هذه <b>مساعدة اجتماعية</b>: اكتب <b>اسم المستفيد</b>، و<b>تاريخ الصرف</b>، و<b>المبلغ</b>. الملف يُسجَّل في التقرير المالي.</p>
+    <p class="muted small" data-kind-help="order" hidden>هذا <b>أمر صرف</b> (ملف PDF فقط، ولا يطّلع عليه بعد الرفع إلا المشرفون): عند اختيار الملف يقرأ النظام منه <b>سبب الصرف والجهة المحوَّل لها والمبلغ والتاريخ</b> تلقائياً. راجعها قبل الرفع. يُربط أمر الصرف بفاتورة الدار التي لها <b>نفس الجهة ونفس المبلغ</b>.</p>
+    <div class="alert alert-info small" data-extract-status hidden><span></span></div>
+    <div class="grid-3" data-order-only hidden>
+      <label class="field">
+        <span>سبب الصرف <b class="req">*</b></span>
+        <input name="expense_reason" value="<%= form.expense_reason || '' %>" list="exp-reasons" maxlength="200" placeholder="مثال: عهدة دار حفر الباطن">
+      </label>
+      <label class="field">
+        <span>النوع</span>
+        <input name="expense_type" value="<%= form.expense_type || '' %>" list="exp-types" maxlength="60">
+      </label>
+    </div>
+    <div class="grid-3">
+      <label class="field">
+        <span data-payee-label>اسم الشركة <b class="req">*</b></span>
+        <input name="payee" value="<%= form.payee || '' %>" list="exp-payees" maxlength="200" required>
+      </label>
+      <label class="field">
+        <span>مبلغ التحويل <b class="req">*</b></span>
+        <input name="amount" inputmode="decimal" value="<%= form.amount || '' %>" placeholder="0.00" dir="ltr" required>
+      </label>
+      <label class="field">
+        <span data-date-label>تاريخ التحويل <b class="req">*</b></span>
+        <input type="date" name="expense_date" value="<%= form.expense_date || '' %>" dir="ltr" required>
+      </label>
+    </div>
+    <div class="grid-3">
+      <label class="field span-2">
+        <span>ملاحظات (اختياري)</span>
+        <input name="notes" value="<%= form.notes || '' %>" maxlength="2000">
+      </label>
+    </div>
+    <datalist id="exp-types"><% sugg.types.forEach(function (v) { %><option value="<%= v %>"><% }) %></datalist>
+    <datalist id="exp-reasons"><% sugg.reasons.forEach(function (v) { %><option value="<%= v %>"><% }) %></datalist>
+    <datalist id="exp-payees"><% sugg.payees.forEach(function (v) { %><option value="<%= v %>"><% }) %></datalist>
+  </fieldset>
 
   <div class="dropzone" data-dropzone>
     <input id="files" type="file" name="files" multiple accept="<%= accept %>" data-file-input>
@@ -89,11 +126,16 @@
 
   <div class="progress" data-progress hidden><div class="progress-bar" data-progress-bar></div><span data-progress-text></span></div>
 
+  <% if (user.isAdmin) { %>
+  <div class="alert alert-info"><%- icon('check') %><span>أنتِ مشرفة: تستطيعين بعد الرفع <b>تعديل البيانات واستبدال الملفات وحذفها</b> من صفحة الإرسال، والمحذوف يُسترجع من سلة المحذوفات.</span></div>
+  <% } else { %>
   <div class="alert alert-warn"><%- icon('lock') %><span>تنبيه: بعد الرفع <b>لا يمكن تعديل الملفات أو حذفها</b> من حسابك. تأكد من اختيار الفرع والشهر والملفات الصحيحة قبل الإرسال.</span></div>
+  <% } %>
 
   <div class="form-actions">
     <button class="btn btn-primary btn-lg" type="submit" data-submit><%- icon('upload') %> رفع الملفات</button>
   </div>
 </form>
+<script src="/static/js/upload-expense.js?v=<%= assetV %>" defer></script>
 <% } %>
 <%- include('partials/foot') %>

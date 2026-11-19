@@ -1,0 +1,38 @@
+<%- include('../partials/head') %>
+<div class="page-head">
+  <h1><%- icon('box') %> قائمة أصناف <%= city.name %></h1>
+  <a class="btn btn-ghost" href="/admin/inventory"><%- icon('right') %> رجوع</a>
+</div>
+
+<% if (errors.length) { %>
+  <div class="alert alert-error"><%- icon('alert') %><div>
+    <b>لم تُحفظ القائمة:</b>
+    <ul class="plain-list"><% errors.slice(0, 15).forEach(function (e) { %><li><%= e %></li><% }) %></ul>
+  </div></div>
+<% } %>
+
+<form class="card" method="post" action="/admin/inventory/items">
+  <input type="hidden" name="_csrf" value="<%= csrf %>">
+  <input type="hidden" name="city_id" value="<%= city.id %>">
+  <p>هذه القائمة تظهر للدار في <b>أول جرد</b> تدخله. بعد ذلك يُبنى كل شهر على أصناف الشهر السابق، وتستطيع الدار إضافة أصناف أو حذفها في كل جرد.</p>
+  <p class="muted small"><b>أسهل طريقة:</b> افتح جرد الدار في Google Sheets، وحدّد الأعمدة من <b>المجموعة</b> (إن وجدت) إلى <b>الكمية الموجودة بداية الشهر</b> لكل الأصناف، ثم انسخ (Ctrl+C) والصق هنا (Ctrl+V). النظام يتجاهل عمود الترقيم وسطر العناوين، ويعرف الوحدة من الكمية (مثل "3 كراتين" ← كرتون).<br>
+  أو اكتب كل صنف في سطر: <code>المجموعة | الصنف | الوحدة</code> أو <code>الصنف | الوحدة</code>.</p>
+  <label class="field"><span>الأصناف (<%= items.length %>)</span>
+    <textarea name="items" rows="18" dir="rtl" class="mono-area" placeholder="معلبات	تونة الخير (95غ/48 حبه)	كرتون"><%= text %></textarea></label>
+  <div class="form-actions">
+    <button class="btn btn-primary" type="submit"><%- icon('check') %> حفظ القائمة</button>
+  </div>
+</form>
+
+<% if (items.length) { %>
+<div class="card">
+  <h2>المعاينة</h2>
+  <div class="table-scroll">
+    <table class="table compact">
+      <thead><tr><th>#</th><th>المجموعة</th><th>الصنف</th><th>الوحدة</th></tr></thead>
+      <tbody><% items.forEach(function (it, i) { %><tr><td class="muted"><%= i + 1 %></td><td><%= it.grp || '' %></td><td><%= it.name %></td><td><%= it.unit || '—' %></td></tr><% }) %></tbody>
+    </table>
+  </div>
+</div>
+<% } %>
+<%- include('../partials/foot') %>

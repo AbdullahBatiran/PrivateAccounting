@@ -1,0 +1,87 @@
+<%- include('../partials/head', { wide: true }) %>
+<div class="page-head">
+  <h1><%- icon('box') %> جرد مخزون <%= city.name %> — <%= fmtPeriod(period) %></h1>
+  <a class="btn btn-ghost" href="<%= user.isAdmin ? '/admin/inventory' : '/inventory' %>"><%- icon('right') %> رجوع</a>
+</div>
+
+<% if (errors.length) { %>
+  <div class="alert alert-error"><%- icon('alert') %><div>
+    <b>لم يُرسل الجرد، صحّح التالي:</b>
+    <ul class="plain-list"><% errors.slice(0, 15).forEach(function (e) { %><li><%= e %></li><% }) %></ul>
+    <% if (errors.length > 15) { %><div class="small">و<%= errors.length - 15 %> أخطاء أخرى…</div><% } %>
+  </div></div>
+<% } %>
+
+<% if (source && source !== 'template') { %>
+  <div class="alert alert-info"><%- icon('history') %><span>الأصناف مأخوذة من جرد <b><%= fmtPeriod(source) %></b>، و"بداية الشهر" = المتبقي في نهاية ذلك الشهر. تأكد منها وعدّلها إن لزم.</span></div>
+<% } else if (source === 'template') { %>
+  <div class="alert alert-info"><%- icon('file') %><span>الأصناف مأخوذة من قائمة أصناف الدار. أضف أو احذف ما يلزم.</span></div>
+<% } %>
+
+<% const editing = typeof editId !== 'undefined' && editId; %>
+<% if (editing) { %><div class="alert alert-info"><%- icon('restore') %><span>تعديل جرد مُرسل: عند الحفظ تحل النسخة الجديدة محل القديمة، والنسخة القديمة تبقى محفوظة في السجل.</span></div><% } %>
+<form class="card" method="post" action="<%= editing ? '/admin/inventory/' + editId + '/edit' : '/inventory' %>" data-inventory-form data-draft-key="inv-<%= city.id %>-<%= period %><%= editing ? '-edit' : '' %>">
+  <input type="hidden" name="_csrf" value="<%= csrf %>">
+  <input type="hidden" name="city_id" value="<%= city.id %>">
+  <input type="hidden" name="period" value="<%= period %>">
+
+  <div class="grid-3">
+    <label class="field"><span>تاريخ الجرد <b class="req">*</b></span>
+      <input type="date" name="count_date" value="<%= form.count_date %>" required dir="ltr"></label>
+    <label class="field"><span>اسم الموظفة <b class="req">*</b></span>
+      <input name="employee_name" value="<%= form.employee_name %>" maxlength="100" required></label>
+    <label class="field"><span>عدد الحالات في الشهر</span>
+      <input name="cases_count" value="<%= form.cases_count %>" inputmode="numeric" dir="ltr" placeholder="اختياري"></label>
+  </div>
+
+  <p class="muted small">اكتب الكميات أرقاماً بنفس الوحدة لكل صنف: <b>0</b> إذا لا يوجد، <b>0.5</b> أو <b>1/2</b> للنصف، <b>3/4</b> لثلاثة أرباع. الخانة تتلوّن إذا كان المتبقي لا يساوي (بداية الشهر + المشتراة − المستخدمة).</p>
+
+  <div class="table-scroll">
+    <table class="table inv-table">
+      <thead>
+        <tr>
+          <th>#</th><th>المجموعة</th><th>اسم الصنف <b class="req">*</b></th><th>الوحدة <b class="req">*</b></th>
+          <th>بداية الشهر</th><th>المشتراة</th><th>المستخدمة</th><th>المتبقية</th><th>ملاحظات</th><th></th>
+        </tr>
+      </thead>
+      <tbody data-inv-rows>
+        <% rows.forEach(function (r, i) { %>
+        <tr data-inv-row>
+          <td class="muted" data-inv-n><%= i + 1 %></td>
+          <td><input name="l_grp" value="<%= r.grp || '' %>" maxlength="60" class="w-grp"></td>
+          <td><input name="l_name" value="<%= r.name || '' %>" maxlength="150" class="w-name"></td>
+          <td><input name="l_unit" value="<%= r.unit || '' %>" maxlength="30" class="w-unit" list="inv-units"></td>
+          <td><input name="l_open" value="<%= r.opening || '' %>" class="w-qty" inputmode="decimal" dir="ltr"></td>
+          <td><input name="l_buy" value="<%= r.purchased || '' %>" class="w-qty" inputmode="decimal" dir="ltr"></td>
+          <td><input name="l_used" value="<%= r.used || '' %>" class="w-qty" inputmode="decimal" dir="ltr"></td>
+          <td><input name="l_rem" value="<%= r.remaining || '' %>" class="w-qty" inputmode="decimal" dir="ltr"></td>
+          <td><input name="l_notes" value="<%= r.notes || '' %>" maxlength="300" class="w-notes"></td>
+          <td><button type="button" class="btn-icon" data-inv-del title="حذف السطر"><%- icon('x') %></button></td>
+        </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+  <datalist id="inv-units">
+    <% ['كرتون', 'نص كرتون', 'حبة', 'كيس', 'علبة', 'كيلو', 'جالون', 'تنك', 'درزن', 'ربطة', 'شدة', 'رول', 'باله', 'صحن', 'طبق', 'ظرف', 'قطعة'].forEach(function (u) { %><option value="<%= u %>"><% }) %>
+  </datalist>
+  <div class="form-actions start">
+    <button type="button" class="btn btn-ghost" data-inv-add><%- icon('plus') %> إضافة صنف</button>
+    <span class="muted small" data-inv-count></span>
+  </div>
+
+  <label class="field"><span>ملاحظات عامة (اختياري)</span>
+    <input name="notes" value="<%= form.notes %>" maxlength="2000"></label>
+
+  <% if (user.isAdmin) { %>
+  <div class="alert alert-info"><%- icon('check') %><span>أنتِ مشرفة: تستطيعين تعديل الجرد أو حذفه بعد الحفظ. المسودة تُحفظ تلقائياً على هذا الجهاز حتى تُحفظ.</span></div>
+  <% } else { %>
+  <div class="alert alert-warn"><%- icon('lock') %><span><b>بعد الإرسال لا يمكن تعديل الجرد أو حذفه.</b> المسودة تُحفظ تلقائياً على هذا الجهاز حتى ترسل.</span></div>
+  <% } %>
+  <label class="checkbox"><input type="checkbox" name="confirm" value="1" required> أؤكد أن بيانات الجرد صحيحة ونهائية</label>
+  <div class="form-actions">
+    <button class="btn btn-primary btn-lg" type="submit"><%- icon('check') %> <%= editing ? 'حفظ التعديل' : 'إرسال الجرد' %></button>
+  </div>
+</form>
+<script src="/static/js/inventory.js?v=<%= assetV %>" defer></script>
+<%- include('../partials/foot') %>

@@ -4,16 +4,18 @@ import { requireLogin, csrfOk } from '../auth.js';
 import { audit } from '../audit.js';
 import { upload, validateAndStore, cleanupTemp, removeStored, UserError, ACCEPT_ATTR, ALLOWED_LABEL } from '../files.js';
 import { branchesForUser, activeCategories, groupByCity, listSubmissions, parseFilters } from '../queries.js';
-import { currentPeriod, shiftPeriod, isValidPeriod, fmtPeriod, str, toInt, parseAmount } from '../util.js';
+import { isValidPeriod, fmtPeriod, str, toInt, parseAmount, openPeriods, systemYears } from '../util.js';
 import { config } from '../config.js';
+import { linkExpense, expenseName, suggestions, DEFAULT_TYPES, ordersCityId, branchKind, defaultReason, isOrderBranch } from '../expenses.js';
+import { fmtDate } from '../util.js';
+import { readPaymentOrder } from '../orderReader.js';
 
 export const router = Router();
 router.use(requireLogin);
 
-/** قائمة الأشهر المتاحة للرفع: الشهر الحالي و 23 شهراً قبله */
+/** الأشهر المتاحة للرفع: ضمن سنوات عمل النظام وحتى الشهر الحالي */
 function periodOptions() {
-  const cur = currentPeriod();
-  return Array.from({ length: 24 }, (_, i) => shiftPeriod(cur, -i));
+  return openPeriods();
 }
 
 function renderForm(req, res, { error = null, form = {}, status = 200 } = {}) {
@@ -29,7 +31,9 @@ function renderForm(req, res, { error = null, form = {}, status = 200 } = {}) {
     maxFileMB: config.maxFileMB,
     maxFiles: config.maxFilesPerUpload,
     error,
-    form: { period: currentPeriod(), ...form },
+    sugg: suggestions(req.user),
+    kindOf: branchKind,
+    form: { period: periodOptions()[0] || '', expense_type: DEFAULT_TYPES[0], expense_date: fmtDate(new Date()), ...form },
   });
 }
 
@@ -62,14 +66,25 @@ router.post('/upload', (req, res) => {
     const categoryId = toInt(req.body.category_id);
     const notes = str(req.body.notes, 2000);
     const amount = parseAmount(req.body.amount);
+    const expenseType = str(req.body.expense_type, 60) || DEFAULT_TYPES[0];
+    let expenseReason = str(req.body.expense_reason, 200).replace(/\s+/g, ' ');
+    const payee = str(req.body.payee, 200).replace(/\s+/g, ' ');
+    const expenseDate = str(req.body.expense_date, 10);
 
     const allowed = branchesForUser(req.user);
     const branch = allowed.find((b) => b.id === branchId);
     if (!branch) return fail('اختر الفرع');
     if (!isValidPeriod(period)) return fail('اختر الشهر (الفترة المحاسبية)');
-    if (!req.user.isAdmin && !periodOptions().includes(period)) return fail('الشهر المختار غير متاح');
+    if (!periodOptions().includes(period)) return fail('الشهر المختار غير متاح');
     if (categoryId && !activeCategories().some((c) => c.id === categoryId)) return fail('التصنيف غير صحيح');
-    if (amount !== null && !Number.isFinite(amount)) return fail('المبلغ يجب أن يكون رقماً');
+    // الدور: اسم الشركة (مشتريات) أو اسم الشخص (عهدة) + تاريخ التحويل + مبلغه. أوامر الصرف: كل الحقول (تُقرأ من الملف تلقائياً)
+    const kind = branchKind(branch);
+    if (kind === 'order' && !expenseReason) return fail('اكتب سبب الصرف كما في أمر الصرف');
+    if (!expenseReason) expenseReason = defaultReason(branch);
+    if (!payee) return fail(kind === 'custody' ? 'اكتب اسم الشخص المحوَّل له (العهدة)' : kind === 'aid' ? 'اكتب اسم المستفيد' : kind === 'order' ? 'اكتب اسم الجهة المحوَّل لها' : 'اكتب اسم الشركة');
+    if (amount === null) return fail('اكتب مبلغ التحويل');
+    if (!Number.isFinite(amount) || amount <= 0) return fail('المبلغ يجب أن يكون رقماً أكبر من صفر');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(expenseDate) || Number.isNaN(Date.parse(expenseDate))) return fail('اختر تاريخ التحويل');
     if (!tmpFiles.length) return fail('أرفق ملفاً واحداً على الأقل');
 
     // التحقق من كل الملفات قبل الحفظ؛ عند أي خطأ يُلغى الرفع كاملاً
@@ -81,15 +96,22 @@ router.post('/upload', (req, res) => {
       if (e instanceof UserError) return fail(e.message);
       throw e;
     }
+    // أمر الصرف يكون دائماً PDF
+    if (kind === 'order' && stored.some((s) => s.kind !== 'pdf')) {
+      stored.forEach((s) => removeStored(s.storedName));
+      return fail('أمر الصرف يجب أن يكون ملف PDF');
+    }
 
     let submissionId;
     try {
       submissionId = tx(() => {
         const r = q.run(
-          `INSERT INTO submissions (branch_id, period, category_id, amount, notes, uploaded_by) VALUES (?,?,?,?,?,?)`,
-          branch.id, period, categoryId || null, amount, notes || null, req.user.id,
+          `INSERT INTO submissions (branch_id, period, category_id, amount, notes, uploaded_by, expense_type, expense_reason, payee, expense_date)
+           VALUES (?,?,?,?,?,?,?,?,?,?)`,
+          branch.id, period, categoryId || null, amount, notes || null, req.user.id, expenseType, expenseReason, payee, expenseDate,
         );
         const sid = Number(r.lastInsertRowid);
+        linkExpense(sid); // يدخل التقرير المالي تلقائياً: فاتورة، أو أمر صرف إن كان الفرع في مجلد أوامر الصرف
         for (const s of stored) {
           q.run(
             `INSERT INTO files (submission_id, original_name, stored_name, kind, mime, size, sha256, uploaded_by)
@@ -99,8 +121,8 @@ router.post('/upload', (req, res) => {
         }
         audit(req, {
           action: 'submission_create', entityType: 'submission', entityId: sid, submissionId: sid,
-          summary: `رفع ${stored.length} ملف لفرع ${branch.city_name} / ${branch.name} عن شهر ${fmtPeriod(period)}`,
-          details: { الملفات: stored.map((s) => s.originalName).join('، ') },
+          summary: `رفع ${stored.length} ملف لفرع ${branch.city_name} / ${branch.name} عن شهر ${fmtPeriod(period)}: ${expenseName(expenseReason, payee)} — ${amount}`,
+          details: { الملفات: stored.map((s) => s.originalName).join('، '), 'اسم الصرف': expenseName(expenseReason, payee), المبلغ: amount, التاريخ: expenseDate },
         });
         return sid;
       });
@@ -115,6 +137,30 @@ router.post('/upload', (req, res) => {
   });
 });
 
+/**
+ * قراءة بيانات أمر الصرف من الملف قبل الرفع (لتعبئة الحقول تلقائياً ليراجعها المستخدم).
+ * لا يُحفظ الملف هنا؛ يُحذف فور قراءته.
+ */
+router.post('/upload/extract', (req, res) => {
+  upload.single('file')(req, res, async (err) => {
+    const tmp = req.file ? [req.file] : [];
+    try {
+      if (err) return res.status(400).json({ ok: false, error: multerErrorMessage(err) });
+      if (!csrfOk(req)) return res.status(403).json({ ok: false, error: 'انتهت صلاحية النموذج، حدّث الصفحة' });
+      if (!req.file) return res.status(400).json({ ok: false, error: 'لم يُرسل ملف' });
+      const { fields, reason } = await readPaymentOrder(req.file.path);
+      const messages = {
+        not_pdf: 'الملف ليس PDF؛ اكتب بيانات أمر الصرف يدوياً.',
+        no_text: 'الملف صورة ممسوحة لا تحتوي نصاً؛ اكتب بيانات أمر الصرف يدوياً.',
+        unreadable: 'تعذّرت قراءة الملف؛ اكتب بيانات أمر الصرف يدوياً.',
+      };
+      res.json({ ok: true, fields, found: Object.keys(fields).length, message: reason ? messages[reason] : null });
+    } finally {
+      cleanupTemp(tmp);
+    }
+  });
+});
+
 /** صفحة تأكيد بعد الرفع */
 router.get('/uploaded/:id', (req, res) => {
   const id = toInt(req.params.id);
@@ -125,7 +171,8 @@ router.get('/uploaded/:id', (req, res) => {
       WHERE s.id = ? AND s.uploaded_by = ? AND s.deleted_at IS NULL`, id, req.user.id,
   );
   if (!sub) return res.redirect('/my');
-  const files = q.all(`SELECT original_name, size, kind FROM files WHERE submission_id = ? AND status = 'active'`, id);
+  // أوامر الصرف: لا تُعرض تفاصيلها حتى لمن رفعها
+  const files = isOrderBranch(sub.branch_id) ? [] : q.all(`SELECT original_name, size, kind FROM files WHERE submission_id = ? AND status = 'active'`, id);
   res.render('uploaded', { title: 'تم الرفع بنجاح', sub, files });
 });
 
@@ -133,18 +180,16 @@ router.get('/uploaded/:id', (req, res) => {
 router.get('/my', (req, res) => {
   const f = parseFilters(req.query);
   f.uploader = req.user.id; // لا يرى إلا ما رفعه هو
+  f.excludeCity = ordersCityId(); // وأوامر الصرف لا يراها بعد رفعها (للمشرفين فقط)
   f.city = null; f.category = null; f.kind = ''; f.q = '';
   const { rows, total, pages } = listSubmissions(f, { perPage: 20 });
-  const years = q.all(
-    `SELECT DISTINCT substr(period,1,4) AS y FROM submissions WHERE uploaded_by = ? AND deleted_at IS NULL ORDER BY y DESC`,
-    req.user.id,
-  ).map((r) => Number(r.y));
+  const years = systemYears().reverse();
   res.render('my-uploads', {
     title: 'رفعاتي', rows, total, pages, f, years, branches: branchesForUser(req.user),
   });
 });
 
 router.get('/', (req, res) => {
-  res.redirect(req.user.isAdmin ? '/admin' : '/upload');
+  res.redirect(req.user.isAdmin ? '/admin/report' : '/upload'); // التقرير المالي أمام المشرف دائماً
 });
 

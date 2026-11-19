@@ -1,0 +1,84 @@
+<%- include('../partials/head', { wide: true }) %>
+<div class="page-head">
+  <h1><%- icon('box') %> جرد المخزون — <%= year %></h1>
+  <div class="head-actions">
+    <form method="get" action="/admin/inventory" class="inline-form">
+      <select name="year" data-autosubmit aria-label="السنة">
+        <% years.forEach(function (y) { %><option value="<%= y %>" <%= y === year ? 'selected' : '' %>><%= y %></option><% }) %>
+      </select>
+    </form>
+    <a class="btn btn-primary" href="<%= buildUrl('/admin/inventory/export.xlsx', { year }) %>"><%- icon('excel') %> تصدير Excel (سنة <%= year %>)</a>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-head"><h2><%- icon('calendar') %> متابعة الإرسال</h2></div>
+  <p class="muted small">✓ = أرسلت الدار جرد الشهر (اضغط لفتحه). <span class="legend"><i class="lg has"></i> مُرسل <i class="lg none"></i> لم يُرسل <i class="lg cur"></i> الشهر الحالي</span></p>
+  <div class="table-scroll">
+    <table class="grid-table">
+      <thead>
+        <tr><th class="sticky">الدار</th>
+          <% months.forEach(function (m) { %><th class="<%= m === cur ? 'cur' : '' %>"><a href="<%= buildUrl('/admin/inventory', { year, period: m }) %>"><%= MONTHS_AR[Number(m.slice(5)) - 1] %></a></th><% }) %>
+        </tr>
+      </thead>
+      <tbody>
+        <% cities.forEach(function (city) { %>
+          <tr>
+            <th class="sticky"><%= city.name %></th>
+            <% months.forEach(function (m) { const c = counts.get(city.id + '|' + m); const future = m > cur; %>
+              <td class="cell <%= c ? 'has' : (future ? 'future' : 'none') %> <%= m === cur ? 'cur' : '' %>">
+                <% if (c) { %><a href="/inventory/<%= c.id %>" title="<%= city.name %> — <%= fmtPeriod(m) %>">✓</a><% } else if (!future) { %><a href="<%= buildUrl('/inventory/new', { city: city.id, period: m }) %>" title="إدخال جرد <%= city.name %> — <%= fmtPeriod(m) %>">·</a><% } %>
+              </td>
+            <% }) %>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-head">
+    <h2><%- icon('grid') %> ملخص وضع الدور — <%= fmtPeriod(period) %> (<%= done %> / <%= cities.length %> أرسلت)</h2>
+    <form method="get" action="/admin/inventory" class="inline-form">
+      <input type="hidden" name="year" value="<%= year %>">
+      <select name="period" data-autosubmit aria-label="الشهر">
+        <% months.forEach(function (m) { %><option value="<%= m %>" <%= m === period ? 'selected' : '' %>><%= fmtPeriod(m) %></option><% }) %>
+      </select>
+    </form>
+  </div>
+  <div class="table-scroll">
+    <table class="table">
+      <thead><tr><th>الدار</th><th>الحالة</th><th>تاريخ الجرد</th><th>الموظفة</th><th>عدد الحالات</th><th>الأصناف</th><th>نافدة</th><th>فيها فرق</th><th></th></tr></thead>
+      <tbody>
+        <% rows.forEach(function (r) { %>
+          <tr>
+            <td><b><%= r.city.name %></b></td>
+            <% if (r.c) { %>
+              <td><span class="tag"><%- icon('check') %> مُرسل</span></td>
+              <td><%= r.c.count_date %></td><td><%= r.c.employee_name %></td><td><%= r.c.cases_count ?? '—' %></td>
+              <td><%= r.s.items %></td>
+              <td><% if (r.s.finished) { %><span class="tag tag-red"><%= r.s.finished %></span><% } else { %>0<% } %></td>
+              <td><% if (r.s.diffs) { %><span class="tag tag-red"><%= r.s.diffs %></span><% } else { %>0<% } %></td>
+              <td><a class="btn btn-sm btn-ghost" href="/inventory/<%= r.c.id %>"><%- icon('eye') %> عرض</a></td>
+            <% } else { %>
+              <td><span class="tag tag-grey">لم يُرسل</span></td><td colspan="7" class="muted"><%= period > cur ? 'الشهر لم يبدأ بعد' : '' %></td>
+            <% } %>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+  <p class="muted small">"نافدة" = أصناف المتبقي فيها 0. "فيها فرق" = المتبقي لا يساوي (بداية الشهر + المشتراة − المستخدمة). ملف Excel فيه ورقة ملخص لكل الدور والأشهر، وورقة تفاصيل بكل الأصناف.</p>
+</div>
+
+<div class="card">
+  <h2><%- icon('file') %> قوائم أصناف الدور</h2>
+  <p class="muted small">قائمة الأصناف التي تظهر للدار في أول جرد لها. الدار التي ليس لها قائمة تُدخل أصنافها بنفسها في أول جرد.</p>
+  <div class="inv-months">
+    <% cities.forEach(function (city) { const n = tplCounts.get(city.id) || 0; %>
+      <a class="inv-month <%= n ? 'done' : 'todo' %>" href="<%= buildUrl('/admin/inventory/items', { city: city.id }) %>"><b><%= city.name %></b><span><%= n ? n + ' صنف' : 'لا توجد قائمة' %></span></a>
+    <% }) %>
+  </div>
+</div>
+<%- include('../partials/foot') %>

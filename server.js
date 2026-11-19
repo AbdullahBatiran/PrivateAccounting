@@ -11,6 +11,11 @@ import { router as authRouter, initSetupCode, needsSetup } from './src/routes/au
 import { router as adminRouter } from './src/routes/admin.js';
 import { router as uploadsRouter } from './src/routes/uploads.js';
 import { router as submissionsRouter } from './src/routes/submissions.js';
+import { router as inventoryRouter } from './src/routes/inventory.js';
+import { router as reportRouter } from './src/routes/report.js';
+import { router as qoyodRouter, syncNow as qoyodSync } from './src/routes/qoyod.js';
+import { fmtQty } from './src/inventory.js';
+import { scheduleBackups } from './src/backup.js';
 
 export function createApp() {
   const app = express();
@@ -18,7 +23,9 @@ export function createApp() {
   if (config.trustProxy) app.set('trust proxy', 1);
   app.set('view engine', 'ejs');
   app.set('views', path.join(config.root, 'views'));
-  Object.assign(app.locals, viewHelpers, { icon, ACTION_LABELS, appName: config.appName, user: null, flash: [], csrf: '', path: '' });
+  // حفظ القوالب المترجمة في الذاكرة (بدونه يُعاد تحليل كل قالب وكل include في كل طلب)
+  app.set('view cache', process.env.NODE_ENV !== 'development');
+  Object.assign(app.locals, viewHelpers, { icon, ACTION_LABELS, fmtQty, appName: config.appName, banner: config.banner, assetV: Date.now().toString(36), user: null, flash: [], csrf: '', path: '' });
 
   // ترويسات أمان عامة
   app.use((req, res, next) => {
@@ -47,7 +54,32 @@ export function createApp() {
   app.use('/static', express.static(path.join(config.root, 'public'), { maxAge: '1h' }));
   app.get('/favicon.ico', (_req, res) => res.redirect('/static/favicon.svg'));
 
-  app.use(express.urlencoded({ extended: false, limit: '1mb' }));
+  // بيان التطبيق: يسمح بتثبيت الموقع كتطبيق مستقل من Chrome/Edge وعلى الجوال
+  app.get('/manifest.webmanifest', (_req, res) => {
+    res.type('application/manifest+json').set('Cache-Control', 'public, max-age=3600').send(JSON.stringify({
+      id: '/',
+      name: config.appName,
+      short_name: config.appName,
+      description: 'رفع ومتابعة الملفات المحاسبية للفروع',
+      lang: 'ar',
+      dir: 'rtl',
+      start_url: '/',
+      scope: '/',
+      display: 'standalone',
+      background_color: '#f4f6f5',
+      theme_color: '#0b3b37',
+      icons: [
+        { src: '/static/icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+        { src: '/static/icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+        { src: '/static/icons/icon-maskable-192.png', sizes: '192x192', type: 'image/png', purpose: 'maskable' },
+        { src: '/static/icons/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+        { src: '/static/favicon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
+      ],
+    }));
+  });
+
+  // parameterLimit مرتفع لأن نموذج جرد المخزون يرسل 8 حقول لكل صنف (حتى 400 صنف)
+  app.use(express.urlencoded({ extended: false, limit: '2mb', parameterLimit: 5000 }));
   app.use(cookieParser);
   app.use(loadSession);
   app.use((req, res, next) => {
@@ -59,6 +91,9 @@ export function createApp() {
 
   app.use(authRouter);
   app.use(adminRouter);
+  app.use(inventoryRouter);
+  app.use(reportRouter);
+  app.use(qoyodRouter);
   app.use(submissionsRouter);
   app.use(uploadsRouter);
 
@@ -80,6 +115,10 @@ if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith
   cleanupSessions();
   cleanupTmpDir();
   setInterval(() => { cleanupSessions(); cleanupTmpDir(); }, 3600_000).unref();
+  scheduleBackups(); // نسخة احتياطية تلقائية كل يوم
+  // القيود المحذوفة من برنامج قيود: تُلغى من التقرير المالي (كل دقيقتين)
+  setInterval(() => { qoyodSync().catch(() => {}); }, 2 * 60 * 1000).unref();
+  setTimeout(() => { qoyodSync().catch(() => {}); }, 15_000).unref();
   createApp().listen(config.port, config.host, () => {
     console.log(`${config.appName} يعمل على http://localhost:${config.port}`);
   });

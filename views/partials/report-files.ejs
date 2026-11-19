@@ -1,0 +1,4 @@
+<div class="cell-files">
+  <% (files || []).forEach(function (fl) { %><span class="cell-file"><a href="/admin/report/files/<%= fl.id %>" target="_blank" rel="noopener" title="<%= fl.original_name %>"><%- icon(fl.kind === 'pdf' ? 'pdf' : fl.kind === 'image' ? 'image' : 'excel') %><span><%= fl.original_name %></span></a><button type="button" class="x" data-del-file="<%= fl.id %>" data-name="<%= fl.original_name %>" title="إزالة">×</button></span><% }) %>
+  <label class="attach-btn" title="إرفاق ملف">+<input type="file" data-attach="<%= field %>" hidden></label>
+</div>

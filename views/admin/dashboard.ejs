@@ -17,6 +17,27 @@
   </div>
 <% } %>
 
+<div class="card report-card">
+  <div class="card-head">
+    <h2><%- icon('file') %> التقرير المالي لجمعية حماية الأسرة — <%= year %></h2>
+    <a class="btn btn-primary btn-sm" href="<%= buildUrl('/admin/report', { year }) %>">عرض التقرير كاملاً</a>
+  </div>
+  <div class="stats">
+    <div class="stat"><div class="stat-n" dir="ltr"><%= fmtAmount(report.totals.amount) %></div><div class="stat-l">إجمالي المصروفات</div></div>
+    <div class="stat"><div class="stat-n"><%= report.totals.count %></div><div class="stat-l">عملية صرف</div></div>
+    <div class="stat ok"><div class="stat-n"><%= report.totals.complete %></div><div class="stat-l">مكتملة (مقيّدة)</div></div>
+    <div class="stat <%= report.totals.ready ? 'warn' : '' %>"><a href="<%= buildUrl('/admin/report', { year, status: 'ready' }) %>"><div class="stat-n"><%= report.totals.ready %></div><div class="stat-l">بانتظار التقييد</div></a></div>
+    <div class="stat <%= report.totals.no_order ? 'warn' : '' %>"><a href="<%= buildUrl('/admin/report', { year, status: 'no_order' }) %>"><div class="stat-n"><%= report.totals.no_order %></div><div class="stat-l">بانتظار أمر الصرف</div></a></div>
+    <div class="stat <%= report.totals.no_invoice ? 'warn' : '' %>"><a href="<%= buildUrl('/admin/report', { year, status: 'no_invoice' }) %>"><div class="stat-n"><%= report.totals.no_invoice %></div><div class="stat-l">بانتظار الفاتورة</div></a></div>
+  </div>
+  <% if (!report.latest.length) { %>
+    <p class="muted">لا توجد عمليات صرف بعد. كل ملف يُرفع يظهر هنا تلقائياً.</p>
+  <% } else { %>
+    <div class="table-scroll"><%- include('../partials/report-table', { rows: report.latest }) %></div>
+    <p class="muted small">آخر <%= report.latest.length %> عمليات صرف.</p>
+  <% } %>
+</div>
+
 <div class="stats">
   <div class="stat"><div class="stat-n"><%= stats.monthSubs %></div><div class="stat-l">إرسالات <%= fmtPeriod(cur) %></div></div>
   <div class="stat"><div class="stat-n"><%= stats.todaySubs %></div><div class="stat-l">رفعات آخر 24 ساعة</div></div>

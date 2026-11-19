@@ -1,0 +1,8 @@
+<% if (pg.pages > 1) { %>
+<nav class="pager" aria-label="صفحات الورقة">
+  <span class="muted small">السطور <%= pg.offset + 1 %>–<%= pg.offset + pg.rows.length %> من <%= pg.total %></span>
+  <% if (pg.page > 1) { %><a class="btn btn-ghost btn-sm" href="<%= pageUrl(pg.page - 1) %>">› السابق</a><% } %>
+  <% for (let p = 1; p <= pg.pages; p++) { %><a class="btn btn-sm <%= p === pg.page ? 'btn-primary' : 'btn-ghost' %>" href="<%= pageUrl(p) %>"><%= p %></a><% } %>
+  <% if (pg.page < pg.pages) { %><a class="btn btn-ghost btn-sm" href="<%= pageUrl(pg.page + 1) %>">التالي ‹</a><% } %>
+</nav>
+<% } %>

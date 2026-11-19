@@ -1,0 +1,41 @@
+<%- include('../partials/head') %>
+<div class="page-head">
+  <h1><%- icon('restore') %> النسخ الاحتياطية</h1>
+  <form method="post" action="/admin/backups" class="inline">
+    <input type="hidden" name="_csrf" value="<%= csrf %>">
+    <button class="btn btn-primary" type="submit"><%- icon('download') %> أخذ نسخة الآن</button>
+  </form>
+</div>
+
+<div class="card">
+  <h2>كيف تُحفظ بياناتك</h2>
+  <ul class="plain-list">
+    <li><%- icon('check') %> <b>نسخة تلقائية كل يوم</b> من قاعدة البيانات كاملة (المستخدمون، الإرسالات، التقرير المالي، الجرد، سجل التغييرات). يُحتفظ بآخر <%= keep %> نسخة.</li>
+    <li><%- icon('check') %> <b>كل ملف يُرفع يُنسخ</b> إلى مجلد النسخ الاحتياطية، ويبقى هناك حتى لو حُذف من النظام نهائياً (<%= mirrored %> ملف محفوظ).</li>
+    <li><%- icon('check') %> <b>المحذوف لا يضيع:</b> الحذف من النظام يرسله إلى <a href="/admin/trash">سلة المحذوفات</a>، ومنها يسترجعه المشرف بضغطة.</li>
+    <li><%- icon('check') %> مجلد النسخ موجود داخل مجلد البرنامج: <code dir="ltr"><%= dir %></code>. لأنه داخل OneDrive، تُرفع النسخ تلقائياً إلى السحابة أيضاً.</li>
+  </ul>
+</div>
+
+<div class="card">
+  <h2>النسخ المتوفرة (<%= list.length %>)</h2>
+  <% if (!list.length) { %><p class="muted">لا توجد نسخ بعد.</p><% } else { %>
+  <div class="table-scroll">
+  <table class="table">
+    <thead><tr><th>النسخة</th><th>الوقت</th><th>الحجم</th><th></th></tr></thead>
+    <tbody>
+      <% list.forEach(function (b) { %>
+        <tr>
+          <td dir="ltr"><%= b.name %></td>
+          <td dir="ltr"><%= fmtDateTime(b.at) %></td>
+          <td><%= fmtSize(b.size) %></td>
+          <td><a class="btn btn-sm btn-ghost" href="/admin/backups/<%= b.name %>"><%- icon('download') %> تنزيل</a></td>
+        </tr>
+      <% }) %>
+    </tbody>
+  </table>
+  </div>
+  <% } %>
+  <p class="muted small">لاسترجاع النظام كاملاً من نسخة قديمة (مثلاً بعد عطل في الجهاز): أوقفي الخادم، وضعي النسخة مكان <code dir="ltr">data/app.db</code>، وانسخي الملفات من <code dir="ltr">data/backups/uploads</code> إلى <code dir="ltr">data/uploads</code>، ثم شغّلي الخادم. لاسترجاع عنصر واحد محذوف استخدمي سلة المحذوفات.</p>
+</div>
+<%- include('../partials/foot') %>

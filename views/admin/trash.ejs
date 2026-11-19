@@ -56,4 +56,98 @@
   </div>
   <% } %>
 </div>
+
+<div class="card">
+  <h2><%- icon('excel') %> سطور محذوفة من التقرير المالي (<%= reportRowsDeleted.length %>)</h2>
+  <% if (!reportRowsDeleted.length) { %><p class="muted">لا توجد سطور محذوفة.</p><% } else { %>
+  <div class="table-scroll">
+  <table class="table">
+    <thead><tr><th>الورقة</th><th>السطر</th><th>المبلغ</th><th>التاريخ</th><th>وقت الحذف</th><th></th></tr></thead>
+    <tbody>
+      <% reportRowsDeleted.forEach(function (r) { %>
+        <tr>
+          <td><%= r.sheet %></td>
+          <td><%= r.label || '(بدون اسم)' %></td>
+          <td dir="ltr"><%= r.amount != null ? fmtAmount(r.amount) : '' %></td>
+          <td dir="ltr"><%= r.date || '' %></td>
+          <td dir="ltr" class="nowrap"><%= fmtDateTime(r.deleted_at) %></td>
+          <td><form method="post" action="/admin/report/<%= r.entity %>/<%= r.id %>/restore" class="inline"><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="btn btn-sm" type="submit"><%- icon('restore') %> استرجاع</button></form></td>
+        </tr>
+      <% }) %>
+    </tbody>
+  </table>
+  </div>
+  <% } %>
+</div>
+
+<div class="card">
+  <h2><%- icon('file') %> مرفقات محذوفة من التقرير المالي (<%= reportFilesDeleted.length %>)</h2>
+  <% if (!reportFilesDeleted.length) { %><p class="muted">لا توجد مرفقات محذوفة.</p><% } else { %>
+  <div class="table-scroll">
+  <table class="table">
+    <thead><tr><th>الملف</th><th>الورقة / السطر</th><th>حذفه</th><th>وقت الحذف</th><th></th></tr></thead>
+    <tbody>
+      <% reportFilesDeleted.forEach(function (fl) { %>
+        <tr>
+          <td><%= fl.original_name %></td>
+          <td><%= fl.sheet %> · سطر رقم <%= fl.entity_id %></td>
+          <td><%= fl.deleted_by_name || '' %></td>
+          <td dir="ltr" class="nowrap"><%= fmtDateTime(fl.deleted_at) %></td>
+          <td><form method="post" action="/admin/report/files/<%= fl.id %>/restore" class="inline"><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="btn btn-sm" type="submit"><%- icon('restore') %> استرجاع</button></form></td>
+        </tr>
+      <% }) %>
+    </tbody>
+  </table>
+  </div>
+  <% } %>
+</div>
+<div class="card">
+  <h2><%- icon('box') %> جرد مخزون محذوف (<%= inventoryDeleted.length %>)</h2>
+  <% if (!inventoryDeleted.length) { %><p class="muted">لا يوجد جرد محذوف.</p><% } else { %>
+  <div class="table-scroll">
+  <table class="table">
+    <thead><tr><th>الدار</th><th>الشهر</th><th>الأصناف</th><th>حذفه</th><th>وقت الحذف</th><th></th></tr></thead>
+    <tbody>
+      <% inventoryDeleted.forEach(function (c) { %>
+        <tr>
+          <td><a href="/inventory/<%= c.id %>"><%= c.city_name %></a></td>
+          <td><%= fmtPeriod(c.period) %></td>
+          <td><%= c.items %></td>
+          <td><%= c.deleted_by_name %></td>
+          <td dir="ltr" class="nowrap"><%= fmtDateTime(c.deleted_at) %></td>
+          <td><form method="post" action="/admin/inventory/<%= c.id %>/restore" class="inline"><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="btn btn-sm" type="submit"><%- icon('restore') %> استرجاع</button></form></td>
+        </tr>
+      <% }) %>
+    </tbody>
+  </table>
+  </div>
+  <% } %>
+</div>
+<div class="card">
+  <h2><%- icon('users') %> حسابات محذوفة (<%= usersDeleted.length %>)</h2>
+  <% if (!usersDeleted.length) { %><p class="muted">لا توجد حسابات محذوفة.</p><% } else { %>
+  <div class="table-scroll">
+  <table class="table">
+    <thead><tr><th>الاسم</th><th>اسم المستخدم</th><th>الدور</th><th>حذفه</th><th>وقت الحذف</th><th></th></tr></thead>
+    <tbody>
+      <% usersDeleted.forEach(function (u) { %>
+        <tr>
+          <td><%= u.full_name %></td>
+          <td dir="ltr"><%= u.username %></td>
+          <td><%= u.role === 'admin' ? 'مشرف' : 'مستخدم رفع' %></td>
+          <td><%= u.deleted_by_name || '—' %></td>
+          <td dir="ltr" class="nowrap"><%= fmtDateTime(u.deleted_at) %></td>
+          <td class="nowrap">
+            <form method="post" action="/admin/users/<%= u.id %>/restore" class="inline"><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="btn btn-sm" type="submit"><%- icon('restore') %> استرجاع</button></form>
+            <% if (!u.activity) { %>
+              <form method="post" action="/admin/users/<%= u.id %>/purge" class="inline" data-confirm="حذف حساب <%= u.full_name %> نهائياً؟ لا يمكن التراجع."><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="btn btn-sm btn-danger" type="submit">حذف نهائي</button></form>
+            <% } else { %><span class="muted small" title="له ملفات أو إجراءات مسجلة، فيبقى للرجوع إليه">يبقى في السجل</span><% } %>
+          </td>
+        </tr>
+      <% }) %>
+    </tbody>
+  </table>
+  </div>
+  <% } %>
+</div>
 <%- include('../partials/foot') %>

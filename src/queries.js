@@ -1,5 +1,6 @@
 import { q } from './db.js';
 import { toInt, str, isValidPeriod } from './util.js';
+import { isOrderBranch } from './expenses.js';
 
 /** الفروع النشطة مع مدنها، مرتبة */
 export function activeBranches() {
@@ -17,7 +18,7 @@ export function allBranches() {
      ORDER BY c.name, b.name`);
 }
 
-/** الفروع المسموح للمستخدم الرفع إليها */
+/** الفروع المسموح للمستخدم الرفع إليها (مجلد أوامر الصرف: للموظفة التي يربطها المشرف به فقط) */
 export function branchesForUser(user) {
   if (user.isAdmin) return activeBranches();
   return q.all(`
@@ -76,6 +77,7 @@ export function filterSql(f, { deleted = false } = {}) {
   }
   if (f.category) { where.push('s.category_id = ?'); params.push(f.category); }
   if (f.uploader) { where.push('s.uploaded_by = ?'); params.push(f.uploader); }
+  if (f.excludeCity) { where.push('b.city_id <> ?'); params.push(f.excludeCity); }
   if (f.kind) {
     where.push(`EXISTS (SELECT 1 FROM files fk WHERE fk.submission_id = s.id AND fk.status = 'active' AND fk.kind = ?)`);
     params.push(f.kind);
@@ -165,12 +167,14 @@ export function getFile(id) {
 export function canViewFile(user, file) {
   if (!file) return false;
   if (user.isAdmin) return true;
+  if (isOrderBranch(file.branch_id)) return false; // أوامر الصرف: الاطلاع للمشرفين فقط
   return file.submission_owner === user.id && !file.submission_deleted_at && file.status === 'active';
 }
 
 export function canViewSubmission(user, sub) {
   if (!sub) return false;
   if (user.isAdmin) return true;
+  if (isOrderBranch(sub.branch_id)) return false; // أوامر الصرف: الاطلاع للمشرفين فقط
   return sub.uploaded_by === user.id && !sub.deleted_at;
 }
 

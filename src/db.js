@@ -133,9 +133,175 @@ CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT
 );
+
+-- ======================= جرد المخزون =======================
+-- جرد شهري واحد لكل مدينة (دار). بعد الإرسال لا يمكن تعديله؛ المشرف فقط يستطيع "إعادة فتحه"
+-- (يُعلَّم كملغى ويبقى محفوظاً) لتعيد الدار إدخاله.
+CREATE TABLE IF NOT EXISTS inventory_counts (
+  id INTEGER PRIMARY KEY,
+  city_id INTEGER NOT NULL REFERENCES cities(id),
+  period TEXT NOT NULL,                -- YYYY-MM
+  count_date TEXT NOT NULL,            -- YYYY-MM-DD تاريخ الجرد
+  employee_name TEXT NOT NULL,
+  cases_count INTEGER,                 -- عدد الحالات في الشهر (اختياري)
+  notes TEXT,
+  submitted_by INTEGER NOT NULL REFERENCES users(id),
+  submitted_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  reopened_at TEXT,
+  reopened_by INTEGER REFERENCES users(id),
+  reopen_reason TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_inv_city_period ON inventory_counts(city_id, period) WHERE reopened_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_inv_period ON inventory_counts(period);
+
+CREATE TABLE IF NOT EXISTS inventory_lines (
+  id INTEGER PRIMARY KEY,
+  count_id INTEGER NOT NULL REFERENCES inventory_counts(id),
+  sort INTEGER NOT NULL,
+  grp TEXT,                            -- المجموعة (معلبات، ألبان، ...) اختياري
+  name TEXT NOT NULL,
+  unit TEXT NOT NULL,
+  opening REAL NOT NULL,               -- الموجودة بداية الشهر
+  purchased REAL NOT NULL,             -- المشتراة خلال الشهر
+  used REAL NOT NULL,                  -- المستخدمة خلال الشهر
+  remaining REAL NOT NULL,             -- المتبقية نهاية الشهر (بالعد الفعلي)
+  notes TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_inv_lines_count ON inventory_lines(count_id);
+
+-- الجرد بعد إرساله لا يتغير: يُمنع تعديل/حذف السطور، ويُمنع تعديل الجرد إلا تسجيل إعادة فتحه مرة واحدة
+CREATE TRIGGER IF NOT EXISTS inv_lines_no_update BEFORE UPDATE ON inventory_lines
+BEGIN SELECT RAISE(ABORT, 'inventory lines are locked'); END;
+CREATE TRIGGER IF NOT EXISTS inv_lines_no_delete BEFORE DELETE ON inventory_lines
+BEGIN SELECT RAISE(ABORT, 'inventory lines are locked'); END;
+CREATE TRIGGER IF NOT EXISTS inv_counts_no_delete BEFORE DELETE ON inventory_counts
+BEGIN SELECT RAISE(ABORT, 'inventory counts are locked'); END;
+CREATE TRIGGER IF NOT EXISTS inv_counts_locked BEFORE UPDATE ON inventory_counts
+WHEN OLD.reopened_at IS NOT NULL
+  OR NEW.city_id IS NOT OLD.city_id OR NEW.period IS NOT OLD.period OR NEW.count_date IS NOT OLD.count_date
+  OR NEW.employee_name IS NOT OLD.employee_name OR NEW.cases_count IS NOT OLD.cases_count
+  OR NEW.notes IS NOT OLD.notes OR NEW.submitted_by IS NOT OLD.submitted_by OR NEW.submitted_at IS NOT OLD.submitted_at
+BEGIN SELECT RAISE(ABORT, 'inventory counts are locked'); END;
+
+-- قائمة الأصناف الابتدائية لكل دار (تُستخدم لأول جرد؛ بعدها يُبنى كل شهر على جرد الشهر السابق)
+CREATE TABLE IF NOT EXISTS inventory_templates (
+  id INTEGER PRIMARY KEY,
+  city_id INTEGER NOT NULL REFERENCES cities(id),
+  sort INTEGER NOT NULL,
+  grp TEXT,
+  name TEXT NOT NULL,
+  unit TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_inv_tpl_city ON inventory_templates(city_id);
+
+-- ======================= التقرير المالي =======================
+-- كل سطر في التقرير = صرف واحد يربط الفاتورة (ملف مرفوع من دار) بأمر الصرف (ملف مرفوع في مجلد أوامر الصرف).
+-- بيانات الصرف نفسها (السبب، الجهة، المبلغ، التاريخ) محفوظة في الإرسالات، فأي تعديل من المشرف يظهر في التقرير مباشرة.
+CREATE TABLE IF NOT EXISTS expense_entries (
+  id INTEGER PRIMARY KEY,
+  invoice_submission_id INTEGER UNIQUE REFERENCES submissions(id),
+  order_submission_id INTEGER UNIQUE REFERENCES submissions(id),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
 `;
 
 db.exec(SCHEMA);
+
+// حذف حساب مستخدم: يختفي من القوائم ولا يدخل، ويبقى ما رفعه وسجله، ويُسترجع من سلة المحذوفات
+{
+  const cols = new Set(db.prepare('PRAGMA table_info(users)').all().map((c) => c.name));
+  if (!cols.has('deleted_at')) db.exec('ALTER TABLE users ADD COLUMN deleted_at TEXT');
+  if (!cols.has('deleted_by')) db.exec('ALTER TABLE users ADD COLUMN deleted_by INTEGER');
+}
+
+// كيف أُغلق الجرد: reopen (أُعيد فتحه للدار) / edit (عدّله المشرف بنسخة جديدة) / delete (حذفه المشرف، ويُسترجع من السلة)
+if (!db.prepare('PRAGMA table_info(inventory_counts)').all().some((c) => c.name === 'closed_kind')) {
+  db.exec('ALTER TABLE inventory_counts ADD COLUMN closed_kind TEXT');
+}
+// القفل: الجرد المرسل لا تتغير بياناته أبداً، والجرد المغلق لا يتغير منه إلا "كيف أُغلق" (للاسترجاع من السلة)
+db.exec(`
+DROP TRIGGER IF EXISTS inv_counts_locked;
+CREATE TRIGGER inv_counts_locked BEFORE UPDATE ON inventory_counts
+WHEN (OLD.reopened_at IS NOT NULL AND (NEW.reopened_at IS NOT OLD.reopened_at OR NEW.reopened_by IS NOT OLD.reopened_by OR NEW.reopen_reason IS NOT OLD.reopen_reason))
+  OR NEW.city_id IS NOT OLD.city_id OR NEW.period IS NOT OLD.period OR NEW.count_date IS NOT OLD.count_date
+  OR NEW.employee_name IS NOT OLD.employee_name OR NEW.cases_count IS NOT OLD.cases_count
+  OR NEW.notes IS NOT OLD.notes OR NEW.submitted_by IS NOT OLD.submitted_by OR NEW.submitted_at IS NOT OLD.submitted_at
+BEGIN SELECT RAISE(ABORT, 'inventory counts are locked'); END;
+`);
+
+// الأعمدة اليدوية في التقرير المالي (يدخلها المشرف) + حالة التقييد في برنامج قيود
+{
+  const cols = new Set(db.prepare('PRAGMA table_info(expense_entries)').all().map((c) => c.name));
+  for (const [name, type] of [
+    ['bank', 'TEXT'], ['receipt', 'TEXT'], ['notes', 'TEXT'], ['posted_at', 'TEXT'], ['posted_by', 'INTEGER'], ['posted_ref', 'TEXT'], ['updated_at', 'TEXT'],
+    // سطر يدوي يضيفه المشرف (بدون ملفات مرفوعة)، وقيم يكتبها المشرف بدل القيم التلقائية في أي عمود
+    ['manual', 'INTEGER NOT NULL DEFAULT 0'], ['created_by', 'INTEGER'], ['deleted_at', 'TEXT'], ['deleted_by', 'INTEGER'],
+    ['m_type', 'TEXT'], ['m_name', 'TEXT'], ['m_amount', 'REAL'], ['m_date', 'TEXT'], ['m_month', 'TEXT'], ['m_city', 'TEXT'],
+    // رقم القيد في برنامج قيود إذا أُرسل من النظام (وليس تقييداً يدوياً)
+    ['qoyod_entry_id', 'INTEGER'],
+  ]) {
+    if (!cols.has(name)) db.exec(`ALTER TABLE expense_entries ADD COLUMN ${name} ${type}`);
+  }
+}
+db.exec(`
+-- الإيرادات (إدخال يدوي من المشرف)
+CREATE TABLE IF NOT EXISTS revenues (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL DEFAULT '',
+  amount REAL,
+  date TEXT,
+  bank TEXT,
+  receipt TEXT,
+  status TEXT,
+  notes TEXT,
+  created_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at TEXT,
+  deleted_at TEXT
+);
+-- الخدمات التطوعية (إدخال يدوي من المشرف)
+CREATE TABLE IF NOT EXISTS volunteer_services (
+  id INTEGER PRIMARY KEY,
+  volunteer TEXT NOT NULL DEFAULT '',
+  national_id TEXT,
+  financial_return REAL,
+  hours REAL,
+  date TEXT,
+  department TEXT,
+  status TEXT,
+  notes TEXT,
+  created_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at TEXT,
+  deleted_at TEXT
+);
+-- مرفقات التقرير المالي: إيصالات ومرفقات إضافية للمصروفات، وإيصالات الإيرادات، وعقود ومحاضر التسعير للتطوع
+CREATE TABLE IF NOT EXISTS report_files (
+  id INTEGER PRIMARY KEY,
+  entity_type TEXT NOT NULL CHECK (entity_type IN ('expense','revenue','volunteer')),
+  entity_id INTEGER NOT NULL,
+  field TEXT NOT NULL,
+  original_name TEXT NOT NULL,
+  stored_name TEXT NOT NULL UNIQUE,
+  kind TEXT NOT NULL,
+  mime TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  sha256 TEXT NOT NULL,
+  uploaded_by INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  deleted_at TEXT,
+  deleted_by INTEGER REFERENCES users(id)
+);
+CREATE INDEX IF NOT EXISTS idx_report_files_entity ON report_files(entity_type, entity_id);
+`);
+
+// حقول الصرف في الإرسالات (تُضاف لقواعد البيانات القديمة)
+{
+  const cols = new Set(db.prepare('PRAGMA table_info(submissions)').all().map((c) => c.name));
+  for (const [name, type] of [['expense_type', 'TEXT'], ['expense_reason', 'TEXT'], ['payee', 'TEXT'], ['expense_date', 'TEXT']]) {
+    if (!cols.has(name)) db.exec(`ALTER TABLE submissions ADD COLUMN ${name} ${type}`);
+  }
+}
 
 // تصنيفات افتراضية عند أول تشغيل
 const catCount = db.prepare('SELECT COUNT(*) AS n FROM categories').get().n;

@@ -1,0 +1,2 @@
+<option value="">— اختاري الحساب —</option>
+<% groups.forEach(function (g) { %><optgroup label="<%= g.label %>"><% g.items.forEach(function (a) { %><option value="<%= a.id %>" <%= String(selected) === String(a.id) ? 'selected' : '' %>><%= a.code ? a.code + ' - ' : '' %><%= a.name %></option><% }) %></optgroup><% }) %>

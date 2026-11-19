@@ -1,0 +1,2 @@
+<%# خانة حساب: تُكتب برقم الحساب أو اسمه، ويُرسل رقمه في قيود من الخانة المخفية %>
+<input class="qy-acc" list="qy-accounts" value="<%= typeof label !== 'undefined' ? label : '' %>" placeholder="اكتبي رقم الحساب أو اسمه" autocomplete="off" dir="auto"><input type="hidden" data-acc-id name="<%= name %>" value="<%= typeof id !== 'undefined' && id ? id : '' %>">

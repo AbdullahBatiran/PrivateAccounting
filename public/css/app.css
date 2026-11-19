@@ -389,3 +389,162 @@ input.tiny { width: 4rem; text-align: center; }
   .meta-list > div { grid-template-columns: 6rem 1fr; }
   h1 { font-size: 1.2rem; }
 }
+
+/* ---------- جرد المخزون ---------- */
+.inv-months { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: .5rem; }
+.inv-month { display: flex; flex-direction: column; gap: .15rem; padding: .6rem .75rem; border-radius: 8px; border: 1px solid var(--border); background: #fff; color: var(--text); font-size: .85rem; }
+.inv-month b { font-size: .95rem; }
+.inv-month span { display: inline-flex; align-items: center; gap: .25rem; }
+.inv-month .ic { width: 14px; height: 14px; }
+.inv-month.done { background: var(--ok-50); border-color: #bfe5cc; color: var(--ok); }
+.inv-month.todo { background: var(--warn-50); border-color: #f2d9a8; color: var(--warn); }
+.inv-month.todo:hover, .inv-month.done:hover { text-decoration: none; filter: brightness(.97); }
+.inv-month.future { color: var(--muted); background: var(--surface-2); }
+.inv-table td { padding: .25rem .3rem; }
+.inv-table input { width: 100%; padding: .3rem .4rem; font-size: .88rem; }
+.inv-table .w-grp { min-width: 90px; }
+.inv-table .w-name { min-width: 220px; }
+.inv-table .w-unit { min-width: 80px; }
+.inv-table .w-qty { min-width: 64px; max-width: 80px; text-align: center; }
+.inv-table .w-notes { min-width: 140px; }
+.inv-table input.bad { border-color: var(--danger); background: var(--danger-50); }
+.inv-table input.mismatch { border-color: var(--warn); background: var(--warn-50); }
+.inv-table.readonly td { padding: .4rem .5rem; }
+.inv-table tr.inv-finished td { background: var(--danger-50); }
+.inv-diff { color: var(--warn); font-weight: 600; }
+.form-actions.start { justify-content: flex-start; align-items: center; gap: .75rem; }
+.mono-area { font-family: Consolas, "Courier New", var(--font); font-size: .85rem; width: 100%; white-space: pre; }
+
+/* ---------- التقرير المالي ---------- */
+.expense-box { border: 1px solid var(--border); border-radius: var(--radius); padding: .5rem 1rem 1rem; margin: 0 0 1rem; background: var(--surface-2); }
+.expense-box legend { font-weight: 600; padding: 0 .4rem; display: inline-flex; align-items: center; gap: .3rem; }
+.report-table td, .report-table th { white-space: nowrap; }
+.report-table td.name { white-space: normal; min-width: 260px; }
+.report-table .doc-link { display: inline-flex; align-items: center; gap: .2rem; }
+.st { display: inline-block; padding: .05rem .5rem; border-radius: 99px; font-size: .78rem; font-weight: 600; }
+.st.complete { background: var(--ok-50); color: var(--ok); }
+.st.no_order, .st.no_invoice { background: var(--warn-50); color: var(--warn); }
+.report-card .stats { margin-bottom: .75rem; }
+.auto-filled { background: var(--ok-50); border-color: #9bd3ae; }
+
+/* ---------- التقرير المالي بشكل جدول Excel ---------- */
+.sheet-toolbar { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; margin-bottom: .6rem; }
+.sheet-toolbar select, .sheet-toolbar input { width: auto; padding: .3rem .5rem; font-size: .88rem; }
+.save-state { margin-inline-start: auto; }
+.save-state.bad { color: var(--danger); font-weight: 600; }
+.sheet-tabs-bar { display: flex; gap: 2px; border-bottom: 2px solid #1e6b45; }
+.sheet-tabs-bar a { padding: .45rem 1.1rem; background: #eef1f0; color: var(--text); border-radius: 8px 8px 0 0; font-weight: 600; font-size: .9rem; }
+.sheet-tabs-bar a small { color: var(--muted); font-weight: 400; margin-inline-start: .25rem; }
+.sheet-tabs-bar a.active { background: #1e6b45; color: #fff; }
+.sheet-tabs-bar a.active small { color: #d6efe0; }
+.sheet-tabs-bar a:hover { text-decoration: none; }
+.sheet-card { background: #fff; border: 1px solid var(--border); border-top: 0; border-radius: 0 0 var(--radius) var(--radius); padding: .6rem; margin-bottom: 1rem; }
+.sheet-stats { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; margin-bottom: .5rem; font-size: .88rem; }
+.sheet-scroll { overflow: auto; max-height: 70vh; border: 1px solid #c8cfcc; }
+table.xl { border-collapse: collapse; font-size: .84rem; min-width: 100%; }
+table.xl th { position: sticky; top: 0; z-index: 2; background: #f3d79c; color: #3b2f12; font-weight: 700; border: 1px solid #c8b27a; padding: .35rem .5rem; white-space: nowrap; }
+table.xl td { border: 1px solid #d5dbd8; padding: 0; vertical-align: middle; white-space: nowrap; background: #fff; }
+table.xl td.ro { background: #f4f6f5; padding: .3rem .5rem; color: #33423c; }
+table.xl td.rn, table.xl th.rn { background: #eef1f0; color: var(--muted); text-align: center; padding: .3rem .4rem; position: sticky; right: 0; z-index: 1; }
+table.xl th.rn { z-index: 3; background: #e6d3a8; }
+table.xl td.w-name, table.xl input.w-name { min-width: 280px; white-space: normal; }
+table.xl input.w-notes { min-width: 200px; }
+table.xl td.num, table.xl input.num { text-align: left; }
+table.xl td.empty { padding: 1rem; color: var(--muted); text-align: center; white-space: normal; }
+table.xl input[data-cell] { border: 0; border-radius: 0; background: transparent; width: 100%; min-width: 110px; padding: .3rem .45rem; font: inherit; font-size: .84rem; }
+table.xl input[data-cell]:focus { outline: 2px solid #1e6b45; outline-offset: -2px; background: #fff; }
+table.xl input[data-cell].saved { background: var(--ok-50); }
+table.xl input[data-cell].err { background: var(--danger-50); outline: 1px solid var(--danger); }
+table.xl tr:hover td:not(.ro):not(.rn) { background: #fbfdfc; }
+table.xl tr.flash-row td { animation: flashrow 2s ease-out; }
+@keyframes flashrow { from { background: #fff3c4; } }
+.post-cell { padding: .2rem .4rem !important; }
+.post-toggle { display: inline-flex; align-items: center; gap: .25rem; font-size: .8rem; white-space: nowrap; }
+.post-cell input.ref { min-width: 90px !important; display: inline-block; width: 100px !important; border-bottom: 1px dashed var(--border) !important; }
+.cell-files { display: flex; flex-wrap: wrap; gap: .2rem; align-items: center; padding: .15rem .3rem; }
+.cell-file { display: inline-flex; align-items: center; gap: .1rem; background: var(--primary-50); border-radius: 6px; padding: 0 .3rem; max-width: 170px; font-size: .78rem; }
+.cell-file a { display: inline-flex; align-items: center; gap: .2rem; overflow: hidden; }
+.cell-file a span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 120px; }
+.cell-file .ic { width: 14px; height: 14px; flex: none; }
+button.x { border: 0; background: none; color: var(--danger); cursor: pointer; font-size: 1rem; line-height: 1; padding: 0 .2rem; }
+.attach-btn { display: inline-flex; cursor: pointer; color: var(--primary); border: 1px dashed var(--border-strong); border-radius: 6px; padding: .05rem .2rem; }
+.attach-btn .ic { width: 14px; height: 14px; }
+.sheet-add { margin-top: .5rem; }
+.sheet-help { margin: .5rem 0 0; }
+.st.ready { background: var(--info-50); color: #1d4f91; }
+table.xl td.edited, table.xl td.edited input[data-cell] { background: #fff8d6; }
+table.xl tr.manual-row td.rn { color: var(--primary); font-weight: 700; }
+table.xl input[data-cell]::placeholder { color: #9aa6a1; }
+.doc-link { display: inline-flex; align-items: center; gap: .2rem; padding: .15rem .35rem; }
+
+/* شريط النسخة التجريبية */
+.test-banner { background: #b45309; color: #fff; text-align: center; font-weight: 700; padding: .45rem 1rem; font-size: .9rem; }
+
+/* صفحات التقرير المالي */
+.pager { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; padding: .6rem .8rem; }
+.pager .muted { margin-inline-end: auto; }
+.attach-btn { font-weight: 700; line-height: 1; }
+
+/* الربط مع قيود */
+.actions-row { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .8rem; }
+.qoyod-btn { display: block; margin-top: .2rem; font-size: .75rem; padding: .1rem .4rem; white-space: nowrap; }
+dialog.qoyod-dialog { border: 1px solid var(--border-strong); border-radius: 12px; padding: 1.2rem; width: min(560px, calc(100vw - 32px)); }
+dialog.qoyod-dialog::backdrop { background: rgba(0,0,0,.35); }
+dialog.qoyod-dialog .facts { display: grid; grid-template-columns: auto 1fr; gap: .3rem .8rem; margin: .6rem 0 1rem; }
+dialog.qoyod-dialog .facts dt { color: var(--muted); }
+dialog.qoyod-dialog .field { margin-bottom: .7rem; }
+dialog.qoyod-dialog select, dialog.qoyod-dialog input { width: 100%; }
+
+/* ===== قيد يدوي بنفس شكل قيود ===== */
+.qy-entry { background: #fff; border: 1px solid #e3e6eb; border-radius: 6px; overflow: hidden; margin-bottom: 1rem; color: #1f2937; }
+.qy-head { background: #1b2b44; color: #fff; display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .85rem 1.1rem; }
+.qy-head h2 { margin: 0; font-size: 1.15rem; font-weight: 600; color: #fff; }
+.qy-head span { font-size: .8rem; opacity: .8; }
+.qy-body { padding: 1.1rem; }
+.qy-fields { display: grid; grid-template-columns: 1fr 1fr; gap: .7rem 2.5rem; margin-bottom: 1rem; }
+.qy-field { display: grid; grid-template-columns: 110px 1fr; align-items: center; gap: .6rem; }
+.qy-field > span { font-size: .85rem; color: #374151; }
+.qy-field input, .qy-field select { width: 100%; border: 1px solid #d5d9e0; border-radius: 4px; padding: .4rem .55rem; background: #fff; font: inherit; font-size: .9rem; }
+.qy-field input:disabled, .qy-field select:disabled, .qy-lines input:disabled { background: #f5f6f8; color: #6b7280; }
+.qy-lines { width: 100%; border-collapse: collapse; margin: .4rem 0 .6rem; }
+.qy-lines thead th { background: #f4f5f7; text-align: start; font-weight: 600; font-size: .85rem; padding: .55rem .5rem; border-bottom: 1px solid #e3e6eb; }
+.qy-lines td { padding: .35rem .4rem; vertical-align: top; }
+.qy-lines td.acc { width: 34%; }
+.qy-lines td small { display: block; margin-top: .15rem; }
+.qy-lines input, .qy-lines select { width: 100%; border: 1px solid #d5d9e0; border-radius: 4px; padding: .4rem .5rem; font: inherit; font-size: .88rem; background: #fff; }
+.qy-lines input.num { text-align: left; }
+.qy-lines tfoot td { font-size: .85rem; padding-top: .5rem; color: #374151; }
+.qy-lines .x-col { width: 32px; text-align: center; }
+.qy-balance { font-weight: 600; color: #0f766e; }
+.qy-balance.bad { color: var(--danger); }
+.qy-section { border-top: 1px solid #eef0f3; margin-top: .8rem; padding-top: .6rem; }
+.qy-section summary { cursor: pointer; font-size: 1.05rem; font-weight: 600; color: #1b2b44; margin-bottom: .5rem; }
+.qy-files { list-style: none; padding: .7rem; margin: 0 0 .4rem; border: 1px dashed #cfd5dd; border-radius: 6px; background: #fafbfc; display: grid; gap: .3rem; }
+.qy-actions { display: flex; gap: .5rem; justify-content: flex-start; margin-top: 1rem; }
+.btn-dark { background: #1b2b44; border-color: #1b2b44; color: #fff; }
+.qy-entry .btn-primary { background: #26408b; border-color: #26408b; }
+dialog.qy-dialog { border: 0; padding: 0; border-radius: 8px; width: min(1100px, calc(100vw - 24px)); max-height: calc(100vh - 24px); }
+dialog.qy-dialog::backdrop { background: rgba(15, 23, 42, .45); }
+dialog.qy-dialog .qy-entry { margin: 0; border: 0; }
+@media (max-width: 760px) {
+  .qy-fields { grid-template-columns: 1fr; }
+  .qy-field { grid-template-columns: 1fr; gap: .25rem; }
+  .qy-lines thead { display: none; }
+  .qy-lines tr { display: grid; grid-template-columns: 1fr 1fr; gap: .3rem; border-bottom: 1px solid #eef0f3; padding: .4rem 0; }
+  .qy-lines td.acc { width: auto; grid-column: 1 / -1; }
+}
+
+/* خانة الحساب المكتوبة */
+input.qy-acc.acc-bad { border-color: var(--danger); background: #fff5f4; }
+input.qy-acc::placeholder { color: #9aa1ac; }
+
+/* بنود القيد: الموقع والمشروع لكل بند */
+.qy-lines td.acc { width: 28%; }
+.qy-lines select { min-width: 110px; }
+
+/* تقسيم المبلغ على الدور */
+.qy-split { border: 1px solid #d5d9e0; border-radius: 6px; background: #f8fafc; padding: .8rem 1rem; margin-top: .8rem; }
+.qy-split h3 { margin: 0 0 .3rem; font-size: 1rem; color: #1b2b44; }
+.qy-split-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: .35rem .9rem; margin: .6rem 0; }
+.qy-split-row { display: grid; grid-template-columns: auto 1fr 110px; align-items: center; gap: .4rem; font-size: .88rem; }
+.qy-split-row input.num { border: 1px solid #d5d9e0; border-radius: 4px; padding: .3rem .45rem; text-align: left; font: inherit; }

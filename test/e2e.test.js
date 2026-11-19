@@ -8,6 +8,12 @@ import path from 'node:path';
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'acct-test-'));
 process.env.DATA_DIR = dataDir;
 process.env.APP_TZ = 'UTC';
+// سنوات النظام حول السنة الحالية حتى يمكن الرفع أثناء الاختبار
+const START = new Date().getUTCFullYear() - 1;
+process.env.APP_START_YEAR = String(START);
+process.env.APP_END_YEAR = String(START + 2);
+// بيانات الصرف المطلوبة في كل رفع (تدخل التقرير المالي)
+const EXP = { expense_reason: 'إعاشة دار الرياض', payee: 'شركة نودا للتجارة', amount: '100', expense_date: `${START + 1}-01-05` };
 
 const { createApp } = await import('../server.js');
 const authMod = await import('../src/routes/auth.js');
@@ -26,6 +32,7 @@ before(async () => {
 });
 after(() => {
   server.close();
+  db.close(); // على ويندوز لا يمكن حذف ملف قاعدة بيانات مفتوح
   fs.rmSync(dataDir, { recursive: true, force: true });
 });
 
@@ -150,7 +157,7 @@ test('مستخدم الرفع يرفع ملفات بأسماء عربية', asyn
   assert.match(r.text, /فرع العليا/);
   assert.doesNotMatch(r.text, /فرع التحلية/, 'لا يرى فروعاً غير مسموحة');
   const period = currentPeriod();
-  r = await alice.upload('/upload', { branch_id: String(ids.olaya), period, category_id: '1', amount: '١٬٥٠٠٫٥٠', notes: 'مبيعات الأسبوع الأول' }, [
+  r = await alice.upload('/upload', { ...EXP, branch_id: String(ids.olaya), period, category_id: '1', amount: '١٬٥٠٠٫٥٠', notes: 'مبيعات الأسبوع الأول' }, [
     { name: 'فاتورة رقم ١.pdf', data: PDF, type: 'application/pdf' },
     { name: 'إيصال.png', data: PNG, type: 'image/png' },
     { name: 'ملخص المبيعات.xlsx', data: xlsxBuf() },
@@ -168,21 +175,21 @@ test('مستخدم الرفع يرفع ملفات بأسماء عربية', asyn
 
   // بدر يرفع لفرعه عن الشهر السابق
   r = await bob.get('/upload');
-  r = await bob.upload('/upload', { branch_id: String(ids.jeddah), period: shiftPeriod(period, -1) }, [{ name: 'كشف.pdf', data: PDF }]);
+  r = await bob.upload('/upload', { ...EXP, branch_id: String(ids.jeddah), period: shiftPeriod(period, -1) }, [{ name: 'كشف.pdf', data: PDF }]);
   ids.subB = JSON.parse(r.text).id;
   ids.fileB = db.prepare('SELECT id FROM files WHERE submission_id = ?').get(ids.subB).id;
 });
 
 test('رفض الملفات غير الصالحة والفروع غير المسموحة', async () => {
   await alice.get('/upload');
-  let r = await alice.upload('/upload', { branch_id: String(ids.olaya), period: currentPeriod() }, [{ name: 'virus.pdf', data: Buffer.from('MZ\x90\x00 not a pdf') }]);
+  let r = await alice.upload('/upload', { ...EXP, branch_id: String(ids.olaya), period: currentPeriod() }, [{ name: 'virus.pdf', data: Buffer.from('MZ\x90\x00 not a pdf') }]);
   assert.equal(r.status, 400);
   assert.match(JSON.parse(r.text).error, /لا يطابق/);
-  r = await alice.upload('/upload', { branch_id: String(ids.olaya), period: currentPeriod() }, [{ name: 'page.html', data: Buffer.from('<script>alert(1)</script>') }]);
+  r = await alice.upload('/upload', { ...EXP, branch_id: String(ids.olaya), period: currentPeriod() }, [{ name: 'page.html', data: Buffer.from('<script>alert(1)</script>') }]);
   assert.equal(r.status, 400);
-  r = await alice.upload('/upload', { branch_id: String(ids.jeddah), period: currentPeriod() }, [{ name: 'a.pdf', data: PDF }]);
+  r = await alice.upload('/upload', { ...EXP, branch_id: String(ids.jeddah), period: currentPeriod() }, [{ name: 'a.pdf', data: PDF }]);
   assert.equal(r.status, 400, 'لا يمكن الرفع لفرع غير مرتبط به');
-  r = await alice.upload('/upload', { branch_id: String(ids.olaya), period: currentPeriod() }, [{ name: 'a.pdf', data: PDF }], { withCsrf: false });
+  r = await alice.upload('/upload', { ...EXP, branch_id: String(ids.olaya), period: currentPeriod() }, [{ name: 'a.pdf', data: PDF }], { withCsrf: false });
   assert.equal(r.status, 403, 'بدون رمز CSRF يجب أن يُرفض');
   assert.equal(db.prepare('SELECT COUNT(*) n FROM submissions').get().n, 2);
   assert.equal(fs.readdirSync(path.join(dataDir, 'tmp')).length, 0, 'لا تبقى ملفات مؤقتة');
@@ -254,10 +261,10 @@ test('المشرف يتصفح ويفلتر حسب الفرع والشهر', asyn
 
 test('المشرف يعدّل ويستبدل ويحذف ويسترجع مع تسجيل كل شيء', async () => {
   await admin.get(`/submissions/${ids.subA}`);
-  let r = await admin.post(`/submissions/${ids.subA}/edit`, { branch_id: String(ids.nakheel), year: '2025', month: '12', category_id: '2', amount: '2000', notes: 'تم التصحيح' });
+  let r = await admin.post(`/submissions/${ids.subA}/edit`, { branch_id: String(ids.nakheel), year: String(START), month: '12', category_id: '2', amount: '2000', notes: 'تم التصحيح' });
   assert.equal(r.status, 302);
   const sub = db.prepare('SELECT * FROM submissions WHERE id = ?').get(ids.subA);
-  assert.equal(sub.period, '2025-12');
+  assert.equal(sub.period, `${START}-12`);
   assert.equal(sub.branch_id, ids.nakheel);
   const log = db.prepare(`SELECT * FROM audit_log WHERE action = 'submission_update' AND submission_id = ?`).get(ids.subA);
   assert.ok(log);
@@ -316,7 +323,7 @@ test('التصدير ZIP و Excel', async () => {
   assert.equal(r.status, 200);
   assert.equal(r.headers.get('content-type'), 'application/zip');
   assert.equal(r.buf.subarray(0, 4).toString('hex'), '504b0304');
-  assert.ok(r.buf.includes(Buffer.from('الرياض/فرع النخيل/2025-12')), 'مسار المجلدات داخل الملف المضغوط');
+  assert.ok(r.buf.includes(Buffer.from(`الرياض/فرع النخيل/${START}-12`)), 'مسار المجلدات داخل الملف المضغوط');
   r = await admin.get('/admin/export.xlsx');
   assert.equal(r.status, 200);
   const wb = XLSX.read(r.buf);
@@ -351,4 +358,49 @@ test('إيقاف المستخدم يمنعه من الدخول فوراً', asyn
   await admin.get(`/admin/users/${adminId}`);
   r = await admin.post(`/admin/users/${adminId}`, { full_name: 'أحمد المشرف', role: 'uploader', is_active: '1' });
   assert.equal(r.status, 400);
+});
+
+test('حذف حساب موظف: يختفي ولا يدخل وما رفعه يبقى، ويُسترجع، والحذف النهائي للحساب غير المستخدم فقط', async () => {
+  const id = (u) => db.prepare('SELECT id FROM users WHERE username = ?').get(u)?.id;
+  const aliceId = id('alice');
+  const subsBefore = db.prepare('SELECT COUNT(*) AS n FROM submissions WHERE uploaded_by = ?').get(aliceId).n;
+  assert.ok(subsBefore > 0);
+  await admin.get(`/admin/users/${aliceId}`);
+  let r = await admin.post(`/admin/users/${aliceId}/delete`, {});
+  assert.equal(r.status, 302);
+  r = await admin.get('/admin/users');
+  assert.doesNotMatch(r.text, />alice</);
+  // لا تدخل، وجلستها انتهت
+  r = await alice.get('/upload');
+  assert.match(r.location || '', /\/login/);
+  const a2 = client();
+  await a2.get('/login');
+  r = await a2.post('/login', { username: 'alice', password: 'Alice12345' });
+  assert.equal(r.status, 401);
+  // ما رفعته باقٍ
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM submissions WHERE uploaded_by = ?').get(aliceId).n, subsBefore);
+  // في السلة: استرجاع، ولا حذف نهائي لأن لها ملفات
+  r = await admin.get('/admin/trash');
+  assert.match(r.text, /حسابات محذوفة \(1\)/);
+  assert.match(r.text, /يبقى في السجل/);
+  r = await admin.post(`/admin/users/${aliceId}/purge`, {});
+  assert.ok(id('alice'), 'لا يُحذف نهائياً حساب له نشاط');
+  r = await admin.post(`/admin/users/${aliceId}/restore`, {});
+  assert.equal(db.prepare('SELECT deleted_at, is_active FROM users WHERE id = ?').get(aliceId).is_active, 1);
+  // حساب جديد لم يُستخدم: يُحذف ثم يُحذف نهائياً
+  await admin.get('/admin/users/new');
+  await admin.post('/admin/users/new', { full_name: 'تجربة', username: 'oops', role: 'uploader', password: 'Temp12345', is_active: '1', branch_ids: [String(ids.jeddah)] });
+  const oops = id('oops');
+  await admin.get(`/admin/users/${oops}`);
+  await admin.post(`/admin/users/${oops}/delete`, {});
+  await admin.get('/admin/trash');
+  r = await admin.post(`/admin/users/${oops}/purge`, {});
+  assert.equal(id('oops'), undefined);
+  // لا يحذف المشرف نفسه
+  const adminId = id('admin');
+  await admin.get(`/admin/users/${adminId}`);
+  await admin.post(`/admin/users/${adminId}/delete`, {});
+  assert.equal(db.prepare('SELECT deleted_at FROM users WHERE id = ?').get(adminId).deleted_at, null);
+  const acts = db.prepare(`SELECT action FROM audit_log WHERE action IN ('user_delete','user_restore','user_purge')`).all().map((x) => x.action);
+  assert.deepEqual(acts, ['user_delete', 'user_restore', 'user_delete', 'user_purge']);
 });
