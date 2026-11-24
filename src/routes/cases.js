@@ -1,0 +1,379 @@
+// صفحة "تقارير الحالات": رفع ملف بيان الدور الشهري، مراجعة الأيام، وتنزيل تقارير الدور والفاتورة والمستخلصات
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { Router } from 'express';
+import { ZipArchive } from 'archiver';
+import { q, tx } from '../db.js';
+import { config } from '../config.js';
+import { requireLogin, requireAdmin, flash, csrfOk } from '../auth.js';
+import { audit } from '../audit.js';
+import { upload, cleanupTemp, validateAndStore, storedPath, removeStored, contentDisposition, fixName, UserError } from '../files.js';
+import { currentPeriod, isValidPeriod, shiftPeriod, fmtPeriod, fmtDateTime, str, MONTHS_AR } from '../util.js';
+import { parseCasesWorkbook, monthReport, REGIONS, DARS, saveAlias, fmtDay, monthBounds, loadFixes, saveFix, clearFix, isoDay } from '../cases.js';
+import { darReportXlsx, invoiceXlsx, fillExtract, readExtractTemplate } from '../casesOut.js';
+
+export const router = Router();
+router.use('/admin/cases', requireLogin, requireAdmin);
+
+/** الشهر المطلوب، والافتراضي: الشهر السابق (التقارير تُعد بعد انتهاء الشهر) */
+const pickPeriod = (v) => (isValidPeriod(v) ? v : shiftPeriod(currentPeriod(), -1));
+const back = (period) => `/admin/cases?period=${period}`;
+
+const activeUpload = (period) => q.get(
+  `SELECT cu.*, u.full_name AS uploader FROM case_uploads cu JOIN users u ON u.id = cu.uploaded_by
+    WHERE cu.period = ? AND cu.deleted_at IS NULL ORDER BY cu.id DESC LIMIT 1`, period,
+);
+const templates = () => new Map(q.all('SELECT * FROM case_templates').map((t) => [t.region_key, t]));
+
+/** رقم التقرير لشهر معيّن: رقم النموذج + عدد الأشهر بين شهر النموذج والشهر المطلوب */
+function reportNoFor(tpl, period) {
+  if (!tpl?.report_no || !tpl.period) return null;
+  const [y1, m1] = tpl.period.split('-').map(Number);
+  const [y2, m2] = period.split('-').map(Number);
+  const n = tpl.report_no + (y2 * 12 + m2) - (y1 * 12 + m1);
+  return n > 0 ? n : null;
+}
+
+function loadReport(up, period) {
+  const parsed = parseCasesWorkbook(fs.readFileSync(storedPath(up.stored_name)));
+  return { parsed, report: monthReport(parsed, period) };
+}
+
+// أشهر للاختيار: من بداية سنوات النظام السابقة حتى الشهر الحالي
+/** السنوات في قائمة الاختيار: من 2024 حتى السنة القادمة، مع سنة الشهر المعروض */
+function yearChoices(period) {
+  const cur = Number(currentPeriod().slice(0, 4));
+  const set = new Set([Number(period.slice(0, 4))]);
+  for (let y = 2024; y <= cur + 1; y++) set.add(y);
+  return [...set].sort((a, b) => b - a);
+}
+
+function periodChoices() {
+  const out = [];
+  const cur = currentPeriod();
+  for (let p = cur, i = 0; i < 30; i++, p = shiftPeriod(p, -1)) out.push(p);
+  return out;
+}
+
+router.get('/admin/cases', (req, res) => {
+  // الشهر والسنة من قائمتين منفصلتين، أو period=YYYY-MM من الروابط
+  const ym = /^\d{4}$/.test(str(req.query.year, 4)) && /^(0[1-9]|1[0-2])$/.test(str(req.query.month, 2)) ? `${str(req.query.year, 4)}-${str(req.query.month, 2)}` : '';
+  const period = pickPeriod(ym || str(req.query.period, 7));
+  const up = activeUpload(period);
+  let report = null; let parseError = null; let sheets = [];
+  if (up) {
+    try {
+      const r = loadReport(up, period);
+      report = r.report; sheets = r.parsed.sheets;
+    } catch (e) {
+      parseError = 'تعذّرت قراءة الملف المرفوع. تأكدي أنه ملف "بيان الدور" بصيغة Excel.';
+      console.error('cases parse', e);
+    }
+  }
+  const tpls = templates();
+  const history = q.all(
+    `SELECT cu.id, cu.period, cu.original_name, cu.created_at, u.full_name AS uploader FROM case_uploads cu JOIN users u ON u.id = cu.uploaded_by
+      WHERE cu.deleted_at IS NULL ORDER BY cu.period DESC, cu.id DESC LIMIT 24`,
+  );
+  const nos = REGIONS.map((r) => reportNoFor(tpls.get(r.key), period)).filter(Boolean);
+  res.render('admin/cases', {
+    title: 'تقارير الحالات', period, periods: periodChoices(), monthNames: MONTHS_AR, years: yearChoices(period), up, report, parseError, sheets, history,
+    regions: REGIONS, dars: DARS, tpls, defaultNo: nos.length && nos.every((n) => n === nos[0]) ? nos[0] : '',
+    extracts: extractEdits(period), reportNoFor,
+    fixes: [...loadFixes().values()].sort((a, b) => b.updated_at.localeCompare(a.updated_at)), isoDay,
+    fmtDay, fmtPeriod, fmtDateTime, monthName: MONTHS_AR[Number(period.slice(5)) - 1],
+  });
+});
+
+// ---------- رفع ملف بيان الدور ----------
+router.post('/admin/cases/upload', (req, res) => {
+  upload.single('file')(req, res, (err) => {
+    const tmp = req.file ? [req.file] : [];
+    const period = pickPeriod(str(req.body?.period, 7));
+    const fail = (m) => { cleanupTemp(tmp); flash(req, 'error', m); res.redirect(back(period)); };
+    if (err) return fail('تعذّر استلام الملف (قد يكون أكبر من الحد المسموح)');
+    if (!csrfOk(req)) return fail('انتهت صلاحية النموذج، حدّثي الصفحة');
+    if (!req.file) return fail('اختاري ملف بيان الدور');
+    if (!/\.xlsx?$/i.test(fixName(req.file.originalname))) return fail('الملف لازم يكون Excel (نزّليه من قوقل شيت: ملف ← تنزيل ← Microsoft Excel)');
+    // يُقرأ قبل الحفظ للتأكد أنه ملف بيان الدور
+    let parsed;
+    try { parsed = parseCasesWorkbook(fs.readFileSync(req.file.path)); } catch { return fail('تعذّرت قراءة الملف، تأكدي أنه ملف Excel سليم'); }
+    if (!parsed.cases.length) return fail('ما لقيت حالات في الملف: لازم يكون فيه عمود "اسم الحالة" و"تاريخ الدخول"');
+    let s;
+    try { s = validateAndStore(req.file); } catch (e) {
+      if (e instanceof UserError) return fail(e.message);
+      throw e;
+    }
+    tx(() => {
+      const r = q.run('INSERT INTO case_uploads (period, original_name, stored_name, size, sha256, uploaded_by) VALUES (?,?,?,?,?,?)',
+        period, s.originalName, s.storedName, s.size, s.sha256, req.user.id);
+      audit(req, { action: 'cases_upload', entityType: 'cases', entityId: Number(r.lastInsertRowid), summary: `رفع بيان الدور لشهر ${fmtPeriod(period)} (${parsed.cases.length} حالة)`, details: { الملف: s.originalName } });
+    });
+    flash(req, 'success', `تم رفع ${s.originalName}: ${parsed.cases.length} حالة في ${parsed.sheets.length} ورقة`);
+    res.redirect(back(period));
+  });
+});
+
+// ---------- ربط اسم مدينة مكتوب في الشيت بدار ----------
+router.post('/admin/cases/alias', (req, res) => {
+  const period = pickPeriod(str(req.body.period, 7));
+  const raw = str(req.body.raw, 100);
+  const dar = str(req.body.dar, 50);
+  if (!raw || !(dar === '-' || DARS.includes(dar))) { flash(req, 'error', 'اختاري الدار'); return res.redirect(back(period)); }
+  saveAlias(raw, dar);
+  audit(req, { action: 'cases_alias', entityType: 'cases', summary: dar === '-' ? `استبعاد "${raw}" من تقارير الحالات` : `ربط "${raw}" بدار ${dar} في تقارير الحالات` });
+  flash(req, 'success', dar === '-' ? `"${raw}" لن تُحسب في التقارير` : `حالات "${raw}" صارت تُحسب في دار ${dar}`);
+  res.redirect(back(period));
+});
+
+// ---------- الرد على التنبيهات وتصحيحها (يبقى التصحيح للأشهر القادمة) ----------
+const ISO = /^\d{4}-\d{2}-\d{2}$/;
+/** تاريخ مكتوب سنة/شهر/يوم (أو يوم/شهر/سنة، بأرقام عربية أو لاتينية) → YYYY-MM-DD، وإلا كما هو */
+function ymd(s) {
+  const t = String(s || '').replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[‎‏\s]/g, '');
+  if (!t) return '';
+  let m = t.match(/^(\d{4})[/\-.](\d{1,2})[/\-.](\d{1,2})$/);
+  if (!m) { const r = t.match(/^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{4})$/); if (r) m = [r[0], r[3], r[2], r[1]]; }
+  if (!m) return t;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  if (dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return t; // تاريخ غير موجود مثل 31/2
+  return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+router.post('/admin/cases/fix', (req, res) => {
+  const period = pickPeriod(str(req.body.period, 7));
+  const go = (type, msg) => { flash(req, type, msg); res.redirect(back(period) + '#' + (str(req.body.anchor, 30) || 'alerts')); };
+  const key = str(req.body.key, 400);
+  const name = str(req.body.name, 200);
+  const sheet = str(req.body.sheet, 100);
+  if (!key || !name || !sheet) return go('error', 'بيانات الحالة ناقصة');
+  const fields = { note: str(req.body.note, 500) || null };
+  const what = str(req.body.what, 20);
+  if (what === 'stay') {
+    const si = str(req.body.stay, 1) === '2' ? 2 : 1;
+    if (req.body.skip === '1') {
+      Object.assign(fields, { [`s${si}_skip`]: 1, [`s${si}_in`]: null, [`s${si}_out`]: null });
+    } else {
+      const din = ymd(str(req.body.in, 20)); const dout = ymd(str(req.body.out, 20));
+      if (!ISO.test(din)) return go('error', 'اكتبي تاريخ الدخول بصيغة سنة/شهر/يوم، مثل 2026/10/05');
+      if (dout && !ISO.test(dout)) return go('error', 'تاريخ الخروج غير صحيح: اكتبيه بصيغة سنة/شهر/يوم');
+      if (dout && dout < din) return go('error', 'تاريخ الخروج قبل تاريخ الدخول');
+      Object.assign(fields, { [`s${si}_in`]: din, [`s${si}_out`]: dout || null, [`s${si}_skip`]: null });
+    }
+  } else if (what === 'category') {
+    const cat = str(req.body.category, 10);
+    if (!['child', 'adult'].includes(cat)) return go('error', 'اختاري الفئة');
+    fields.category = cat;
+  } else if (what !== 'note') return go('error', 'نوع التعديل غير معروف');
+  saveFix({ key, name, sheet, reportNo: str(req.body.report_no, 60), ...fields }, req.user.id);
+  const label = what === 'stay' ? (req.body.skip === '1' ? 'استبعاد إقامة' : 'تصحيح تاريخ إقامة') : what === 'category' ? `تحديد الفئة: ${fields.category === 'child' ? 'طفل' : 'بالغ'}` : 'رد على تنبيه';
+  audit(req, { action: 'cases_fix', entityType: 'cases', summary: `${label} — ${name} (${sheet})`, details: { ...(fields.note ? { الرد: fields.note } : {}) } });
+  go('success', `تم الحفظ: ${label} للحالة ${name}`);
+});
+
+router.post('/admin/cases/fix/clear', (req, res) => {
+  const period = pickPeriod(str(req.body.period, 7));
+  const key = str(req.body.key, 400);
+  clearFix(key);
+  audit(req, { action: 'cases_fix', entityType: 'cases', summary: `إلغاء تعديل الحالة ${str(req.body.name, 200)}` });
+  flash(req, 'success', 'ألغي التعديل، ورجعت الحالة كما في الشيت');
+  res.redirect(back(period) + '#fixes');
+});
+
+// ---------- نماذج المستخلصات (Word) ----------
+const regionWord = (r) => r.title.replace(/^(المنطقة|منطقة)\s+/, '');
+function detectRegion(fileName, regionText) {
+  const hay = `${fileName} ${regionText}`;
+  const found = REGIONS.filter((r) => hay.includes(regionWord(r)));
+  return found.length === 1 ? found[0] : null;
+}
+
+router.post('/admin/cases/templates', (req, res) => {
+  upload.array('files', 20)(req, res, (err) => {
+    const tmp = req.files || [];
+    const period = pickPeriod(str(req.body?.period, 7));
+    const done = () => { cleanupTemp(tmp); res.redirect(back(period) + '#templates'); };
+    if (err) { flash(req, 'error', 'تعذّر استلام الملفات'); return done(); }
+    if (!csrfOk(req)) { flash(req, 'error', 'انتهت صلاحية النموذج، حدّثي الصفحة'); return done(); }
+    if (!tmp.length) { flash(req, 'error', 'اختاري ملفات المستخلصات (Word)'); return done(); }
+    const forced = REGIONS.find((r) => r.key === str(req.body.region, 20));
+    const ok = []; const bad = [];
+    const dir = path.join(config.uploadDir, 'case-templates');
+    fs.mkdirSync(dir, { recursive: true });
+    for (const f of tmp) {
+      const name = fixName(f.originalname);
+      if (!/\.docx$/i.test(name)) { bad.push(`${name}: لازم يكون Word بصيغة docx`); continue; }
+      const buf = fs.readFileSync(f.path);
+      let info;
+      try {
+        info = readExtractTemplate(buf);
+        fillExtract(buf, { period: info.period || '2026-01', reportNo: 1, adult: 0, child: 0 }); // يتأكد أن الخانات موجودة
+      } catch (e) { bad.push(`${name}: ${e.message}`); continue; }
+      const region = forced || detectRegion(name, info.region);
+      if (!region) { bad.push(`${name}: ما عرفت أي منطقة، ارفعيه مع اختيار المنطقة`); continue; }
+      const storedName = path.join('case-templates', `${region.key}-${crypto.randomUUID()}.docx`);
+      fs.writeFileSync(storedPath(storedName), buf);
+      const old = q.get('SELECT stored_name FROM case_templates WHERE region_key = ?', region.key);
+      q.run(`INSERT INTO case_templates (region_key, original_name, stored_name, report_no, period, uploaded_by, updated_at)
+             VALUES (?,?,?,?,?,?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+             ON CONFLICT(region_key) DO UPDATE SET original_name = excluded.original_name, stored_name = excluded.stored_name,
+               report_no = excluded.report_no, period = excluded.period, uploaded_by = excluded.uploaded_by, updated_at = excluded.updated_at`,
+      region.key, name, storedName, info.reportNo, info.period, req.user.id);
+      if (old) removeStored(old.stored_name);
+      ok.push(`${region.title}${info.reportNo ? ` (رقم ${info.reportNo} — ${fmtPeriod(info.period)})` : ''}`);
+    }
+    if (ok.length) {
+      audit(req, { action: 'cases_template', entityType: 'cases', summary: `تحديث نماذج المستخلصات: ${ok.join('، ')}` });
+      flash(req, 'success', `تم حفظ نموذج: ${ok.join('، ')}`);
+    }
+    if (bad.length) flash(req, 'error', bad.join(' | '));
+    done();
+  });
+});
+
+// ---------- تنزيل الملفات ----------
+const safeSeg = (s) => String(s).replace(/[\\/:*?"<>|]/g, '_');
+
+router.get('/admin/cases/download', (req, res) => {
+  const period = pickPeriod(str(req.query.period, 7));
+  const up = activeUpload(period);
+  if (!up) { flash(req, 'error', 'ارفعي ملف بيان الدور لهذا الشهر أولاً'); return res.redirect(back(period)); }
+  const { report } = loadReport(up, period);
+  const month = monthBounds(period).name;
+  const override = Number(str(req.query.no, 6)) || null;
+  const tpls = templates();
+  const parts = [];
+  for (const d of report.dars) {
+    if (!d.lines.length) continue; // دار بدون حالات: تظهر في الفاتورة فقط
+    parts.push({ name: `تقارير بيان الحالات/تقرير بيان حالات ${month} (${safeSeg(d.dar)}).xlsx`, buf: darReportXlsx(d, period) });
+  }
+  parts.push({ name: `فاتورة شهر ${month}- جميع المدن.xlsx`, buf: invoiceXlsx(report) });
+  const missing = [];
+  const edits = extractEdits(period);
+  for (const r of report.regions) {
+    const t = tpls.get(r.key);
+    if (!t) { missing.push(r.title); continue; }
+    try {
+      const buf = fillExtract(fs.readFileSync(storedPath(t.stored_name)), extractValues(r, period, t, edits.get(r.key), override));
+      parts.push({ name: `المستخلصات/مستخلص شهر ${month} ${safeSeg(r.title)}.docx`, buf });
+    } catch (e) { missing.push(`${r.title} (${e.message})`); }
+  }
+  if (missing.length) parts.push({ name: 'ملاحظات.txt', buf: Buffer.from(`﻿مستخلصات لم تُجهز لعدم وجود نموذج لها:\r\n${missing.join('\r\n')}\r\n`, 'utf8') });
+  audit(req, { action: 'cases_download', entityType: 'cases', entityId: up.id, summary: `تنزيل تقارير الحالات لشهر ${fmtPeriod(period)}`, details: { ...(override ? { 'رقم التقرير': override } : {}) } });
+  res.set({ 'Content-Type': 'application/zip', 'Content-Disposition': contentDisposition('attachment', `تقارير الحالات - ${fmtPeriod(period)}.zip`) });
+  const zip = new ZipArchive({ zlib: { level: 6 } });
+  zip.on('error', (e) => { console.error('zip error', e); res.destroy(e); });
+  zip.pipe(res);
+  for (const p of parts) zip.append(p.buf, { name: p.name });
+  zip.finalize();
+});
+
+// ---------- تعديلات المستخلصات وملاحظاتها (لكل منطقة في كل شهر) ----------
+function extractEdits(period) {
+  return new Map(q.all('SELECT e.*, u.full_name AS by_name FROM case_extracts e LEFT JOIN users u ON u.id = e.updated_by WHERE e.period = ?', period).map((e) => [e.region_key, e]));
+}
+/** القيم التي تُكتب في المستخلص: تعديل المشرفة إن وُجد، وإلا المحسوب */
+function extractValues(r, period, tpl, e, override = null) {
+  return {
+    period,
+    reportNo: e?.report_no ?? override ?? reportNoFor(tpl, period) ?? '',
+    adult: e?.adult ?? r.adult,
+    child: e?.child ?? r.child,
+    reportDate: e?.report_date || null,
+    ind1: e?.ind1 ?? '', ind2: e?.ind2 ?? '', note: e?.note ?? '',
+  };
+}
+const intOrNull = (v) => { const t = String(v ?? '').replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).trim(); return /^\d+$/.test(t) ? Number(t) : null; };
+
+router.post('/admin/cases/extract', (req, res) => {
+  const period = pickPeriod(str(req.body.period, 7));
+  const region = REGIONS.find((r) => r.key === str(req.body.region, 20));
+  const go = (type, msg) => { flash(req, type, msg); res.redirect(back(period) + '#extracts'); };
+  if (!region) return go('error', 'المنطقة غير معروفة');
+  if (req.body.clear === '1') {
+    q.run('DELETE FROM case_extracts WHERE period = ? AND region_key = ?', period, region.key);
+    audit(req, { action: 'cases_extract', entityType: 'cases', summary: `إلغاء تعديلات مستخلص ${region.title} لشهر ${fmtPeriod(period)}` });
+    return go('success', `رجع مستخلص ${region.title} للقيم المحسوبة`);
+  }
+  const dateRaw = str(req.body.report_date, 20);
+  const reportDate = dateRaw ? ymd(dateRaw) : null;
+  if (dateRaw && !ISO.test(reportDate)) return go('error', 'تاريخ التقرير غير صحيح: اكتبيه بصيغة سنة/شهر/يوم');
+  const v = {
+    adult: intOrNull(req.body.adult), child: intOrNull(req.body.child), report_no: intOrNull(req.body.report_no), report_date: reportDate,
+    ind1: str(req.body.ind1, 20) || null, ind2: str(req.body.ind2, 20) || null, note: str(req.body.note, 2000) || null, internal_note: str(req.body.internal_note, 2000) || null,
+  };
+  // القيمة المساوية للمحسوب لا تُحفظ كتعديل (حتى يتحدث المستخلص إذا تغيّر الشيت)
+  const up = activeUpload(period);
+  const calc = up ? loadReport(up, period).report.regions.find((x) => x.key === region.key) : null;
+  if (calc && v.adult === calc.adult) v.adult = null;
+  if (calc && v.child === calc.child) v.child = null;
+  if (v.report_no != null && v.report_no === reportNoFor(templates().get(region.key), period)) v.report_no = null;
+  const [py, pm] = period.split('-').map(Number);
+  const defDate = `${pm === 12 ? py + 1 : py}-${String(pm === 12 ? 1 : pm + 1).padStart(2, '0')}-01`;
+  if (v.report_date === defDate) v.report_date = null;
+  q.run(`INSERT INTO case_extracts (period, region_key, adult, child, report_no, report_date, ind1, ind2, note, internal_note, updated_by, updated_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+         ON CONFLICT(period, region_key) DO UPDATE SET adult = excluded.adult, child = excluded.child, report_no = excluded.report_no,
+           report_date = excluded.report_date, ind1 = excluded.ind1, ind2 = excluded.ind2, note = excluded.note, internal_note = excluded.internal_note,
+           updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
+  period, region.key, v.adult, v.child, v.report_no, v.report_date, v.ind1, v.ind2, v.note, v.internal_note, req.user.id);
+  const changed = [v.adult != null && `البالغين ${v.adult}`, v.child != null && `الأطفال ${v.child}`, v.report_no != null && `رقم التقرير ${v.report_no}`,
+    v.report_date && `التاريخ ${v.report_date}`, v.ind1 && `المؤشر 1: ${v.ind1}`, v.ind2 && `المؤشر 2: ${v.ind2}`].filter(Boolean);
+  audit(req, { action: 'cases_extract', entityType: 'cases', summary: `تعديل مستخلص ${region.title} لشهر ${fmtPeriod(period)}`,
+    details: { ...(changed.length ? { التعديلات: changed.join('، ') } : {}), ...(v.note ? { الملاحظات: v.note } : {}), ...(v.internal_note ? { 'ملاحظة داخلية': v.internal_note } : {}) } });
+  go('success', `تم حفظ مستخلص ${region.title}`);
+});
+
+/** رقم المستخلص لشهر معيّن لكل المناطق: يصبح هو المرجع، والأشهر التالية تزيد واحداً */
+router.post('/admin/cases/report-no', (req, res) => {
+  const period = pickPeriod(str(req.body.period, 7));
+  const n = intOrNull(req.body.no);
+  if (!n) { flash(req, 'error', 'اكتبي رقم المستخلص'); return res.redirect(back(period) + '#extracts'); }
+  const count = q.get('SELECT COUNT(*) AS n FROM case_templates').n;
+  if (!count) { flash(req, 'error', 'ارفعي نماذج المستخلصات أولاً'); return res.redirect(back(period) + '#templates'); }
+  tx(() => {
+    q.run('UPDATE case_templates SET report_no = ?, period = ?', n, period);
+    // رقم المنطقة المعدّل يدوياً ويساوي الرقم الجديد لم يعد تعديلاً
+    q.run('UPDATE case_extracts SET report_no = NULL WHERE period = ? AND report_no = ?', period, n);
+  });
+  audit(req, { action: 'cases_extract', entityType: 'cases', summary: `رقم مستخلصات شهر ${fmtPeriod(period)} صار ${n} لكل المناطق` });
+  flash(req, 'success', `صار رقم مستخلصات ${fmtPeriod(period)} = ${n}، والشهر اللي بعده ${n + 1}`);
+  res.redirect(back(period) + '#extracts');
+});
+
+// مستخلص منطقة واحدة (للمراجعة قبل التنزيل الكامل)
+router.get('/admin/cases/extract', (req, res) => {
+  const period = pickPeriod(str(req.query.period, 7));
+  const region = REGIONS.find((r) => r.key === str(req.query.region, 20));
+  const up = activeUpload(period);
+  const t = region && templates().get(region.key);
+  if (!up || !t) { flash(req, 'error', 'ارفعي بيان الدور ونموذج المستخلص أولاً'); return res.redirect(back(period) + '#extracts'); }
+  const r = loadReport(up, period).report.regions.find((x) => x.key === region.key);
+  const buf = fillExtract(fs.readFileSync(storedPath(t.stored_name)), extractValues(r, period, t, extractEdits(period).get(region.key)));
+  res.set({ 'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'Content-Disposition': contentDisposition('attachment', `مستخلص شهر ${monthBounds(period).name} ${region.title}.docx`) });
+  res.send(buf);
+});
+
+// تقرير دار واحدة (للمراجعة السريعة)
+router.get('/admin/cases/dar', (req, res) => {
+  const period = pickPeriod(str(req.query.period, 7));
+  const dar = str(req.query.dar, 50);
+  const up = activeUpload(period);
+  if (!up || !DARS.includes(dar)) return res.redirect(back(period));
+  const d = loadReport(up, period).report.dars.find((x) => x.dar === dar);
+  res.set({
+    'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'Content-Disposition': contentDisposition('attachment', `تقرير بيان حالات ${monthBounds(period).name} (${dar}).xlsx`),
+  });
+  res.send(darReportXlsx(d, period));
+});
+
+// الملف الأصلي المرفوع
+router.get('/admin/cases/source/:id', (req, res) => {
+  const up = q.get('SELECT * FROM case_uploads WHERE id = ? AND deleted_at IS NULL', Number(req.params.id) || 0);
+  if (!up) return res.status(404).render('error', { title: 'غير موجود', message: 'الملف غير موجود.' });
+  res.set({ 'Content-Disposition': contentDisposition('attachment', up.original_name) });
+  res.sendFile(storedPath(up.stored_name));
+});

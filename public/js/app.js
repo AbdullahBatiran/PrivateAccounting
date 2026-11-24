@@ -11,7 +11,9 @@
 
   // تأكيد قبل الإجراءات الحساسة
   document.addEventListener('submit', (e) => {
-    const msg = e.target.getAttribute && e.target.getAttribute('data-confirm');
+    // التأكيد على النموذج، أو على الزر الذي أرسله (مثل زر "رجوع للمحسوب")
+    const src = e.submitter && e.submitter.hasAttribute('data-confirm') ? e.submitter : e.target;
+    const msg = src.getAttribute && src.getAttribute('data-confirm');
     if (msg && !window.confirm(msg)) e.preventDefault();
   }, true);
 

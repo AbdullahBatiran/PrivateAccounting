@@ -293,6 +293,84 @@ CREATE TABLE IF NOT EXISTS report_files (
   deleted_by INTEGER REFERENCES users(id)
 );
 CREATE INDEX IF NOT EXISTS idx_report_files_entity ON report_files(entity_type, entity_id);
+
+-- ======================= تقارير الحالات الشهرية =======================
+-- ملف "بيان الدور" المرفوع لكل شهر (آخر رفع غير محذوف هو المعتمد)
+CREATE TABLE IF NOT EXISTS case_uploads (
+  id INTEGER PRIMARY KEY,
+  period TEXT NOT NULL,
+  original_name TEXT NOT NULL,
+  stored_name TEXT NOT NULL UNIQUE,
+  size INTEGER NOT NULL,
+  sha256 TEXT NOT NULL,
+  uploaded_by INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  deleted_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_case_uploads_period ON case_uploads(period);
+-- تصحيحات المشرفة وردودها على تنبيهات الحالات (تبقى للأشهر القادمة).
+-- case_key = الورقة|الاسم|رقم البلاغ. category: child/adult. sN_in/sN_out: تاريخا الإقامة N بعد التصحيح، sN_skip: لا تُحسب
+CREATE TABLE IF NOT EXISTS case_fixes (
+  case_key TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  sheet TEXT NOT NULL,
+  report_no TEXT,
+  category TEXT CHECK (category IN ('child','adult')),
+  s1_in TEXT, s1_out TEXT, s1_skip INTEGER,
+  s2_in TEXT, s2_out TEXT, s2_skip INTEGER,
+  note TEXT,
+  updated_by INTEGER REFERENCES users(id),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+-- ======================= قراءة الفواتير بالذكاء الاصطناعي =======================
+-- قراءة لكل ملف مرفوع (فواتير العهد والمشتريات). items_json: الفواتير ومحاضر الصرف المستخرجة
+CREATE TABLE IF NOT EXISTS invoice_reads (
+  id INTEGER PRIMARY KEY,
+  file_id INTEGER NOT NULL REFERENCES files(id),
+  submission_id INTEGER NOT NULL REFERENCES submissions(id),
+  status TEXT NOT NULL CHECK (status IN ('queued','running','done','error')),
+  error TEXT,
+  items_json TEXT,
+  model TEXT,
+  input_tokens INTEGER,
+  output_tokens INTEGER,
+  requested_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  started_at TEXT,
+  finished_at TEXT,
+  edited_at TEXT,
+  edited_by INTEGER REFERENCES users(id),
+  nontax_ack_at TEXT,
+  nontax_ack_by INTEGER REFERENCES users(id)
+);
+CREATE INDEX IF NOT EXISTS idx_invoice_reads_file ON invoice_reads(file_id);
+CREATE INDEX IF NOT EXISTS idx_invoice_reads_sub ON invoice_reads(submission_id);
+-- تعديلات المشرفة وملاحظاتها على مستخلص منطقة في شهر معيّن (الفارغ = القيمة المحسوبة)
+CREATE TABLE IF NOT EXISTS case_extracts (
+  period TEXT NOT NULL,
+  region_key TEXT NOT NULL,
+  adult INTEGER,
+  child INTEGER,
+  report_no INTEGER,
+  report_date TEXT,            -- YYYY-MM-DD
+  ind1 TEXT,                   -- مؤشر: بقاء الحالات لفترة تتجاوز الأسبوعين (يوم)
+  ind2 TEXT,                   -- مؤشر: تأخر المتعاقد (يوم)
+  note TEXT,                   -- ملاحظات تُطبع في المستخلص
+  internal_note TEXT,          -- ملاحظة داخلية لا تُطبع
+  updated_by INTEGER REFERENCES users(id),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  PRIMARY KEY (period, region_key)
+);
+-- نموذج مستخلص Word لكل منطقة، ورقم التقرير والشهر المكتوبان فيه
+CREATE TABLE IF NOT EXISTS case_templates (
+  region_key TEXT PRIMARY KEY,
+  original_name TEXT NOT NULL,
+  stored_name TEXT NOT NULL,
+  report_no INTEGER,
+  period TEXT,
+  uploaded_by INTEGER REFERENCES users(id),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
 `);
 
 // حقول الصرف في الإرسالات (تُضاف لقواعد البيانات القديمة)

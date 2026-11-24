@@ -13,7 +13,8 @@ import {
   periodFromParts, duplicatesFor,
 } from '../queries.js';
 import { fmtPeriod, toInt, str, parseAmount, inSystemRange, systemYears } from '../util.js';
-import { linkExpense, unlinkExpense } from '../expenses.js';
+import { linkExpense, unlinkExpense, branchKind } from '../expenses.js';
+import { autoQueue, READ_KINDS, hasKey } from '../invoices.js';
 import { ACTION_LABELS } from '../audit.js';
 import { config } from '../config.js';
 
@@ -35,6 +36,11 @@ router.get('/submissions/:id', (req, res) => {
     data.accept = ACCEPT_ATTR;
     data.ACTION_LABELS = ACTION_LABELS;
     data.years = systemYears().reverse();
+    // زر قراءة الفواتير: لإرسالات العهد والمشتريات
+    const kind = branchKind({ id: sub.branch_id, name: sub.branch_name, city_id: sub.city_id, city_name: sub.city_name });
+    data.invoiceKind = READ_KINDS.has(kind) ? kind : null;
+    data.invoiceRead = data.invoiceKind && q.get('SELECT 1 FROM invoice_reads WHERE submission_id = ? LIMIT 1', sub.id);
+    data.invoiceKeyOk = hasKey();
   }
   res.render('submission', data);
 });
@@ -153,7 +159,7 @@ admin.post('/submissions/:id/edit', requireAdmin, (req, res) => {
   if (!branchOk) { flash(req, 'error', 'الفرع غير صحيح'); return res.redirect(back); }
   if (!period) { flash(req, 'error', 'الفترة غير صحيحة'); return res.redirect(back); }
   if (Number.isNaN(amount)) { flash(req, 'error', 'المبلغ يجب أن يكون رقماً'); return res.redirect(back); }
-  if (expenseDate && !/^d{4}-d{2}-d{2}$/.test(expenseDate)) { flash(req, 'error', 'تاريخ الصرف غير صحيح'); return res.redirect(back); }
+  if (expenseDate && !/^\d{4}-\d{2}-\d{2}$/.test(expenseDate)) { flash(req, 'error', 'تاريخ الصرف غير صحيح'); return res.redirect(back); }
 
   tx(() => {
     q.run(
@@ -252,6 +258,7 @@ admin.post('/submissions/:id/files', requireAdmin, (req, res) => {
       }
       q.run('UPDATE submissions SET updated_at = ?, updated_by = ? WHERE id = ?', new Date().toISOString(), req.user.id, id);
     });
+    autoQueue(id, req.user.id);
     flash(req, 'success', `تمت إضافة ${stored.length} ملف`);
     res.redirect(back);
   });

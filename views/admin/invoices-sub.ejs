@@ -1,0 +1,94 @@
+<%- include('../partials/head', { wide: true }) %>
+<% const busy = sheet.pending > 0; %>
+<% if (busy) { %><meta http-equiv="refresh" content="10"><% } %>
+<div class="page-head">
+  <div>
+    <div class="crumbs muted small"><a href="/submissions/<%= sub.id %>">الإرسال #<%= sub.id %></a> ‹ <%= sub.city_name %> / <%= sub.branch_name %> — <%= fmtPeriod(sub.period) %></div>
+    <h1><%- icon('excel') %> <%= kind === 'custody' ? 'فرز فواتير العهدة' : 'قراءة الفواتير' %> <span class="muted">— <%= sub.payee %></span></h1>
+  </div>
+  <div class="head-actions">
+    <% if (sheet.rows.length) { %><a class="btn btn-primary" href="/admin/invoices/submission/<%= sub.id %>/excel"><%- icon('download') %> تنزيل Excel</a><% } %>
+    <% if (keyOk) { %>
+    <form method="post" action="/admin/invoices/submission/<%= sub.id %>/read" class="inline" data-confirm="إعادة قراءة كل ملفات الإرسال؟ التصحيحات اليدوية على القراءة الحالية تُستبدل.">
+      <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="again" value="1">
+      <button class="btn btn-ghost" type="submit" <%= busy ? 'disabled' : '' %>><%- icon('restore') %> إعادة القراءة</button>
+    </form>
+    <% } %>
+  </div>
+</div>
+
+<% if (!keyOk) { %><div class="alert alert-warn"><%- icon('key') %><span>القراءة متوقفة: ضعي مفتاح Claude في ملف <code>.env</code> باسم <code dir="ltr">ANTHROPIC_API_KEY</code> ثم أعيدي تشغيل النظام.</span></div><% } %>
+<% if (busy) { %><div class="alert alert-info"><%- icon('history') %><span>جارٍ قراءة <%= sheet.pending %> ملف… الصفحة تتحدث تلقائياً كل 10 ثوانٍ.</span></div><% } %>
+
+<div class="stats">
+  <div class="stat"><div class="stat-n"><%= fmtAmount(sheet.summary.custody) %></div><div class="stat-l">مبلغ العهدة</div></div>
+  <div class="stat"><div class="stat-n"><%= fmtAmount(sheet.summary.invoices) %></div><div class="stat-l">الفواتير (<%= sheet.rows.length - sheet.summary.recordCount %>)</div></div>
+  <div class="stat"><div class="stat-n"><%= fmtAmount(sheet.summary.records) %></div><div class="stat-l">محاضر الصرف (<%= sheet.summary.recordCount %>)</div></div>
+  <div class="stat"><div class="stat-n"><%= fmtAmount(sheet.summary.vat) %></div><div class="stat-l">ضريبة الفواتير الضريبية (<%= sheet.summary.taxCount %>)</div></div>
+  <div class="stat <%= sheet.summary.remaining < 0 ? 'warn' : '' %>"><div class="stat-n" dir="ltr"><%= fmtAmount(sheet.summary.remaining) %></div><div class="stat-l"><%= sheet.summary.remaining < 0 ? 'زاد المصروف على العهدة' : 'المتبقي من العهدة' %></div></div>
+</div>
+
+<div class="card">
+  <h2><%- icon('file') %> الملفات</h2>
+  <div class="table-scroll"><table class="table">
+    <thead><tr><th>الملف</th><th>الحالة</th><th>البنود</th><th></th></tr></thead>
+    <tbody>
+    <% sheet.reads.forEach(function (r) { %>
+      <tr>
+        <td><a href="/files/<%= r.file_id %>/view"><%= r.original_name %></a></td>
+        <td>
+          <% if (!r.readable) { %><span class="muted small">لا يُقرأ (نوع الملف)</span>
+          <% } else if (!r.status) { %><span class="tag">لم يُقرأ</span>
+          <% } else if (r.status === 'queued') { %><span class="tag">في الانتظار</span>
+          <% } else if (r.status === 'running') { %><span class="tag">جارٍ القراءة…</span>
+          <% } else if (r.status === 'error') { %><span class="tag tag-red">تعذّرت القراءة</span> <span class="small"><%= r.error %></span>
+          <% } else { %><span class="tag tag-green">مقروء</span> <span class="muted small" dir="ltr"><%= fmtDateTime(r.finished_at) %></span><% if (r.edited_at) { %> <span class="muted small">(مُصحّح)</span><% } %><% } %>
+        </td>
+        <td><%= r.status === 'done' ? r.items.length : '' %></td>
+        <td><% if (r.status === 'done') { %><a class="btn btn-sm btn-ghost" href="/admin/invoices/read/<%= r.id %>/edit"><%- icon('edit') %> تصحيح</a><% } %></td>
+      </tr>
+    <% }) %>
+    </tbody>
+  </table></div>
+  <% if (keyOk && sheet.reads.some((r) => r.readable && (!r.status || r.status === 'error'))) { %>
+  <form method="post" action="/admin/invoices/submission/<%= sub.id %>/read" class="inline">
+    <input type="hidden" name="_csrf" value="<%= csrf %>">
+    <button class="btn btn-primary" type="submit"><%- icon('search') %> قراءة الملفات</button>
+  </form>
+  <% } %>
+</div>
+
+<div class="card" id="import">
+  <h2><%- icon('upload') %> استيراد قراءة جاهزة (Excel)</h2>
+  <p class="muted small">إذا انقرأت الفواتير خارج النظام (مثلاً أرسلتيها لـ Claude في المحادثة)، ارفعي ملف Excel الناتج هنا. لازم يكون فيه أعمدة: اسم الشركة، الرقم الضريبي للمورد، رقم الفاتورة، التاريخ، المبلغ قبل الضريبة، مبلغ الضريبة، الإجمالي، النوع (ضريبية / غير ضريبية / محضر صرف). الاستيراد يحل محل القراءة السابقة للملف.</p>
+  <form method="post" action="/admin/invoices/submission/<%= sub.id %>/import" enctype="multipart/form-data" class="row-form">
+    <input type="hidden" name="_csrf" value="<%= csrf %>">
+    <select name="file_id" required aria-label="ملف الفواتير">
+      <% sheet.reads.forEach(function (r, i) { %><option value="<%= r.file_id %>" <%= i === 0 ? 'selected' : '' %>><%= r.original_name %></option><% }) %>
+    </select>
+    <input type="file" name="file" accept=".xlsx,.xls" required>
+    <button class="btn btn-ghost" type="submit"><%- icon('upload') %> استيراد</button>
+  </form>
+</div>
+
+<% if (sheet.rows.length) { %>
+<div class="card">
+  <h2><%- icon('excel') %> الفواتير ومحاضر الصرف</h2>
+  <p class="muted small"><span class="tag tag-green">أخضر</span> فاتورة ضريبية (عليها اسم الجمعية ورقمها الضريبي) — <span class="tag tag-yellow">أصفر</span> محضر صرف. الضريبة تُحسب للفواتير الضريبية فقط.</p>
+  <div class="table-scroll"><table class="table">
+    <thead><tr><th>#</th><th>التاريخ</th><th>الشركة</th><th>الرقم الضريبي</th><th>رقم الفاتورة</th><th>الوصف</th><th>قبل الضريبة</th><th>الضريبة</th><th>الإجمالي</th><th>النوع</th><th>صفحة</th><th>ملاحظات</th></tr></thead>
+    <tbody>
+    <% sheet.rows.forEach(function (x, i) { %>
+      <tr class="<%= x.tax ? 'row-green' : x.kind === 'expense_record' ? 'row-yellow' : '' %>">
+        <td><%= i + 1 %></td><td dir="ltr"><%= x.date %></td><td><%= x.supplier_name %></td><td dir="ltr"><%= x.supplier_vat %></td><td dir="ltr"><%= x.invoice_no %></td>
+        <td><%= x.description %></td>
+        <td><%= x.tax ? fmtAmount(x.subtotal || x.total - x.vat) : '' %></td><td><%= x.tax ? fmtAmount(x.vat) : '' %></td><td><b><%= fmtAmount(x.total) %></b></td>
+        <td class="small"><%= x.kind === 'expense_record' ? 'محضر صرف' : x.tax ? 'ضريبية' : 'غير ضريبية' %><% if (x.kind === 'invoice' && !x.tax) { %><br><span class="muted"><%= nonTaxReason(x) %></span><% } %></td>
+        <td><%= x.page %></td><td class="small"><%= x.notes %></td>
+      </tr>
+    <% }) %>
+    </tbody>
+  </table></div>
+</div>
+<% } %>
+<%- include('../partials/foot') %>

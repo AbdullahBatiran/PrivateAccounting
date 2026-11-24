@@ -15,10 +15,22 @@
     <h1>الإرسال #<%= sub.id %> <span class="muted">— <%= sub.city_name %> / <%= sub.branch_name %> — <%= fmtPeriod(sub.period) %></span></h1>
   </div>
   <% if (isAdmin && !sub.deleted_at) { %>
+    <div class="head-actions">
+    <% if (typeof invoiceKind !== 'undefined' && invoiceKind) { %>
+      <% if (invoiceRead || !invoiceKeyOk) { %>
+        <a class="btn btn-primary" href="/admin/invoices/submission/<%= sub.id %>"><%- icon('excel') %> <%= invoiceKind === 'custody' ? 'فرز فواتير العهدة' : 'الفواتير المقروءة' %></a>
+      <% } else { %>
+        <form method="post" action="/admin/invoices/submission/<%= sub.id %>/read" class="inline">
+          <input type="hidden" name="_csrf" value="<%= csrf %>">
+          <button class="btn btn-primary" type="submit"><%- icon('search') %> <%= invoiceKind === 'custody' ? 'قراءة فواتير العهدة' : 'قراءة الفواتير' %></button>
+        </form>
+      <% } %>
+    <% } %>
     <form method="post" action="/submissions/<%= sub.id %>/delete" data-confirm="سيتم نقل الإرسال #<%= sub.id %> وجميع ملفاته إلى سلة المحذوفات. متابعة؟">
       <input type="hidden" name="_csrf" value="<%= csrf %>">
       <button class="btn btn-danger-ghost" type="submit"><%- icon('trash') %> حذف الإرسال</button>
     </form>
+    </div>
   <% } %>
 </div>
 

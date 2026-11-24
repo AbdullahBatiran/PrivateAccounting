@@ -1,0 +1,277 @@
+// اختبار تقارير الحالات: قراءة بيان الدور، حساب الأيام، والملفات الناتجة. التشغيل: npm test
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'acct-cases-test-'));
+process.env.DATA_DIR = dataDir;
+process.env.APP_TZ = 'UTC';
+const YEAR = new Date().getUTCFullYear();
+process.env.APP_START_YEAR = String(YEAR);
+process.env.APP_END_YEAR = String(YEAR + 3);
+
+const { createApp } = await import('../server.js');
+const authMod = await import('../src/routes/auth.js');
+const { db } = await import('../src/db.js');
+const { parseCasesWorkbook, monthReport, parseAge } = await import('../src/cases.js');
+const { darReportXlsx, fillExtract, readExtractTemplate } = await import('../src/casesOut.js');
+const XLSX = (await import('xlsx')).default;
+
+const serial = (y, m, d) => Date.UTC(y, m - 1, d) / 86400000 + 25569;
+const P = '2026-10';
+
+/** ملف بيان دور تجريبي: ورقتان بأعمدة مختلفة الترتيب، كما في قوقل شيت */
+function casesBook() {
+  const wb = XLSX.utils.book_new();
+  const mecca = [
+    ['م', 'المنطقة الغربية', 'المحافظة', 'السنة', 'تاريخ الدخول', 'تاريخ الخروج', 'سبب الخروج', 'تاريخ الدخول العودة', 'تاريخ الخروج بعد العودة', 'سبب العودة', 'اسم الحالة', 'رقم الهوية / الإقامة', 'رقم البلاغ', 'سبب الدخول', 'مرتكب العنف', 'العمر', 'الجنسية', 'الحالة الاجتماعية'],
+    [1, 'منطقة مكة المكرمة', 'جده', 2026, serial(2026, 9, 20), null, '', null, null, '', 'حالة أ', '', 'R-1', '', '', 10, '', 'طفلة'], // من 1 أكتوبر إلى آخره = 31
+    [2, 'منطقة مكة المكرمة', 'جدة', 2026, serial(2026, 10, 5), serial(2026, 10, 5), '', null, null, '', 'حالة ب', '', 'R-2', '', '', 30, '', 'متزوجة'], // يوم واحد
+    [3, 'منطقة مكة المكرمة', 'الطائف', 2026, serial(2026, 10, 10), serial(2026, 10, 12), '', serial(2026, 10, 20), null, '', 'حالة ج', '', 'R-3', '', '', '', '', 'طفل'], // عمر فارغ: 3 + 12 أيام
+    [4, 'منطقة مكة المكرمة', 'جدة', 2026, 'دخوله السابق 8/1/2024', null, '', null, null, '', 'حالة د', '', 'R-4', '', '', 20, '', 'عزباء'], // تاريخ نصي
+    [5, 'منطقة مكة المكرمة', 'رابغ', 2026, serial(2026, 10, 30), null, '', null, null, '', 'حالة هـ', '', 'R-5', '', '', 25, '', 'عزباء'], // مدينة غير معروفة
+    [6, 'منطقة مكة المكرمة', 'جدة', 2026, serial(2026, 8, 1), serial(2026, 9, 30), '', null, null, '', 'حالة و', '', 'R-6', '', '', 9, '', 'طفل'], // خرجت قبل الشهر
+  ];
+  const asir = [
+    ['م', 'المحافظة', 'المدينة/ المحافظة', 'السنة', 'تاريخ الدخول', 'تاريخ الخروج', 'سبب الخروج', 'تاريخ العودة', 'تاريخ الخروج بعد العودة', 'سبب العودة', 'اسم الحالة', 'رقم الهوية / الإقامة', 'رقم البلاغ', 'سبب الدخول', 'مرتكب العنف', 'العمر', 'الجنسية', 'الحالة الاجتماعية'],
+    [1, 'ابها', 'بيشة', 2026, serial(2026, 10, 1), serial(2026, 11, 3), '', null, null, '', 'حالة ز', '', 'R-7', '', '', 15, '', 'عزباء'], // عمر 15 = طفل، 31 يوم
+    [2, 'ابها', 'ابها', 2026, '2026-10-28', null, '', null, null, '', 'حالة ح', '', 'R-8', '', '', 40, '', 'ارملة'], // تاريخ نصي مقروء: 4 أيام
+    [3, 'ابها', 'تبوك', 2026, serial(2026, 10, 1), serial(2026, 10, 3), '', serial(2026, 10, 20), serial(2026, 10, 25), '', 'حالة ط', '', 'R-9', '', '', '3 شهور', '', ''], // عودة: 3 + 6 أيام، والعمر نص
+    [4, 'ابها', 'تبوك', 2026, serial(2026, 10, 28), null, '', serial(2026, 10, 28), serial(2026, 10, 31), '', 'حالة ي', '', 'R-10', '', '', 'سنة ونص', '', ''], // الأولى بلا خروج ومتداخلة: 4 أيام لا 8
+  ];
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(mecca), 'منطقة مكة المكرمة');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(asir), 'منطقة عسير');
+  return XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+}
+
+/** نموذج مستخلص Word مبسّط بنفس جداول المستخلص الأصلي */
+function extractTemplate(region = 'عسير (أبها، بيشة)') {
+  const tc = (t) => `<w:tc><w:tcPr><w:tcW w:w="500" w:type="pct"/></w:tcPr><w:p><w:pPr><w:bidi/><w:rPr><w:sz w:val="24"/></w:rPr></w:pPr>${t === '' ? '' : `<w:r><w:rPr><w:sz w:val="24"/></w:rPr><w:t>${t}</w:t></w:r>`}</w:p></w:tc>`;
+  const tr = (...cells) => `<w:tr>${cells.map(tc).join('')}</w:tr>`;
+  const doc = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:tbl>${[
+    tr('المشغل', 'جمعية حماية الأسرة الأهلية', 'المنطقة', region),
+    tr('رقم التقرير', '13', 'تاريخ التقرير', '1/11/2026'),
+    tr('الفترة', 'من', '1/10/2026', 'الى', '31/10/2026'),
+    tr('1', 'خدمة سكن دار الإيواء للبالغين', 'يوم', '66'),
+    tr('2', 'خدمة سكن دار الإيواء للأطفال', 'يوم', '146'),
+    tr('مدير المشروع بالجهة المشغلة', 'إيمان', 'التاريخ', '1/11/2026', 'التوقيع', ''),
+  ].join('')}</w:tbl></w:body></w:document>`;
+  const CFB = XLSX.CFB;
+  const c = CFB.utils.cfb_new();
+  CFB.utils.cfb_add(c, '[Content_Types].xml', Buffer.from('<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'));
+  CFB.utils.cfb_add(c, 'word/document.xml', Buffer.from(doc));
+  return Buffer.from(CFB.write(c, { type: 'buffer', fileType: 'zip' }));
+}
+const docText = (buf) => {
+  const c = XLSX.CFB.read(buf, { type: 'buffer' });
+  const xml = Buffer.from(XLSX.CFB.find(c, '/word/document.xml').content).toString();
+  return (xml.match(/<w:tr>[\s\S]*?<\/w:tr>/g) || []).map((tr) => (tr.match(/<w:tc>[\s\S]*?<\/w:tc>/g) || []).map((x) => [...x.matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g)].map((m) => m[1]).join('')).join('|'));
+};
+
+test('حساب أيام الشهر: يوم الدخول والخروج يُحسبان، أقل من 18 طفل، العمر الفارغ أصفر، والعودة إقامة ثانية', () => {
+  const parsed = parseCasesWorkbook(casesBook());
+  const rep = monthReport(parsed, P);
+  const dar = (n) => rep.dars.find((d) => d.dar === n);
+  assert.deepEqual([dar('جدة').adult, dar('جدة').child], [1, 31]);
+  // الطائف: عمر فارغ وحالته "طفل": 10-12 (3 أيام) + عودة 20-31 (12 يوم)
+  assert.deepEqual([dar('الطائف').adult, dar('الطائف').child, dar('الطائف').yellow], [0, 15, 2]);
+  // بيشة من عمود "المدينة/ المحافظة" رغم أن "المحافظة" أبها، وعمر 15 طفل، وخروج بعد الشهر يظهر "-"
+  assert.deepEqual([dar('بيشة').adult, dar('بيشة').child], [0, 31]);
+  assert.equal(dar('بيشة').lines[0].out, null);
+  assert.deepEqual([dar('أبها').adult, dar('أبها').child], [4, 0]);
+  assert.deepEqual([dar('تبوك').adult, dar('تبوك').child, dar('تبوك').yellow], [0, 3 + 6 + 4, 0]);
+  assert.equal(dar('تبوك').lines.filter((l) => l.ret).length, 2);
+  assert.deepEqual(rep.regions.find((r) => r.key === 'asir'), { ...rep.regions.find((r) => r.key === 'asir'), adult: 4, child: 31 });
+  assert.equal(rep.regions.find((r) => r.key === 'west').child, 46);
+  assert.equal(rep.unknown.length, 1);
+  assert.equal(rep.unknown[0].cityRaw, 'رابغ');
+  assert.equal(rep.problems.length, 1);
+  assert.match(rep.problems[0].msg, /مكتوب نصاً/);
+});
+
+test('العمر يُقرأ رقماً أو نصاً', () => {
+  assert.equal(parseAge(15), 15);
+  assert.equal(parseAge('١٥'), 15);
+  assert.equal(parseAge('15 سنة'), 15);
+  assert.equal(parseAge('سنة ونص'), 1.5);
+  assert.equal(parseAge('سنةو9شهور'), 1.75);
+  assert.equal(parseAge('سنة واربعة اشهر'), 1.33);
+  assert.equal(parseAge('خمس اشهر'), 0.42);
+  assert.equal(parseAge('سنتين ونصف'), 2.5);
+  assert.equal(parseAge('خمسة عشر'), 15);
+  assert.equal(parseAge('رضيعة'), 0);
+  assert.equal(parseAge(''), null);
+  assert.equal(parseAge('غير معروف'), null);
+});
+
+test('تقرير الدار بصيغة Excel: نفس الأعمدة والمعادلات والقيم', () => {
+  const rep = monthReport(parseCasesWorkbook(casesBook()), P);
+  const wb = XLSX.read(darReportXlsx(rep.dars.find((d) => d.dar === 'الطائف'), P), { type: 'buffer' });
+  const ws = wb.Sheets[wb.SheetNames[0]];
+  assert.match(ws.B2.v, /أكتوبر \(دار الطائف\) عام 2026/);
+  assert.equal(ws.C5.v, 'الاسم');
+  assert.equal(ws.C6.v, 'حالة ج');
+  assert.equal(ws.G6.f, 'IF(E6="-",EOMONTH(D6,0)-D6+1,E6-D6+1)');
+  assert.equal(ws.G6.v, 3);
+  assert.equal(ws.E7.v, '-');
+  assert.equal(ws.G7.v, 12);
+  assert.equal(ws.H6.v, 'طفل');
+});
+
+test('المستخلص: يتغير الرقم والتاريخ والفترة والأيام فقط', () => {
+  const tpl = extractTemplate();
+  assert.deepEqual(readExtractTemplate(tpl), { reportNo: 13, period: '2026-10', region: 'عسير (أبها، بيشة)' });
+  const out = docText(fillExtract(tpl, { period: '2026-11', reportNo: 14, adult: 7, child: 9 }));
+  assert.equal(out[1], 'رقم التقرير|14|تاريخ التقرير|1/12/2026');
+  assert.equal(out[2], 'الفترة|من|1/11/2026|الى|30/11/2026');
+  assert.equal(out[3], '1|خدمة سكن دار الإيواء للبالغين|يوم|7');
+  assert.equal(out[4], '2|خدمة سكن دار الإيواء للأطفال|يوم|9');
+  assert.equal(out[5], 'مدير المشروع بالجهة المشغلة|إيمان|التاريخ|1/12/2026|التوقيع|');
+  assert.equal(out[0], 'المشغل|جمعية حماية الأسرة الأهلية|المنطقة|عسير (أبها، بيشة)');
+});
+
+// ---------- الصفحة ----------
+let server; let base; let cookie = ''; let csrf = '';
+before(async () => {
+  authMod.initSetupCode();
+  server = createApp().listen(0);
+  await new Promise((r) => server.once('listening', r));
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+after(() => {
+  server.close();
+  try { db.close(); fs.rmSync(dataDir, { recursive: true, force: true }); } catch { /* ويندوز */ }
+});
+async function req(method, url, body, isForm = true) {
+  const h = cookie ? { cookie } : {};
+  let payload = body;
+  if (body && isForm && !(body instanceof FormData)) {
+    h['content-type'] = 'application/x-www-form-urlencoded';
+    payload = new URLSearchParams({ _csrf: csrf, ...body }).toString();
+  }
+  const res = await fetch(base + url, { method, headers: h, body: payload, redirect: 'manual' });
+  for (const s of res.headers.getSetCookie?.() || []) { const [kv] = s.split(';'); if (kv.startsWith('sid=')) cookie = kv; }
+  const buf = Buffer.from(await res.arrayBuffer());
+  const type = res.headers.get('content-type') || '';
+  const text = type.includes('text') ? buf.toString('utf8') : '';
+  const m = text.match(/name="_csrf" value="([^"]+)"/);
+  if (m) csrf = m[1];
+  return { status: res.status, location: res.headers.get('location'), text, buf, type };
+}
+function form(fields, files) {
+  const fd = new FormData();
+  fd.append('_csrf', csrf);
+  for (const [k, v] of Object.entries(fields)) fd.append(k, v);
+  for (const f of files) fd.append(f.field, new Blob([f.data]), f.name);
+  return fd;
+}
+
+test('صفحة تقارير الحالات: رفع، ربط مدينة، نماذج، وتنزيل الملف المضغوط', async () => {
+  await req('GET', '/setup');
+  let r = await req('POST', '/setup', { code: authMod.setupCode, full_name: 'المشرفة', username: 'admin', password: 'Admin12345', password2: 'Admin12345' });
+  assert.equal(r.status, 302);
+  r = await req('GET', `/admin/cases?period=${P}`);
+  assert.equal(r.status, 200);
+  assert.match(r.text, /ملف بيان الدور لشهر أكتوبر 2026/);
+
+  r = await req('POST', '/admin/cases/upload', form({ period: P }, [{ field: 'file', data: casesBook(), name: 'بيان الدور .xlsx' }]));
+  assert.equal(r.status, 302);
+  r = await req('GET', `/admin/cases?period=${P}`);
+  assert.match(r.text, /بيان الدور \.xlsx/);
+  assert.match(r.text, /مدن غير مربوطة بدار/);
+  assert.match(r.text, /رابغ/);
+
+  r = await req('POST', '/admin/cases/alias', { period: P, raw: 'رابغ', dar: 'جدة' });
+  assert.equal(r.status, 302);
+  r = await req('GET', `/admin/cases?period=${P}`);
+  assert.doesNotMatch(r.text, /مدن غير مربوطة بدار/);
+
+  r = await req('POST', '/admin/cases/templates', form({ period: P }, [{ field: 'files', data: extractTemplate(), name: 'مستخلص شهر أكتوبر منطقة عسير.docx' }]));
+  assert.equal(r.status, 302);
+  assert.equal(db.prepare('SELECT report_no, period FROM case_templates WHERE region_key = ?').get('asir').report_no, 13);
+
+  // الرد على التنبيهات وتصحيحها
+  r = await req('GET', `/admin/cases?period=${P}`);
+  assert.match(r.text, /سطور ما انحسبت/);
+  assert.match(r.text, /حالات بدون عمر/);
+  const keyOf = (name) => r.text.match(new RegExp(`name="key" value="([^"]+)"><input type="hidden" name="name" value="${name}"`))[1].replace(/&#34;|&quot;/g, '"');
+  r = await req('POST', '/admin/cases/fix', { period: P, key: keyOf('حالة د'), name: 'حالة د', sheet: 'منطقة مكة المكرمة', what: 'stay', stay: '1', in: '2026/10/25', out: '', note: 'صُحح من ملف الحالة' });
+  assert.equal(r.status, 302);
+  r = await req('GET', `/admin/cases?period=${P}`);
+  r = await req('POST', '/admin/cases/fix', { period: P, key: keyOf('حالة ج'), name: 'حالة ج', sheet: 'منطقة مكة المكرمة', what: 'category', category: 'adult', note: '' });
+  assert.equal(r.status, 302);
+  {
+    const rep = monthReport(parseCasesWorkbook(casesBook()), P);
+    const dar = (n) => rep.dars.find((d) => d.dar === n);
+    assert.equal(rep.problems.length, 0);
+    assert.deepEqual([dar('جدة').adult, dar('جدة').child], [1 + 7 + 2, 31]); // حالة د: 25-31 أكتوبر بالغ، و"رابغ" صارت جدة: 30-31
+    assert.deepEqual([dar('الطائف').adult, dar('الطائف').child, dar('الطائف').yellow], [15, 0, 0]);
+  }
+  r = await req('GET', `/admin/cases?period=${P}`);
+  assert.match(r.text, /التصحيحات والردود المحفوظة \(2\)/);
+  assert.match(r.text, /صُحح من ملف الحالة/);
+  assert.doesNotMatch(r.text, /سطور ما انحسبت/);
+  r = await req('POST', '/admin/cases/fix/clear', { period: P, key: keyOf('حالة ج'), name: 'حالة ج' });
+  assert.equal(monthReport(parseCasesWorkbook(casesBook()), P).dars.find((d) => d.dar === 'الطائف').yellow, 2);
+
+  // تعديل مستخلص عسير وملاحظاته لشهر أكتوبر
+  r = await req('GET', `/admin/cases?period=${P}`);
+  assert.match(r.text, /المستخلصات — التعديلات والملاحظات/);
+  r = await req('POST', '/admin/cases/extract', { period: P, region: 'asir', adult: '٥', child: '', report_no: '', report_date: '2026/11/03', ind1: '2', ind2: '', note: 'تم استبعاد حالة مكررة\nمرفق تقرير الدار', internal_note: 'راجعته هنادي' });
+  assert.equal(r.status, 302);
+  r = await req('GET', `/admin/cases/extract?period=${P}&region=asir`);
+  {
+    const rows = docText(r.buf);
+    assert.equal(rows[1], 'رقم التقرير|13|تاريخ التقرير|3/11/2026');
+    assert.equal(rows[3], '1|خدمة سكن دار الإيواء للبالغين|يوم|5');
+    assert.equal(rows[4].split('|').at(-1), '31'); // الأطفال: المحسوب
+    const c = XLSX.CFB.read(r.buf, { type: 'buffer' });
+    const xml = Buffer.from(XLSX.CFB.find(c, '/word/document.xml').content).toString();
+    assert.match(xml, /ملاحظات:[\s\S]*تم استبعاد حالة مكررة[\s\S]*مرفق تقرير الدار/);
+    assert.doesNotMatch(xml, /راجعته هنادي/);
+  }
+  r = await req('GET', `/admin/cases?period=${P}`);
+  assert.match(r.text, /معدّل/);
+  r = await req('POST', '/admin/cases/extract', { period: P, region: 'asir', clear: '1' });
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM case_extracts').get().n, 0);
+
+  // نوفمبر: رقم التقرير 14 تلقائياً
+  await req('GET', '/admin/cases?period=2026-11');
+  await req('POST', '/admin/cases/upload', form({ period: '2026-11' }, [{ field: 'file', data: casesBook(), name: 'بيان نوفمبر.xlsx' }]));
+  r = await req('GET', '/admin/cases?period=2026-11');
+  assert.match(r.text, /name="no" value="14"/);
+  // تغيير رقم مستخلص نوفمبر إلى 20 لكل المناطق: ديسمبر يصير 21
+  r = await req('POST', '/admin/cases/report-no', { period: '2026-11', no: '20' });
+  assert.equal(r.status, 302);
+  assert.deepEqual({ ...db.prepare("SELECT report_no, period FROM case_templates WHERE region_key = 'asir'").get() }, { report_no: 20, period: '2026-11' });
+  r = await req('GET', '/admin/cases?period=2026-12');
+  assert.match(r.text, /<td>20 \(نوفمبر 2026\)<\/td>\s*<td>21<\/td>/);
+  r = await req('GET', `/admin/cases?period=${P}`);
+
+  r = await req('GET', `/admin/cases/download?period=${P}`);
+  assert.equal(r.status, 200);
+  assert.match(r.type, /zip/);
+  const names = [];
+  for (let i = r.buf.indexOf('PK\x03\x04'); i >= 0; i = r.buf.indexOf('PK\x03\x04', i + 4)) {
+    const len = r.buf.readUInt16LE(i + 26);
+    names.push(r.buf.toString('utf8', i + 30, i + 30 + len));
+  }
+  assert.ok(names.includes('فاتورة شهر أكتوبر- جميع المدن.xlsx'), names.join(','));
+  assert.ok(names.includes('تقارير بيان الحالات/تقرير بيان حالات أكتوبر (جدة).xlsx'));
+  assert.ok(names.includes('المستخلصات/مستخلص شهر أكتوبر منطقة عسير.docx'));
+  assert.ok(names.includes('ملاحظات.txt')); // باقي المناطق بدون نموذج
+  assert.ok(!names.some((n) => n.includes('(حائل)'))); // دار بدون حالات: في الفاتورة فقط
+  const audits = db.prepare("SELECT action FROM audit_log WHERE action LIKE 'cases_%'").all().map((a) => a.action);
+  assert.deepEqual([...new Set(audits)].sort(), ['cases_alias', 'cases_download', 'cases_extract', 'cases_fix', 'cases_template', 'cases_upload']);
+});
+
+test('اختيار الشهر والسنة من قائمتين منفصلتين', async () => {
+  let r = await req('GET', '/admin/cases?month=09&year=2026');
+  assert.match(r.text, /تقارير الحالات — سبتمبر 2026/);
+  assert.match(r.text, /<select name="month"[\s\S]*<option value="09" selected>سبتمبر<\/option>/);
+  assert.match(r.text, /<select name="year"[\s\S]*<option value="2026" selected>2026<\/option>/);
+  r = await req('GET', '/admin/cases?period=2026-10');
+  assert.match(r.text, /تقارير الحالات — أكتوبر 2026/);
+});

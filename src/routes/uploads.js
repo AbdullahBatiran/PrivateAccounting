@@ -7,6 +7,7 @@ import { branchesForUser, activeCategories, groupByCity, listSubmissions, parseF
 import { isValidPeriod, fmtPeriod, str, toInt, parseAmount, openPeriods, systemYears } from '../util.js';
 import { config } from '../config.js';
 import { linkExpense, expenseName, suggestions, DEFAULT_TYPES, ordersCityId, branchKind, defaultReason, isOrderBranch } from '../expenses.js';
+import { autoQueue } from '../invoices.js';
 import { fmtDate } from '../util.js';
 import { readPaymentOrder } from '../orderReader.js';
 
@@ -131,6 +132,7 @@ router.post('/upload', (req, res) => {
       throw e;
     }
 
+    autoQueue(submissionId, req.user.id); // قراءة فواتير العهد والمشتريات في الخلفية
     const redirect = `/uploaded/${submissionId}`;
     if (wantsJson) return res.json({ ok: true, id: submissionId, redirect });
     res.redirect(redirect);

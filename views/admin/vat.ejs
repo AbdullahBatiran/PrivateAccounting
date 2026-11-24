@@ -1,0 +1,97 @@
+<%- include('../partials/head', { wide: true }) %>
+<div class="page-head">
+  <h1><%- icon('excel') %> تقارير الضريبة الربعية — الربع <%= QUARTER_NAMES[quarter - 1] %> <%= year %></h1>
+  <a class="btn btn-primary" href="/admin/vat/excel?year=<%= year %>&q=<%= quarter %>"><%- icon('download') %> تنزيل تقرير الربع</a>
+</div>
+
+<div class="month-strip">
+  <% years.forEach(function (y) { [1, 2, 3, 4].forEach(function (qq) { %>
+    <a href="/admin/vat?year=<%= y %>&q=<%= qq %>" class="<%= y === year && qq === quarter ? 'active' : '' %>">الربع <%= QUARTER_NAMES[qq - 1] %> <%= y %></a>
+  <% }) }) %>
+</div>
+
+<% if (!keyOk) { %>
+  <div class="alert alert-warn"><%- icon('key') %><span>قراءة الفواتير متوقفة: ضعي مفتاح Claude في ملف <code>.env</code> باسم <code dir="ltr">ANTHROPIC_API_KEY</code> ثم أعيدي تشغيل النظام. بعدها تُقرأ كل فاتورة ترفعها الموظفات تلقائياً.</span></div>
+<% } %>
+
+<div class="stats">
+  <div class="stat"><div class="stat-n"><%= data.tax.length %></div><div class="stat-l">فاتورة ضريبية في الربع</div></div>
+  <div class="stat"><div class="stat-n"><%= fmtAmount(data.totals.total) %></div><div class="stat-l">مجموع الفواتير</div></div>
+  <div class="stat"><div class="stat-n"><%= fmtAmount(data.totals.vat) %></div><div class="stat-l">الضريبة المستردة</div></div>
+  <div class="stat <%= data.nonTax.length ? 'warn' : '' %>"><div class="stat-n"><%= data.nonTax.length %></div><div class="stat-l">غير ضريبية (لا تدخل)</div></div>
+  <div class="stat <%= unread.length ? 'warn' : '' %>"><div class="stat-n"><%= unread.length %></div><div class="stat-l">ملفات لم تُقرأ</div></div>
+</div>
+
+<% if (alerts.length) { %>
+<div class="card" id="alerts">
+  <h2><%- icon('alert') %> تنبيه: فواتير غير ضريبية رفعتها الموظفات (<%= alerts.length %>)</h2>
+  <p class="muted small">هذي الفواتير ما عليها اسم الجمعية ورقمها الضريبي، فما تدخل تقرير الضريبة. بعد ما تراجعينها اضغطي "تمت المراجعة" ويختفي التنبيه.</p>
+  <div class="table-scroll"><table class="table">
+    <thead><tr><th>التاريخ</th><th>الدار</th><th>الشركة</th><th>الإجمالي</th><th>السبب</th><th></th></tr></thead>
+    <tbody>
+    <% alerts.forEach(function (x) { %>
+      <tr>
+        <td dir="ltr"><%= x.date %></td><td><%= x.city %> — <%= x.branch %></td><td><%= x.supplier_name %></td><td><%= fmtAmount(x.total) %></td>
+        <td class="small"><%= nonTaxReason(x) %></td>
+        <td class="nowrap">
+          <a class="btn btn-sm btn-ghost" href="/admin/invoices/submission/<%= x.submissionId %>"><%- icon('eye') %> الإرسال</a>
+          <form method="post" action="/admin/vat/ack/<%= x.readId %>" class="inline">
+            <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="year" value="<%= year %>"><input type="hidden" name="q" value="<%= quarter %>">
+            <button class="btn btn-sm btn-ghost" type="submit"><%- icon('check') %> تمت المراجعة</button>
+          </form>
+        </td>
+      </tr>
+    <% }) %>
+    </tbody>
+  </table></div>
+</div>
+<% } %>
+
+<div class="card">
+  <h2><%- icon('check') %> الفواتير الضريبية في الربع <%= QUARTER_NAMES[quarter - 1] %></h2>
+  <% if (!data.tax.length) { %><p class="muted">لا توجد فواتير ضريبية مقروءة في هذا الربع.</p><% } else { %>
+  <div class="table-scroll"><table class="table">
+    <thead><tr><th>مرجع الفاتورة</th><th>الوصف</th><th>المورد</th><th>رقمه الضريبي</th><th>التاريخ</th><th>المجموع</th><th>الضريبة</th><th>الدار</th><th></th></tr></thead>
+    <tbody>
+    <% data.tax.forEach(function (x) { %>
+      <tr>
+        <td dir="ltr"><%= x.invoice_no %></td><td><%= x.description %></td><td><%= x.supplier_name %></td><td dir="ltr"><%= x.supplier_vat %></td>
+        <td dir="ltr" class="<%= x.dateGuessed ? 'row-yellow' : '' %>" title="<%= x.dateGuessed ? 'لم يُقرأ التاريخ من الفاتورة: أُخذ من تاريخ التحويل' : '' %>"><%= x.date %></td>
+        <td><%= fmtAmount(x.total) %></td><td><%= fmtAmount(x.vat) %></td><td class="small"><%= x.city %></td>
+        <td><a class="btn btn-sm btn-ghost" href="/admin/invoices/read/<%= x.readId %>/edit"><%- icon('edit') %></a></td>
+      </tr>
+    <% }) %>
+    </tbody>
+  </table></div>
+  <% } %>
+</div>
+
+<% if (data.nonTax.length) { %>
+<details class="card case-dar">
+  <summary><b>فواتير غير ضريبية في الربع (<%= data.nonTax.length %>)</b> — لا تدخل التقرير</summary>
+  <div class="table-scroll"><table class="table">
+    <thead><tr><th>التاريخ</th><th>الشركة</th><th>الإجمالي</th><th>السبب</th><th>الدار</th><th></th></tr></thead>
+    <tbody><% data.nonTax.forEach(function (x) { %><tr><td dir="ltr"><%= x.date %></td><td><%= x.supplier_name %></td><td><%= fmtAmount(x.total) %></td><td class="small"><%= nonTaxReason(x) %></td><td class="small"><%= x.city %></td><td><a class="btn btn-sm btn-ghost" href="/admin/invoices/read/<%= x.readId %>/edit"><%- icon('edit') %></a></td></tr><% }) %></tbody>
+  </table></div>
+</details>
+<% } %>
+
+<div class="card">
+  <h2><%- icon('settings') %> القراءة التلقائية</h2>
+  <p>كل ملف فواتير ترفعه الموظفات في <b>العهد</b> أو <b>المشتريات</b> يُقرأ تلقائياً بالذكاء الاصطناعي (Claude) ويدخل هنا حسب تاريخ الفاتورة. الملف يُرسل لخدمة Anthropic للقراءة ثم يُحذف منها.</p>
+  <form method="post" action="/admin/vat/auto" class="inline">
+    <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="on" value="<%= autoRead ? '0' : '1' %>">
+    <span>الحالة: <b><%= autoRead ? 'تعمل' : 'متوقفة' %></b></span>
+    <% if (keyOk) { %><button class="btn btn-sm btn-ghost" type="submit"><%= autoRead ? 'إيقاف' : 'تشغيل' %></button><% } %>
+  </form>
+  <% if (unread.length) { %>
+    <p class="muted small"><%= unread.length %> ملف (رُفعت قبل تشغيل القراءة أو تعذرت قراءتها) لم تُقرأ بعد.</p>
+    <% if (keyOk) { %>
+    <form method="post" action="/admin/vat/read-all" class="inline" data-confirm="قراءة <%= unread.length %> ملف؟ كل ملف يُرسل لخدمة Anthropic ويُحتسب على حساب المفتاح.">
+      <input type="hidden" name="_csrf" value="<%= csrf %>">
+      <button class="btn btn-primary btn-sm" type="submit"><%- icon('search') %> قراءتها الآن</button>
+    </form>
+    <% } %>
+  <% } %>
+</div>
+<%- include('../partials/foot') %>

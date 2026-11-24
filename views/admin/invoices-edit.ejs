@@ -1,0 +1,37 @@
+<%- include('../partials/head', { wide: true }) %>
+<div class="page-head">
+  <div>
+    <div class="crumbs muted small"><a href="/admin/invoices/submission/<%= r.submission_id %>">فواتير الإرسال #<%= r.submission_id %></a></div>
+    <h1><%- icon('edit') %> تصحيح القراءة — <%= r.original_name %></h1>
+  </div>
+  <a class="btn btn-ghost" href="/files/<%= r.file_id %>/view" target="_blank" rel="noopener"><%- icon('eye') %> فتح الملف</a>
+</div>
+<p class="muted small">صحّحي أي خانة قرأها النظام خطأ. الفاتورة تُحسب ضريبية إذا كان "اسم العميل" فيه اسم الجمعية و"الرقم الضريبي للعميل" هو رقم الجمعية. التاريخ بصيغة سنة-شهر-يوم.</p>
+<form method="post" class="card">
+  <input type="hidden" name="_csrf" value="<%= csrf %>">
+  <div class="table-scroll"><table class="table inv-table">
+    <thead><tr><th>صفحة</th><th>النوع</th><th>التاريخ</th><th>الشركة</th><th>رقمها الضريبي</th><th>رقم الفاتورة</th><th>الوصف</th><th>قبل الضريبة</th><th>الضريبة</th><th>الإجمالي</th><th>اسم العميل</th><th>رقمه الضريبي</th><th>ملاحظات</th><th>حذف</th></tr></thead>
+    <tbody>
+    <% items.forEach(function (x, i) { %>
+      <tr class="<%= x.tax ? 'row-green' : x.kind === 'expense_record' ? 'row-yellow' : '' %>">
+        <td><input name="i_page" value="<%= x.page %>" size="2" dir="ltr"></td>
+        <td><select name="i_kind"><% Object.entries(KIND_LABELS).forEach(function ([k, l]) { %><option value="<%= k %>" <%= k === x.kind ? 'selected' : '' %>><%= l %></option><% }) %></select></td>
+        <td><input name="i_date" value="<%= x.date %>" size="10" dir="ltr" placeholder="2026-10-05"></td>
+        <td><input name="i_supplier_name" value="<%= x.supplier_name %>"></td>
+        <td><input name="i_supplier_vat" value="<%= x.supplier_vat %>" size="15" dir="ltr"></td>
+        <td><input name="i_invoice_no" value="<%= x.invoice_no %>" size="12" dir="ltr"></td>
+        <td><input name="i_description" value="<%= x.description %>"></td>
+        <td><input name="i_subtotal" value="<%= x.subtotal %>" size="8" dir="ltr" inputmode="decimal"></td>
+        <td><input name="i_vat" value="<%= x.vat %>" size="7" dir="ltr" inputmode="decimal"></td>
+        <td><input name="i_total" value="<%= x.total %>" size="8" dir="ltr" inputmode="decimal"></td>
+        <td><input name="i_customer_name" value="<%= x.customer_name %>"></td>
+        <td><input name="i_customer_vat" value="<%= x.customer_vat %>" size="15" dir="ltr"></td>
+        <td><input name="i_notes" value="<%= x.notes %>"></td>
+        <td><select name="i_remove"><option value="0">—</option><option value="1">حذف</option></select></td>
+      </tr>
+    <% }) %>
+    </tbody>
+  </table></div>
+  <div class="form-actions"><button class="btn btn-primary" type="submit"><%- icon('check') %> حفظ التصحيح</button></div>
+</form>
+<%- include('../partials/foot') %>

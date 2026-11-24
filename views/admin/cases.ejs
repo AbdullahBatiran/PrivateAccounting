@@ -1,0 +1,274 @@
+<%- include('../partials/head', { wide: true }) %>
+<div class="page-head">
+  <h1><%- icon('users') %> تقارير الحالات — <%= fmtPeriod(period) %></h1>
+  <form method="get" action="/admin/cases" class="inline period-pick">
+    <select name="month" data-autosubmit aria-label="الشهر">
+      <% monthNames.forEach(function (n, i) { const mm = String(i + 1).padStart(2, '0'); %><option value="<%= mm %>" <%= mm === period.slice(5) ? 'selected' : '' %>><%= n %></option><% }) %>
+    </select>
+    <select name="year" data-autosubmit aria-label="السنة">
+      <% years.forEach(function (y) { %><option value="<%= y %>" <%= String(y) === period.slice(0, 4) ? 'selected' : '' %>><%= y %></option><% }) %>
+    </select>
+    <noscript><button class="btn btn-sm btn-ghost">عرض</button></noscript>
+  </form>
+</div>
+
+<div class="card">
+  <h2><%- icon('upload') %> ملف بيان الدور لشهر <%= fmtPeriod(period) %></h2>
+  <% if (up) { %>
+    <p>المعتمد: <a href="/admin/cases/source/<%= up.id %>"><%= up.original_name %></a> <span class="muted small">— رفعته <%= up.uploader %> في <span dir="ltr"><%= fmtDateTime(up.created_at) %></span></span></p>
+  <% } else { %>
+    <p class="muted">نزّلي ملف "بيان الدور" من قوقل شيت (ملف ← تنزيل ← Microsoft Excel) وارفعيه هنا. النظام يقرأ كل أوراق المناطق ويحسب أيام شهر <%= fmtPeriod(period) %> لكل دار.</p>
+  <% } %>
+  <form method="post" action="/admin/cases/upload" enctype="multipart/form-data" class="row-form">
+    <input type="hidden" name="_csrf" value="<%= csrf %>">
+    <input type="hidden" name="period" value="<%= period %>">
+    <input type="file" name="file" accept=".xlsx,.xls" required>
+    <button class="btn btn-primary" type="submit"><%- icon('upload') %> <%= up ? 'رفع نسخة أحدث' : 'رفع الملف' %></button>
+  </form>
+  <p class="muted small">القواعد: عمر أقل من 18 = طفل، والعمر الفارغ يُظلل بالأصفر (تُحدد فئته من الحالة الاجتماعية). يوم الدخول ويوم الخروج يُحسبان. الحالة بدون تاريخ خروج تُحسب لآخر الشهر.</p>
+</div>
+
+<% if (parseError) { %><div class="alert alert-error"><%- icon('alert') %><span><%= parseError %></span></div><% } %>
+
+<% if (report) { %>
+  <% const totalA = report.dars.reduce((s, d) => s + d.adult, 0), totalC = report.dars.reduce((s, d) => s + d.child, 0), yellow = report.dars.reduce((s, d) => s + d.yellow, 0); %>
+  <div class="stats">
+    <div class="stat"><div class="stat-n"><%= totalA %></div><div class="stat-l">أيام البالغين</div></div>
+    <div class="stat"><div class="stat-n"><%= totalC %></div><div class="stat-l">أيام الأطفال</div></div>
+    <div class="stat"><div class="stat-n"><%= report.dars.reduce((s, d) => s + d.lines.length, 0) %></div><div class="stat-l">إقامات في الشهر</div></div>
+    <div class="stat <%= yellow ? 'warn' : '' %>"><div class="stat-n"><%= yellow %></div><div class="stat-l">بدون عمر (أصفر)</div></div>
+    <div class="stat <%= report.problems.length + report.unknown.length ? 'warn' : '' %>"><div class="stat-n"><%= report.problems.length + report.unknown.length %></div><div class="stat-l">تحتاج مراجعة</div></div>
+  </div>
+
+  <% if (report.unknown.length) { %>
+  <div class="card">
+    <h2><%- icon('alert') %> مدن غير مربوطة بدار</h2>
+    <p class="muted small">هذي الأسماء مكتوبة في عمود المدينة/المحافظة وما عرفت أي دار تتبع. حالاتها <b>ما انحسبت</b> لين تختارين الدار، والاختيار ينحفظ للأشهر الجاية.</p>
+    <div class="table-scroll"><table class="table">
+      <thead><tr><th>المكتوب في الشيت</th><th>الورقة</th><th>إقامات</th><th>أيام</th><th>تتبع دار</th></tr></thead>
+      <tbody>
+      <% report.unknown.forEach(function (u) { %>
+        <tr>
+          <td><b><%= u.cityRaw || '(فارغ)' %></b></td><td><%= u.sheet %></td><td><%= u.cases %></td><td><%= u.days %></td>
+          <td><% if (u.cityRaw) { %>
+            <form method="post" action="/admin/cases/alias" class="inline-form">
+              <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="period" value="<%= period %>"><input type="hidden" name="raw" value="<%= u.cityRaw %>">
+              <select name="dar" required><option value="">اختاري…</option><% dars.forEach(function (d) { %><option><%= d %></option><% }) %><option value="-">لا تُحسب</option></select>
+              <button class="btn btn-sm btn-primary">حفظ</button>
+            </form>
+          <% } else { %><span class="muted small">اكتبي المدينة في الشيت</span><% } %></td>
+        </tr>
+      <% }) %>
+      </tbody>
+    </table></div>
+  </div>
+  <% } %>
+
+  <% const hidden = (x) => `<input type="hidden" name="_csrf" value="${csrf}"><input type="hidden" name="period" value="${period}"><input type="hidden" name="key" value="${String(x.key).replace(/"/g, '&quot;')}"><input type="hidden" name="name" value="${String(x.name).replace(/"/g, '&quot;')}"><input type="hidden" name="sheet" value="${String(x.sheet).replace(/"/g, '&quot;')}"><input type="hidden" name="report_no" value="${String(x.reportNo || '').replace(/"/g, '&quot;')}">`; %>
+  <% if (report.problems.length) { %>
+  <div class="card" id="alerts">
+    <h2><%- icon('alert') %> سطور ما انحسبت (<%= report.problems.length %>)</h2>
+    <p class="muted small">صحّحي التاريخ هنا مباشرة، أو اختاري "لا تُحسب"، أو اكتبي رداً فقط. التصحيح ينحفظ في النظام ويبقى للأشهر الجاية حتى لو رفعتي الشيت من جديد، والشيت نفسه ما يتغير.</p>
+    <div class="table-scroll"><table class="table case-alerts">
+      <thead><tr><th>الحالة</th><th>المشكلة</th><th>التصحيح أو الرد</th></tr></thead>
+      <tbody>
+      <% report.problems.forEach(function (p) { const iso = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v || '') ? v.replace(/-/g, '/') : ''; const ph = 'سنة‎/‎شهر‎/‎يوم'; %>
+        <tr>
+          <td><b><%= p.name %></b><div class="muted small"><%= p.sheet %> — سطر <%= p.row %><%= p.dar ? ' — دار ' + p.dar : '' %></div></td>
+          <td class="small"><%= p.msg %><% if (p.note) { %><div class="case-note"><%- icon('inbox') %> <%= p.note %></div><% } %></td>
+          <td>
+            <form method="post" action="/admin/cases/fix" class="fix-form">
+              <%- hidden(p) %><input type="hidden" name="what" value="stay"><input type="hidden" name="stay" value="<%= p.stay %>">
+              <label class="small">الدخول <input name="in" value="<%= iso(p.rawIn) %>" dir="ltr" class="date-ymd" placeholder="<%= ph %>" inputmode="numeric" maxlength="10" autocomplete="off"></label>
+              <label class="small">الخروج <input name="out" value="<%= iso(p.rawOut) %>" dir="ltr" class="date-ymd" placeholder="<%= ph %>" inputmode="numeric" maxlength="10" autocomplete="off"></label>
+              <label class="checkbox small"><input type="checkbox" name="skip" value="1"> لا تُحسب</label>
+              <input name="note" value="<%= p.note %>" placeholder="ردك أو ملاحظتك (اختياري)" maxlength="500">
+              <button class="btn btn-sm btn-primary" type="submit">حفظ التصحيح</button>
+            </form>
+            <form method="post" action="/admin/cases/fix" class="fix-form fix-note">
+              <%- hidden(p) %><input type="hidden" name="what" value="note">
+              <input name="note" value="<%= p.note %>" placeholder="رد فقط بدون تصحيح" maxlength="500" required>
+              <button class="btn btn-sm btn-ghost" type="submit">حفظ الرد</button>
+            </form>
+          </td>
+        </tr>
+      <% }) %>
+      </tbody>
+    </table></div>
+  </div>
+  <% } %>
+
+  <% const yellowSeen = new Set(); const yellowList = []; report.dars.forEach(function (d) { d.lines.forEach(function (l) { if (l.yellow && !yellowSeen.has(l.key)) { yellowSeen.add(l.key); yellowList.push({ ...l, dar: d.dar }); } }); }); %>
+  <% if (yellowList.length) { %>
+  <div class="card" id="yellow">
+    <h2><%- icon('alert') %> حالات بدون عمر — مظللة بالأصفر (<%= yellowList.length %>)</h2>
+    <p class="muted small">العمر فاضي في الشيت، فالنظام أخذ الفئة من الحالة الاجتماعية. حددي الفئة الصحيحة ويختفي التظليل الأصفر من التقارير.</p>
+    <div class="table-scroll"><table class="table case-alerts">
+      <thead><tr><th>الحالة</th><th>الدار</th><th>الحالة الاجتماعية</th><th>الفئة</th></tr></thead>
+      <tbody>
+      <% yellowList.forEach(function (l) { %>
+        <tr class="row-yellow">
+          <td><b><%= l.name %></b><div class="muted small"><%= l.sheet %> — سطر <%= l.row %></div></td>
+          <td><%= l.dar %></td><td><%= l.status || '(فارغة)' %></td>
+          <td>
+            <form method="post" action="/admin/cases/fix" class="fix-form">
+              <%- hidden(l) %><input type="hidden" name="what" value="category"><input type="hidden" name="anchor" value="yellow">
+              <select name="category" required><option value="child" <%= l.child ? 'selected' : '' %>>طفل</option><option value="adult" <%= !l.child ? 'selected' : '' %>>بالغ</option></select>
+              <input name="note" value="<%= l.note %>" placeholder="ملاحظة (اختياري)" maxlength="500">
+              <button class="btn btn-sm btn-primary" type="submit">تأكيد</button>
+            </form>
+          </td>
+        </tr>
+      <% }) %>
+      </tbody>
+    </table></div>
+  </div>
+  <% } %>
+
+  <div class="card">
+    <div class="card-head">
+      <h2><%- icon('excel') %> الأيام لكل منطقة ودار</h2>
+      <form method="get" action="/admin/cases/download" class="inline-form">
+        <input type="hidden" name="period" value="<%= period %>">
+        <button class="btn btn-primary" type="submit"><%- icon('zip') %> تنزيل التقارير</button>
+      </form>
+    </div>
+    <p class="muted small">التنزيل ملف مضغوط فيه: تقرير بيان حالات لكل دار فيها حالات، وفاتورة جميع المدن، ومستخلص Word لكل منطقة.</p>
+    <div class="table-scroll"><table class="table">
+      <thead><tr><th>المنطقة</th><th>الدار</th><th>إقامات</th><th>أيام البالغين</th><th>أيام الأطفال</th><th>أصفر</th><th></th></tr></thead>
+      <tbody>
+      <% report.regions.forEach(function (r) { const ds = report.dars.filter((d) => r.dars.includes(d.dar)); %>
+        <% ds.forEach(function (d, i) { %>
+        <tr>
+          <% if (i === 0) { %><td rowspan="<%= ds.length + (ds.length > 1 ? 1 : 0) %>"><b><%= r.title %></b><% if (!tpls.has(r.key)) { %><br><span class="tag tag-red">لا يوجد نموذج مستخلص</span><% } %></td><% } %>
+          <td><%= d.dar %></td><td><%= d.lines.length %></td><td><%= d.adult %></td><td><%= d.child %></td>
+          <td><% if (d.yellow) { %><span class="tag tag-yellow">⚠ <%= d.yellow %></span><% } %></td>
+          <td><% if (d.lines.length) { %><a class="btn btn-sm btn-ghost" href="#dar-<%= d.dar %>"><%- icon('eye') %> الحالات</a> <a class="btn btn-sm btn-ghost" href="/admin/cases/dar?period=<%= period %>&dar=<%= encodeURIComponent(d.dar) %>"><%- icon('download') %></a><% } else { %><span class="muted small">لا توجد حالات</span><% } %></td>
+        </tr>
+        <% }) %>
+        <% if (ds.length > 1) { %><tr class="muted"><td><b>مجموع المنطقة</b></td><td></td><td><b><%= r.adult %></b></td><td><b><%= r.child %></b></td><td></td><td></td></tr><% } %>
+      <% }) %>
+      </tbody>
+    </table></div>
+  </div>
+
+  <div class="card" id="extracts">
+    <h2><%- icon('file') %> المستخلصات — التعديلات والملاحظات</h2>
+    <form method="post" action="/admin/cases/report-no" class="inline-form report-no-form">
+      <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="period" value="<%= period %>">
+      <label><b>رقم المستخلص لشهر <%= monthName %></b> <input name="no" value="<%= defaultNo %>" inputmode="numeric" dir="ltr" size="4" required></label>
+      <button class="btn btn-sm btn-primary" type="submit"><%- icon('check') %> حفظ لكل المناطق</button>
+      <span class="muted small">الأشهر اللي بعده تزيد واحد تلقائياً. ولو منطقة لها رقم مختلف، عدّليه من داخلها.</span>
+    </form>
+    <p class="muted small">افتحي أي منطقة لتعديل أرقام مستخلصها لهذا الشهر أو إضافة ملاحظات. الأرقام المكتوبة هي المحسوبة من الشيت، غيّري أي رقم واضغطي حفظ. "الملاحظات في المستخلص" تنطبع في آخر ملف Word، و"الملاحظة الداخلية" تبقى في النظام بس.</p>
+    <% report.regions.forEach(function (r) { const e = extracts.get(r.key); const t = tpls.get(r.key); const autoNo = t ? reportNoFor(t, period) : null; const { y, m } = { y: Number(period.slice(0, 4)), m: Number(period.slice(5)) }; const defDate = `${m === 12 ? y + 1 : y}/${String(m === 12 ? 1 : m + 1).padStart(2, '0')}/01`; const edited = e && (e.adult != null || e.child != null || e.report_no != null || e.report_date || e.ind1 || e.ind2); const ph = 'سنة‎/‎شهر‎/‎يوم'; %>
+    <details class="extract-item" <%= edited || (e && (e.note || e.internal_note)) ? '' : '' %>>
+      <summary>
+        <b><%= r.title %></b>
+        <span class="muted small">— بالغين <%= e && e.adult != null ? e.adult : r.adult %>، أطفال <%= e && e.child != null ? e.child : r.child %><%= (e && e.report_no) || autoNo ? '، رقم ' + ((e && e.report_no) || autoNo) : '' %></span>
+        <% if (edited) { %><span class="tag tag-yellow">معدّل</span><% } %>
+        <% if (e && e.note) { %><span class="tag">فيه ملاحظات</span><% } %>
+        <% if (e && e.internal_note) { %><span class="tag tag-green">ملاحظة داخلية</span><% } %>
+        <% if (!t) { %><span class="tag tag-red">لا يوجد نموذج</span><% } %>
+      </summary>
+      <form method="post" action="/admin/cases/extract" class="extract-form">
+        <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="period" value="<%= period %>"><input type="hidden" name="region" value="<%= r.key %>">
+        <div class="extract-grid">
+          <label class="field"><span>أيام البالغين <small class="muted">(المحسوب <%= r.adult %>)</small></span><input name="adult" value="<%= e && e.adult != null ? e.adult : r.adult %>" required inputmode="numeric" dir="ltr"></label>
+          <label class="field"><span>أيام الأطفال <small class="muted">(المحسوب <%= r.child %>)</small></span><input name="child" value="<%= e && e.child != null ? e.child : r.child %>" required inputmode="numeric" dir="ltr"></label>
+          <label class="field"><span>رقم التقرير</span><input name="report_no" value="<%= e && e.report_no != null ? e.report_no : (autoNo || '') %>" inputmode="numeric" dir="ltr"></label>
+          <label class="field"><span>تاريخ التقرير <small class="muted">(<%= ph %>)</small></span><input name="report_date" value="<%= e && e.report_date ? e.report_date.replace(/-/g, '/') : defDate %>" dir="ltr" class="date-ymd" autocomplete="off"></label>
+          <label class="field"><span>بقاء الحالات أكثر من أسبوعين (يوم)</span><input name="ind1" value="<%= e && e.ind1 || '' %>" dir="ltr" inputmode="numeric"></label>
+          <label class="field"><span>تأخر المتعاقد (يوم)</span><input name="ind2" value="<%= e && e.ind2 || '' %>" dir="ltr" inputmode="numeric"></label>
+        </div>
+        <label class="field"><span>الملاحظات في المستخلص <small class="muted">(تنطبع في آخر ملف Word، كل سطر بسطر)</small></span><textarea name="note" rows="2" maxlength="2000"><%= e && e.note || '' %></textarea></label>
+        <label class="field"><span>ملاحظة داخلية <small class="muted">(لا تنطبع)</small></span><textarea name="internal_note" rows="2" maxlength="2000"><%= e && e.internal_note || '' %></textarea></label>
+        <div class="form-actions start">
+          <button class="btn btn-primary btn-sm" type="submit"><%- icon('check') %> حفظ</button>
+          <% if (t) { %><a class="btn btn-ghost btn-sm" href="/admin/cases/extract?period=<%= period %>&region=<%= r.key %>"><%- icon('download') %> تنزيل هذا المستخلص</a><% } %>
+          <% if (e) { %><button class="btn btn-ghost btn-sm" type="submit" name="clear" value="1" formnovalidate data-confirm="مسح تعديلات وملاحظات مستخلص <%= r.title %> لهذا الشهر؟"><%- icon('restore') %> رجوع للمحسوب</button><span class="muted small">آخر تعديل: <%= e.by_name || '' %> <span dir="ltr"><%= fmtDateTime(e.updated_at) %></span></span><% } %>
+        </div>
+      </form>
+    </details>
+    <% }) %>
+  </div>
+
+  <% report.dars.filter((d) => d.lines.length).forEach(function (d) { %>
+  <details class="card case-dar" id="dar-<%= d.dar %>">
+    <summary><b>دار <%= d.dar %></b> — <%= d.lines.length %> إقامة، بالغين <%= d.adult %> يوم، أطفال <%= d.child %> يوم<% if (d.yellow) { %> <span class="tag tag-yellow">⚠ <%= d.yellow %> بدون عمر</span><% } %></summary>
+    <div class="table-scroll"><table class="table">
+      <thead><tr><th>#</th><th>الاسم</th><th>الدخول</th><th>الخروج</th><th>رقم البلاغ</th><th>الأيام</th><th>الفئة</th><th>المصدر</th></tr></thead>
+      <tbody>
+      <% d.lines.forEach(function (l, i) { %>
+        <tr<% if (l.yellow) { %> class="row-yellow" title="العمر فارغ في الشيت: الفئة من الحالة الاجتماعية (<%= l.status || 'فارغة' %>)"<% } %>>
+          <td><%= i + 1 %></td><td><%= l.name %></td><td dir="ltr"><%= fmtDay(l.in) %></td><td dir="ltr"><%= l.out == null ? '-' : fmtDay(l.out) %></td>
+          <td dir="ltr"><%= l.reportNo %></td><td><%= l.days %></td><td><%= l.child ? 'طفل' : 'بالغ' %></td>
+          <td class="muted small"><%= l.sheet %> — سطر <%= l.row %><%= l.cityMissing ? ' (بدون مدينة)' : '' %><% if (l.ret) { %> <span class="tag">عودة</span><% } %><% if (l.clipped) { %> <span class="tag tag-yellow" title="الإقامة الأولى بلا خروج أو تتداخل مع العودة: انتهت في اليوم السابق للعودة حتى لا تُحسب الأيام مرتين">انتهت قبل العودة</span><% } %><% if (l.fixed) { %> <span class="tag">مُصحّحة</span><% } %><% if (l.note) { %><div class="case-note"><%= l.note %></div><% } %></td>
+        </tr>
+      <% }) %>
+      </tbody>
+    </table></div>
+  </details>
+  <% }) %>
+<% } %>
+
+<% if (fixes.length) { %>
+<div class="card" id="fixes">
+  <h2><%- icon('edit') %> التصحيحات والردود المحفوظة (<%= fixes.length %>)</h2>
+  <p class="muted small">تنطبق على كل الأشهر. "إلغاء" يرجّع الحالة كما هي في الشيت.</p>
+  <div class="table-scroll"><table class="table">
+    <thead><tr><th>الحالة</th><th>التعديل</th><th>الرد</th><th>بواسطة</th><th></th></tr></thead>
+    <tbody>
+    <% fixes.forEach(function (f) { const parts = []; if (f.category) parts.push('الفئة: ' + (f.category === 'child' ? 'طفل' : 'بالغ')); [1, 2].forEach(function (i) { const lbl = i === 2 ? 'إقامة العودة' : 'الإقامة'; if (f['s' + i + '_skip']) parts.push(lbl + ': لا تُحسب'); else if (f['s' + i + '_in']) parts.push(lbl + ': ' + f['s' + i + '_in'] + ' ← ' + (f['s' + i + '_out'] || 'بدون خروج')); }); %>
+      <tr>
+        <td><b><%= f.name %></b><div class="muted small"><%= f.sheet %><%= f.report_no ? ' — ' + f.report_no : '' %></div></td>
+        <td class="small" dir="rtl"><%= parts.join(' | ') || 'رد فقط' %></td>
+        <td class="small"><%= f.note || '' %></td>
+        <td class="small"><%= f.by_name || '' %><div class="muted" dir="ltr"><%= fmtDateTime(f.updated_at) %></div></td>
+        <td>
+          <form method="post" action="/admin/cases/fix/clear" class="inline" data-confirm="إلغاء التعديل على <%= f.name %>؟">
+            <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="period" value="<%= period %>"><input type="hidden" name="key" value="<%= f.case_key %>"><input type="hidden" name="name" value="<%= f.name %>">
+            <button class="btn btn-sm btn-ghost" type="submit"><%- icon('x') %> إلغاء</button>
+          </form>
+        </td>
+      </tr>
+    <% }) %>
+    </tbody>
+  </table></div>
+</div>
+<% } %>
+
+<div class="card" id="templates">
+  <h2><%- icon('file') %> نماذج المستخلصات (Word)</h2>
+  <p class="muted small">ارفعي مستخلص شهر سابق لكل منطقة مرة وحدة (تقدرين ترفعين الـ13 ملف دفعة وحدة). النظام يحافظ على شكل الملف كما هو، ويغيّر فقط: رقم التقرير وتاريخه، والفترة، وأيام البالغين والأطفال، وتاريخ الاعتمادات. رقم التقرير يزيد واحد كل شهر بعد شهر النموذج.</p>
+  <div class="table-scroll"><table class="table">
+    <thead><tr><th>المنطقة</th><th>الدور</th><th>النموذج</th><th>رقم التقرير في النموذج</th><th>رقمه لشهر <%= fmtPeriod(period) %></th></tr></thead>
+    <tbody>
+    <% regions.forEach(function (r) { const t = tpls.get(r.key); %>
+      <tr>
+        <td><b><%= r.title %></b></td><td class="small"><%= r.dars.join('، ') %></td>
+        <td class="small"><%= t ? t.original_name : '—' %></td>
+        <td><%= t && t.report_no ? `${t.report_no} (${fmtPeriod(t.period)})` : '—' %></td>
+        <td><% if (t && t.report_no && t.period) { const [y1, m1] = t.period.split('-').map(Number), [y2, m2] = period.split('-').map(Number); %><%= t.report_no + (y2 * 12 + m2) - (y1 * 12 + m1) %><% } else { %>—<% } %></td>
+      </tr>
+    <% }) %>
+    </tbody>
+  </table></div>
+  <form method="post" action="/admin/cases/templates" enctype="multipart/form-data" class="row-form">
+    <input type="hidden" name="_csrf" value="<%= csrf %>">
+    <input type="hidden" name="period" value="<%= period %>">
+    <input type="file" name="files" accept=".docx" multiple required>
+    <select name="region" aria-label="المنطقة"><option value="">المنطقة من اسم الملف</option><% regions.forEach(function (r) { %><option value="<%= r.key %>"><%= r.title %></option><% }) %></select>
+    <button class="btn btn-ghost" type="submit"><%- icon('upload') %> رفع النماذج</button>
+  </form>
+</div>
+
+<% if (history.length) { %>
+<div class="card">
+  <h2><%- icon('history') %> الأشهر المرفوعة</h2>
+  <ul class="plain-list">
+    <% history.forEach(function (h) { %><li><a href="/admin/cases?period=<%= h.period %>"><%= fmtPeriod(h.period) %></a> — <%= h.original_name %> <span class="muted small">(<%= h.uploader %>، <span dir="ltr"><%= fmtDateTime(h.created_at) %></span>)</span></li><% }) %>
+  </ul>
+</div>
+<% } %>
+<%- include('../partials/foot') %>

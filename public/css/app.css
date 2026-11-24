@@ -548,3 +548,25 @@ input.qy-acc::placeholder { color: #9aa1ac; }
 .qy-split-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: .35rem .9rem; margin: .6rem 0; }
 .qy-split-row { display: grid; grid-template-columns: auto 1fr 110px; align-items: center; gap: .4rem; font-size: .88rem; }
 .qy-split-row input.num { border: 1px solid #d5d9e0; border-radius: 4px; padding: .3rem .45rem; text-align: left; font: inherit; }
+
+/* ---------- تقارير الحالات ---------- */
+.tag-yellow { background: #fff3a0; color: #5c4a00; }
+.row-yellow td { background: #fff7b0; }
+.case-dar > summary { cursor: pointer; font-size: 1rem; padding: .1rem 0; }
+.case-dar[open] > summary { margin-bottom: .7rem; }
+.tag-green { background: #dff3e4; color: #1d6b38; }
+.row-green td { background: #e3f5e8; }
+.nav .nav-badge { background: var(--danger, #c0392b); color: #fff; border-radius: 99px; font-size: .72rem; padding: 0 .4rem; margin-inline-start: .25rem; }
+.case-alerts td { vertical-align: top; }
+.fix-form { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .5rem; }
+.fix-form label { display: inline-flex; align-items: center; gap: .3rem; margin: 0; }
+.fix-form input.date-ymd { width: 8.5rem; text-align: left; }
+.fix-form input[name=note] { flex: 1 1 12rem; min-width: 10rem; }
+.fix-note { margin-top: .4rem; padding-top: .4rem; border-top: 1px dashed var(--border); }
+.case-note { margin-top: .3rem; color: #1b4f8a; font-size: .85rem; }
+.extract-item { border-top: 1px solid var(--border); padding: .55rem 0; }
+.extract-item > summary { cursor: pointer; display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+.extract-item[open] > summary { margin-bottom: .6rem; }
+.extract-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: .5rem .8rem; }
+.extract-form textarea { width: 100%; }
+.period-pick select + select { margin-inline-start: .35rem; }

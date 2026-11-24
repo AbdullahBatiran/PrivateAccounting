@@ -31,6 +31,8 @@
         <% navItem('/admin/browse', 'folder', 'تصفح الملفات', /^\/(admin\/browse|submissions|files)/) %>
         <% navItem('/upload', 'upload', 'رفع', /^\/(upload|uploaded)/) %>
         <% navItem('/admin/inventory', 'box', 'جرد المخزون', /^\/(admin\/)?inventory/) %>
+        <% navItem('/admin/cases', 'users', 'تقارير الحالات', /^\/admin\/cases/) %>
+        <a href="/admin/vat" class="<%= /^\/admin\/(vat|invoices)/.test(path) ? 'active' : '' %>"><%- icon('excel') %><span>تقارير الضريبة الربعية</span><% if (typeof vatAlerts !== 'undefined' && vatAlerts) { %><b class="nav-badge" title="فواتير غير ضريبية تحتاج مراجعة"><%= vatAlerts %></b><% } %></a>
         <% navItem('/admin/trash', 'trash', 'المحذوفات') %>
         <% navItem('/admin/backups', 'restore', 'النسخ الاحتياطية') %>
         <% navItem('/admin/audit', 'history', 'سجل التغييرات') %>
