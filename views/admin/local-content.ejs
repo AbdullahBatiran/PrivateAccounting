@@ -1,0 +1,65 @@
+<%- include('../partials/head', { wide: true }) %>
+<div class="page-head">
+  <h1><%- icon('grid') %> المحتوى المحلي — <%= year %></h1>
+  <div class="head-actions">
+    <form method="get" action="/admin/local-content" class="inline period-pick">
+      <select name="year" data-autosubmit aria-label="السنة"><% years.forEach(function (y) { %><option value="<%= y %>" <%= y === year ? 'selected' : '' %>><%= y %></option><% }) %></select>
+    </form>
+    <a class="btn btn-primary" href="/admin/local-content/excel?year=<%= year %>"><%- icon('download') %> تنزيل Excel</a>
+  </div>
+</div>
+
+<div class="stats">
+  <div class="stat"><div class="stat-n"><%= fmtAmount(lc.total) %></div><div class="stat-l">إجمالي المصروفات بدون الضريبة</div></div>
+  <div class="stat"><div class="stat-n"><%= fmtAmount(lc.vatRemoved) %></div><div class="stat-l">الضريبة المطروحة (فواتير ضريبية)</div></div>
+  <div class="stat"><div class="stat-n"><%= lc.lines.length %></div><div class="stat-l">عدد السطور</div></div>
+  <div class="stat <%= lc.unread ? 'warn' : '' %>"><div class="stat-n"><%= lc.unread %></div><div class="stat-l">سطور فواتيرها لم تُقرأ (المبلغ كاملاً)</div></div>
+</div>
+
+<div class="card" id="summary" data-collapsible>
+  <h2><%- icon('excel') %> الملخص حسب التصنيف</h2>
+  <p class="muted small">يتم الفرز تلقائياً من التقرير المالي: كل فاتورة تُرفع وتُقرأ تدخل تقرير الضريبة، ثم تظهر هنا <b>بدون الضريبة</b> إن كانت فاتورة ضريبية، وإلا <b>بالمبلغ كاملاً</b>. يمكنك تعديل "سلعة/خدمة" و"محلي/أجنبي" لكل سطر.</p>
+  <div class="table-scroll"><table class="table">
+    <thead><tr><th>الورقة</th><th>عدد السطور</th><th>الإجمالي بدون الضريبة</th></tr></thead>
+    <tbody>
+    <% SHEETS.forEach(function (s) { %>
+      <tr><td><a href="#<%= s.key %>"><b><%= s.name %></b></a></td><td><%= lc.bySheet[s.key].length %></td><td><%= fmtAmount(lc.totals[s.key]) %></td></tr>
+    <% }) %>
+      <tr class="muted"><td><b>الإجمالي</b></td><td><b><%= lc.lines.length %></b></td><td><b><%= fmtAmount(lc.total) %></b></td></tr>
+    </tbody>
+  </table></div>
+</div>
+
+<% SHEETS.forEach(function (s) { const ls = lc.bySheet[s.key]; %>
+<div class="card" id="<%= s.key %>" data-collapsible <%= ls.length ? '' : 'data-collapsed' %>>
+  <h2><%- icon('file') %> <%= s.name %> — <%= fmtAmount(lc.totals[s.key]) %> <span class="muted small">(<%= ls.length %> سطر)</span></h2>
+  <% if (s.key === 'shelter') { %><p class="muted small">رواتب موظفات دور الإيواء غير مسجلة في النظام، فتبقى هذه الورقة فاضية في ملف Excel لتعبئتها يدوياً.</p><% } %>
+  <% if (!ls.length) { %><p class="muted small">لا توجد مصروفات في هذا التصنيف لسنة <%= year %>.</p><% } else { %>
+  <div class="table-scroll"><table class="table lc-table">
+    <thead><tr><th>م.</th><th><%= s.key === 'cash_aid' ? 'اسم الحالة' : s.key === 'volunteer' ? 'اسم المتطوع' : s.key === 'gov' ? 'اسم المصروف' : 'اسم المورد' %></th><th>التاريخ</th><th>المبلغ الكامل</th><th>بدون الضريبة</th><th>البيان</th><th>التصنيف</th></tr></thead>
+    <tbody>
+    <% ls.forEach(function (l, i) { %>
+      <tr class="<%= l.unread || /لم تُقرأ/.test(l.notes || '') ? 'row-warn' : '' %>">
+        <td><%= i + 1 %></td>
+        <td><b><%= l.supplier %></b><% if (l.extra) { %><div class="muted small"><%= l.extra %></div><% } %></td>
+        <td class="nowrap"><%= l.date %></td>
+        <td><%= fmtAmount(l.gross) %></td>
+        <td><b><%= fmtAmount(l.amount) %></b></td>
+        <td class="small"><%= l.notes || '' %></td>
+        <td class="nowrap">
+          <form method="post" action="/admin/local-content/override" class="inline lc-form">
+            <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="year" value="<%= year %>"><input type="hidden" name="key" value="<%= l.key %>"><input type="hidden" name="sheet" value="<%= s.key %>">
+            <select name="goods_service" aria-label="سلعة أم خدمة"><option value="Goods" <%= l.kind === 'Goods' ? 'selected' : '' %>>سلعة</option><option value="Service" <%= l.kind === 'Service' ? 'selected' : '' %>>خدمة</option></select>
+            <select name="local_foreign" aria-label="محلي أم أجنبي"><option value="Local" <%= l.local !== 'Foreign' ? 'selected' : '' %>>محلي</option><option value="Foreign" <%= l.local === 'Foreign' ? 'selected' : '' %>>أجنبي</option></select>
+            <button class="btn btn-sm btn-ghost" type="submit" title="حفظ التصنيف"><%- icon('check') %></button>
+            <% if (l.edited) { %><span class="tag tag-green">معدّل</span><% } %>
+          </form>
+        </td>
+      </tr>
+    <% }) %>
+    </tbody>
+  </table></div>
+  <% } %>
+</div>
+<% }) %>
+<%- include('../partials/foot') %>

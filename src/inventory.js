@@ -200,5 +200,5 @@ export function summarize(lines) {
 /** الدور النشطة (كل المدن عدا مجلد أوامر الصرف) */
 export function activeDars() {
   // أوامر الصرف والمساعدات الاجتماعية و"دور الإيواء" (فواتير مشتركة) ليس لها جرد مخزون
-  return q.all(`SELECT id, name FROM cities WHERE is_active = 1 AND id IS NOT ? AND name NOT LIKE '%مساعدات%' AND name <> 'دور الإيواء' ORDER BY name`, ordersCityId());
+  return q.all(`SELECT id, name FROM cities WHERE is_active = 1 AND id IS NOT ? AND name NOT LIKE '%مساعدات%' AND name NOT LIKE '%تطوع%' AND name <> 'دور الإيواء' ORDER BY name`, ordersCityId());
 }

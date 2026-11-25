@@ -40,12 +40,22 @@ function sameExpense(a, b) {
     && Math.abs(Number(a.amount) - Number(b.amount)) < 0.005;
 }
 
+/** نوع فرع الإرسال */
+function submissionKind(branchId) {
+  const b = q.get('SELECT b.id, b.name, b.city_id, c.name AS city_name FROM branches b JOIN cities c ON c.id = b.city_id WHERE b.id = ?', branchId);
+  return b ? branchKind(b) : null;
+}
+
 /** نوع الفرع: أمر صرف (مجلد أوامر الصرف)، عهدة (فرع اسمه فيه "عهد")، أو مشتريات (غير ذلك) */
 /** مجلد المساعدات الاجتماعية: الصرف لمستفيدين، ولا يدخل في جرد المخزون */
 export const AID_RE = /مساعدات/;
 export function branchKind(branch) {
   if (branch.city_id === ordersCityId()) return 'order';
   if (AID_RE.test(branch.name) || AID_RE.test(branch.city_name || '')) return 'aid';
+  if (/تطوع/.test(branch.name) || /تطوع/.test(branch.city_name || '')) return 'volunteer';
+  // تبرعات عينية لمخزون الجمعية
+  if (/استلام تبرع/.test(branch.name)) return 'donation_in';
+  if (/تسليم تبرع/.test(branch.name)) return 'donation_out';
   return /عهد/.test(branch.name) ? 'custody' : 'purchase';
 }
 
@@ -65,22 +75,29 @@ export function linkExpense(subId) {
   const s = q.get('SELECT * FROM submissions WHERE id = ? AND deleted_at IS NULL', subId);
   if (!s || !s.expense_reason || s.amount == null) return null;
   if (q.get('SELECT id FROM expense_entries WHERE invoice_submission_id = ? OR order_submission_id = ?', subId, subId)) return null;
-  const isOrder = isOrderBranch(s.branch_id);
+  // التبرع العيني: الاستلام في خانة الفاتورة والتسليم في خانة أمر الصرف، ويُربطان بنفس التاريخ والمبلغ
+  const kind = submissionKind(s.branch_id);
+  const donation = /^donation_/.test(kind);
+  const isOrder = donation ? kind === 'donation_out' : isOrderBranch(s.branch_id);
   const mine = isOrder ? 'order_submission_id' : 'invoice_submission_id';
   const other = isOrder ? 'invoice_submission_id' : 'order_submission_id';
   // سطور تنتظر هذا الطرف: الطرف الآخر موجود (غير محذوف) وطرفنا فارغ، الأقدم أولاً
   const candidates = q.all(
-    `SELECT e.id, o.expense_reason, o.payee, o.amount FROM expense_entries e
+    `SELECT e.id, o.expense_reason, o.payee, o.amount, o.expense_date, o.branch_id FROM expense_entries e
        JOIN submissions o ON o.id = e.${other} AND o.deleted_at IS NULL
       WHERE e.${mine} IS NULL AND e.deleted_at IS NULL AND e.manual = 0 AND ABS(o.amount - ?) < 0.005
       ORDER BY o.expense_date, e.id`, s.amount,
   );
-  const hit = candidates.find((c) => sameExpense(c, s));
+  const hit = donation
+    ? candidates.find((c) => c.expense_date === s.expense_date && /^donation_/.test(submissionKind(c.branch_id)))
+    : candidates.find((c) => !/^donation_/.test(submissionKind(c.branch_id)) && sameExpense(c, s));
   if (hit) {
     q.run(`UPDATE expense_entries SET ${mine} = ? WHERE id = ?`, subId, hit.id);
     return { entryId: hit.id, matched: true, isOrder };
   }
-  const r = q.run(`INSERT INTO expense_entries (${mine}) VALUES (?)`, subId);
+  const r = donation
+    ? q.run(`INSERT INTO expense_entries (${mine}, bank) VALUES (?, 'عيني')`, subId)
+    : q.run(`INSERT INTO expense_entries (${mine}) VALUES (?)`, subId);
   return { entryId: Number(r.lastInsertRowid), matched: false, isOrder };
 }
 
@@ -92,6 +109,9 @@ export function unlinkExpense(subId) {
   q.run(`DELETE FROM expense_entries WHERE invoice_submission_id IS NULL AND order_submission_id IS NULL AND manual = 0
     AND id NOT IN (SELECT entity_id FROM report_files WHERE entity_type = 'expense')`);
 }
+
+/** حالة سطر التبرع العيني: الاستلام مكان الفاتورة والتسليم مكان أمر الصرف */
+const DONATION_STATUS = { no_order: 'بانتظار محضر التسليم', no_invoice: 'بانتظار محضر الاستلام' };
 
 export const STATUS = {
   complete: 'مكتمل (مقيّد)',
@@ -174,7 +194,7 @@ export function reportRows(f = {}) {
       cityId: r.city_id, city: r.m_city ?? auto.city, branch: r.branch_name || '',
       invoiceId: r.inv_id, invoiceFiles: r.inv_id ? files.get(r.inv_id) || [] : [],
       orderId: r.ord_id, orderFiles: r.ord_id ? files.get(r.ord_id) || [] : [],
-      status, statusLabel: STATUS[status],
+      status, statusLabel: (auto.type === 'المخزون' && DONATION_STATUS[status]) || STATUS[status],
       bank: r.bank || '', receipt: r.receipt || '', notes: r.manual_notes || '',
       postedAt: r.posted_at, postedRef: r.posted_ref || '', qoyodId: r.qoyod_entry_id || null,
       uploadNotes: r.inv_notes || '',

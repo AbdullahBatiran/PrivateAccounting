@@ -1,8 +1,11 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
 import { Router } from 'express';
 import { q, tx } from '../db.js';
 import { requireLogin, csrfOk } from '../auth.js';
 import { audit } from '../audit.js';
-import { upload, validateAndStore, cleanupTemp, removeStored, UserError, ACCEPT_ATTR, ALLOWED_LABEL } from '../files.js';
+import { upload, validateAndStore, cleanupTemp, removeStored, storedPath, UserError, ACCEPT_ATTR, ALLOWED_LABEL } from '../files.js';
 import { branchesForUser, activeCategories, groupByCity, listSubmissions, parseFilters } from '../queries.js';
 import { isValidPeriod, fmtPeriod, str, toInt, parseAmount, openPeriods, systemYears } from '../util.js';
 import { config } from '../config.js';
@@ -39,6 +42,32 @@ function renderForm(req, res, { error = null, form = {}, status = 200 } = {}) {
 }
 
 router.get('/upload', (req, res) => renderForm(req, res));
+
+/**
+ * الخدمات التطوعية: سطر في ورقة "الخدمات التطوعية" بالتقرير المالي، ومستنداته تُنسخ لمرفقاته
+ * (اسم الملف فيه "عقد" ← العقد، "تسعير" ← محضر التسعير، غيره ← مرفقات إضافية)
+ */
+function addVolunteerRow(sid, req, stored, { volunteer, amount, date, notes }) {
+  const nationalId = str(req.body.national_id, 20).replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)) || null;
+  const hours = parseAmount(req.body.hours);
+  const department = str(req.body.department, 100) || null;
+  const r = q.run(
+    `INSERT INTO volunteer_services (volunteer, national_id, financial_return, hours, date, department, status, notes, created_by, submission_id)
+     VALUES (?,?,?,?,?,?,?,?,?,?)`,
+    volunteer, nationalId, amount, Number.isFinite(hours) ? hours : null, date, department, 'مرفوع', notes || null, req.user.id, sid,
+  );
+  const vid = Number(r.lastInsertRowid);
+  for (const s of stored) {
+    const field = /عقد/.test(s.originalName) ? 'contract' : /تسعير/.test(s.originalName) ? 'pricing' : 'extra';
+    const copy = path.join(path.dirname(s.storedName), `${crypto.randomUUID()}${path.extname(s.storedName)}`);
+    fs.copyFileSync(storedPath(s.storedName), storedPath(copy));
+    q.run(
+      `INSERT INTO report_files (entity_type, entity_id, field, original_name, stored_name, kind, mime, size, sha256, uploaded_by) VALUES ('volunteer',?,?,?,?,?,?,?,?,?)`,
+      vid, field, s.originalName, copy, s.kind, s.mime, s.size, s.sha256, req.user.id,
+    );
+  }
+  return vid;
+}
 
 /** يحوّل أخطاء multer إلى رسائل عربية */
 function multerErrorMessage(err) {
@@ -82,8 +111,9 @@ router.post('/upload', (req, res) => {
     const kind = branchKind(branch);
     if (kind === 'order' && !expenseReason) return fail('اكتب سبب الصرف كما في أمر الصرف');
     if (!expenseReason) expenseReason = defaultReason(branch);
-    if (!payee) return fail(kind === 'custody' ? 'اكتب اسم الشخص المحوَّل له (العهدة)' : kind === 'aid' ? 'اكتب اسم المستفيد' : kind === 'order' ? 'اكتب اسم الجهة المحوَّل لها' : 'اكتب اسم الشركة');
-    if (amount === null) return fail('اكتب مبلغ التحويل');
+    if (!payee) return fail(kind === 'volunteer' ? 'اكتب اسم المتطوع' : kind === 'custody' ? 'اكتب اسم الشخص المحوَّل له (العهدة)' : kind === 'aid' ? 'اكتب اسم المستفيد' : kind === 'order' ? 'اكتب اسم الجهة المحوَّل لها' : kind === 'donation_in' ? 'اكتب اسم الجهة المتبرعة' : kind === 'donation_out' ? 'اكتب اسم الجهة المستلمة' : 'اكتب اسم الشركة');
+    const donation = /^donation_/.test(kind);
+    if (amount === null) return fail(donation ? 'اكتب قيمة التبرع حسب محضر التسعير' : kind === 'volunteer' ? 'اكتب العائد المالي التقديري للتطوع' : 'اكتب مبلغ التحويل');
     if (!Number.isFinite(amount) || amount <= 0) return fail('المبلغ يجب أن يكون رقماً أكبر من صفر');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(expenseDate) || Number.isNaN(Date.parse(expenseDate))) return fail('اختر تاريخ التحويل');
     if (!tmpFiles.length) return fail('أرفق ملفاً واحداً على الأقل');
@@ -109,10 +139,11 @@ router.post('/upload', (req, res) => {
         const r = q.run(
           `INSERT INTO submissions (branch_id, period, category_id, amount, notes, uploaded_by, expense_type, expense_reason, payee, expense_date)
            VALUES (?,?,?,?,?,?,?,?,?,?)`,
-          branch.id, period, categoryId || null, amount, notes || null, req.user.id, expenseType, expenseReason, payee, expenseDate,
+          branch.id, period, categoryId || null, amount, notes || null, req.user.id, donation ? 'المخزون' : expenseType, expenseReason, payee, expenseDate,
         );
         const sid = Number(r.lastInsertRowid);
-        linkExpense(sid); // يدخل التقرير المالي تلقائياً: فاتورة، أو أمر صرف إن كان الفرع في مجلد أوامر الصرف
+        if (kind === 'volunteer') addVolunteerRow(sid, req, stored, { volunteer: payee, amount, date: expenseDate, notes });
+        else linkExpense(sid); // يدخل التقرير المالي تلقائياً: فاتورة، أو أمر صرف إن كان الفرع في مجلد أوامر الصرف
         for (const s of stored) {
           q.run(
             `INSERT INTO files (submission_id, original_name, stored_name, kind, mime, size, sha256, uploaded_by)

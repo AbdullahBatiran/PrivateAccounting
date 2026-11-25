@@ -1,0 +1,89 @@
+// اختبار المحتوى المحلي: الفرز على الأوراق، وطرح الضريبة للفواتير الضريبية، وتعديل التصنيف، والتنزيل
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'acct-lc-test-'));
+process.env.DATA_DIR = dataDir;
+process.env.APP_TZ = 'UTC';
+const YEAR = new Date().getUTCFullYear();
+process.env.APP_START_YEAR = String(YEAR);
+process.env.APP_END_YEAR = String(YEAR + 3);
+
+const { createApp } = await import('../server.js');
+const authMod = await import('../src/routes/auth.js');
+const { db } = await import('../src/db.js');
+const { localContent } = await import('../src/localContent.js');
+const XLSX = (await import('xlsx')).default;
+
+let server; let base; let cookie = ''; let csrf = '';
+before(async () => {
+  authMod.initSetupCode();
+  server = createApp().listen(0);
+  await new Promise((r) => server.once('listening', r));
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+after(() => { server.close(); try { db.close(); fs.rmSync(dataDir, { recursive: true, force: true }); } catch { /* ويندوز */ } });
+async function req(method, url, form) {
+  const h = cookie ? { cookie } : {};
+  let body;
+  if (form) { h['content-type'] = 'application/x-www-form-urlencoded'; body = new URLSearchParams({ _csrf: csrf, ...form }).toString(); }
+  const res = await fetch(base + url, { method, headers: h, body, redirect: 'manual' });
+  for (const s of res.headers.getSetCookie?.() || []) { const [kv] = s.split(';'); if (kv.startsWith('sid=')) cookie = kv; }
+  const type = res.headers.get('content-type') || '';
+  const buf = Buffer.from(await res.arrayBuffer());
+  const text = type.includes('text') ? buf.toString('utf8') : '';
+  const m = text.match(/name="_csrf" value="([^"]+)"/); if (m) csrf = m[1];
+  return { status: res.status, text, buf };
+}
+
+test('المحتوى المحلي: فرز المصروفات وطرح الضريبة وتعديل التصنيف والتنزيل', async () => {
+  await req('GET', '/setup');
+  await req('POST', '/setup', { code: authMod.setupCode, full_name: 'المشرفة', username: 'admin', password: 'Admin12345', password2: 'Admin12345' });
+  await req('GET', '/admin/settings');
+  await req('POST', '/admin/cities', { name: 'المقر الرئيسي' });
+  const cityId = db.prepare(`SELECT id FROM cities WHERE name = 'المقر الرئيسي'`).get().id;
+  await req('POST', '/admin/branches', { city_id: cityId, name: 'المصروفات' });
+  const branchId = db.prepare('SELECT id FROM branches WHERE city_id = ?').get(cityId).id;
+  const uid = db.prepare("SELECT id FROM users WHERE username = 'admin'").get().id;
+  const add = (amount, type, reason, payee, date) => {
+    const s = db.prepare(`INSERT INTO submissions (branch_id, period, amount, uploaded_by, expense_type, expense_reason, payee, expense_date) VALUES (?,?,?,?,?,?,?,?)`)
+      .run(branchId, date.slice(0, 7), amount, uid, type, reason, payee, date);
+    db.prepare('INSERT INTO expense_entries (invoice_submission_id) VALUES (?)').run(s.lastInsertRowid);
+    return Number(s.lastInsertRowid);
+  };
+  // فاتورة ضريبية مقروءة: 1150 منها ضريبة 150 ← 1000
+  const taxed = add(1150, 'قيود يومية', 'صيانة المكيفات', 'مؤسسة التبريد', `${YEAR}-03-05`);
+  const f = db.prepare(`INSERT INTO files (submission_id, original_name, stored_name, kind, mime, size, sha256, uploaded_by) VALUES (?,?,?,?,?,?,?,?)`)
+    .run(taxed, 'فاتورة.pdf', 'x/lc1.pdf', 'pdf', 'application/pdf', 10, 'h', uid);
+  db.prepare(`INSERT INTO invoice_reads (file_id, submission_id, status, items_json) VALUES (?,?,'done',?)`)
+    .run(f.lastInsertRowid, taxed, JSON.stringify([{ kind: 'invoice', supplier_name: 'مؤسسة التبريد', total: 1150, vat: 150, tax: true }]));
+  add(500, 'قيود يومية', 'شراء قرطاسية', 'مكتبة', `${YEAR}-04-01`); // غير ضريبية: كاملة
+  add(300, 'قيود يومية', 'رسوم بلدية', 'أمانة المنطقة', `${YEAR}-05-01`); // حكومية
+  add(800, 'مساعدات', 'مساعدة مالية', 'حالة 1', `${YEAR}-06-01`);
+
+  const lc = localContent(YEAR);
+  assert.deepEqual(lc.bySheet.other.map((l) => l.amount), [1000, 500]);
+  assert.equal(lc.bySheet.other[0].kind, 'Service');
+  assert.equal(lc.vatRemoved, 150);
+  assert.equal(lc.totals.gov, 300);
+  assert.equal(lc.totals.cash_aid, 800);
+  assert.equal(lc.total, 2600);
+
+  let r = await req('GET', `/admin/local-content?year=${YEAR}`);
+  assert.equal(r.status, 200);
+  assert.match(r.text, /المحتوى المحلي — \d{4}/);
+  r = await req('POST', '/admin/local-content/override', { year: String(YEAR), key: lc.bySheet.other[1].key, sheet: 'other', goods_service: 'Service', local_foreign: 'Foreign' });
+  assert.equal(r.status, 302);
+  const after2 = localContent(YEAR).bySheet.other[1];
+  assert.deepEqual([after2.kind, after2.local, after2.edited], ['Service', 'Foreign', true]);
+
+  r = await req('GET', `/admin/local-content/excel?year=${YEAR}`);
+  const wb = XLSX.read(r.buf, { type: 'buffer' });
+  assert.deepEqual(wb.SheetNames, ['السلع والخدمات الأخرى', 'دعم الايواء', 'السلع والخدمات (عهد)', 'منصة الإيجار', 'المساعدات المالية', 'المساعدات العينية', 'الخدمات التطوعية', 'المصروفات الحكومية']);
+  const o = wb.Sheets['السلع والخدمات الأخرى'];
+  assert.deepEqual([o.C5.v, o.F5.v, o.F6.v, o.D6.v], ['مؤسسة التبريد', 1000, 500, 'Foreign']);
+  assert.ok(db.prepare("SELECT 1 FROM audit_log WHERE action = 'local_content_update'").get());
+});

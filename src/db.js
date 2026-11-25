@@ -322,6 +322,34 @@ CREATE TABLE IF NOT EXISTS case_fixes (
   updated_by INTEGER REFERENCES users(id),
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
+-- تصنيف المشرفة لسطر في المحتوى المحلي (سلعة/خدمة، محلي/أجنبي)؛ key = مصدر السطر
+CREATE TABLE IF NOT EXISTS local_content_overrides (
+  key TEXT PRIMARY KEY,
+  goods_service TEXT CHECK (goods_service IN ('Goods','Service')),
+  local_foreign TEXT CHECK (local_foreign IN ('Local','Foreign')),
+  updated_by INTEGER REFERENCES users(id),
+  updated_at TEXT
+);
+
+-- ======================= الموازنة التقديرية =======================
+-- بنود الموازنة السنوية: إيرادات الجمعية حسب المصدر، ومصروفات كل برنامج/قسم (مدينة) حسب البند
+CREATE TABLE IF NOT EXISTS budget_lines (
+  id INTEGER PRIMARY KEY,
+  year INTEGER NOT NULL,
+  section TEXT NOT NULL CHECK (section IN ('revenue','expense')),
+  city_id INTEGER REFERENCES cities(id),
+  category TEXT NOT NULL DEFAULT '',
+  item TEXT NOT NULL,
+  amount REAL NOT NULL DEFAULT 0,
+  notes TEXT,
+  created_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_by INTEGER REFERENCES users(id),
+  updated_at TEXT,
+  deleted_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_budget_year ON budget_lines(year);
+
 -- ======================= قراءة الفواتير بالذكاء الاصطناعي =======================
 -- قراءة لكل ملف مرفوع (فواتير العهد والمشتريات). items_json: الفواتير ومحاضر الصرف المستخرجة
 CREATE TABLE IF NOT EXISTS invoice_reads (
@@ -372,6 +400,12 @@ CREATE TABLE IF NOT EXISTS case_templates (
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 `);
+
+// الخدمة التطوعية المرفوعة من صفحة الرفع: رقم الإرسال
+{
+  const cols = new Set(db.prepare('PRAGMA table_info(volunteer_services)').all().map((c) => c.name));
+  if (!cols.has('submission_id')) db.exec('ALTER TABLE volunteer_services ADD COLUMN submission_id INTEGER REFERENCES submissions(id)');
+}
 
 // حقول الصرف في الإرسالات (تُضاف لقواعد البيانات القديمة)
 {

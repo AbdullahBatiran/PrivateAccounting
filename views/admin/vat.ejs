@@ -1,13 +1,18 @@
 <%- include('../partials/head', { wide: true }) %>
 <div class="page-head">
   <h1><%- icon('excel') %> تقارير الضريبة الربعية — الربع <%= QUARTER_NAMES[quarter - 1] %> <%= year %></h1>
-  <a class="btn btn-primary" href="/admin/vat/excel?year=<%= year %>&q=<%= quarter %>"><%- icon('download') %> تنزيل تقرير الربع</a>
-</div>
-
-<div class="month-strip">
-  <% years.forEach(function (y) { [1, 2, 3, 4].forEach(function (qq) { %>
-    <a href="/admin/vat?year=<%= y %>&q=<%= qq %>" class="<%= y === year && qq === quarter ? 'active' : '' %>">الربع <%= QUARTER_NAMES[qq - 1] %> <%= y %></a>
-  <% }) }) %>
+  <div class="head-actions">
+    <form method="get" action="/admin/vat" class="inline period-pick">
+      <select name="q" data-autosubmit aria-label="الربع">
+        <% [1, 2, 3, 4].forEach(function (qq) { %><option value="<%= qq %>" <%= qq === quarter ? 'selected' : '' %>>الربع <%= QUARTER_NAMES[qq - 1] %></option><% }) %>
+      </select>
+      <select name="year" data-autosubmit aria-label="السنة">
+        <% years.forEach(function (y) { %><option value="<%= y %>" <%= y === year ? 'selected' : '' %>><%= y %></option><% }) %>
+      </select>
+      <noscript><button class="btn btn-sm btn-ghost">عرض</button></noscript>
+    </form>
+    <a class="btn btn-primary" href="/admin/vat/excel?year=<%= year %>&q=<%= quarter %>"><%- icon('download') %> تنزيل تقرير الربع</a>
+  </div>
 </div>
 
 <% if (!keyOk) { %>
@@ -23,7 +28,7 @@
 </div>
 
 <% if (alerts.length) { %>
-<div class="card" id="alerts">
+<div class="card" id="alerts" data-collapsible>
   <h2><%- icon('alert') %> تنبيه: فواتير غير ضريبية رفعتها الموظفات (<%= alerts.length %>)</h2>
   <p class="muted small">هذي الفواتير ما عليها اسم الجمعية ورقمها الضريبي، فما تدخل تقرير الضريبة. بعد ما تراجعينها اضغطي "تمت المراجعة" ويختفي التنبيه.</p>
   <div class="table-scroll"><table class="table">
@@ -47,7 +52,7 @@
 </div>
 <% } %>
 
-<div class="card">
+<div class="card" id="tax-list" data-collapsible>
   <h2><%- icon('check') %> الفواتير الضريبية في الربع <%= QUARTER_NAMES[quarter - 1] %></h2>
   <% if (!data.tax.length) { %><p class="muted">لا توجد فواتير ضريبية مقروءة في هذا الربع.</p><% } else { %>
   <div class="table-scroll"><table class="table">
@@ -76,7 +81,21 @@
 </details>
 <% } %>
 
-<div class="card">
+<div class="card" id="template" data-collapsible>
+  <h2><%- icon('file') %> نموذج تقرير الضريبة</h2>
+  <% if (vatTpl) { %>
+    <p>التنزيل يطلع بنفس نموذجك: <b><%= vatTpl.name %></b>. الفواتير الضريبية تنكتب في ورقة "ضريبة المشتريات"، وعنوان الربع يتعدّل، وورقتا "ضريبة المبيعات" و"الضريبة" تبقى زي ما هي.</p>
+  <% } else { %>
+    <p class="muted">ما فيه نموذج محفوظ، فالتنزيل يطلع بشكل النظام. ارفعي ملف التقرير المفرغ عشان يطلع بنفس شكلكم.</p>
+  <% } %>
+  <form method="post" action="/admin/vat/template" enctype="multipart/form-data" class="row-form">
+    <input type="hidden" name="_csrf" value="<%= csrf %>">
+    <input type="file" name="file" accept=".xlsx" required>
+    <button class="btn btn-ghost" type="submit"><%- icon('upload') %> <%= vatTpl ? 'استبدال النموذج' : 'رفع النموذج' %></button>
+  </form>
+</div>
+
+<div class="card" id="auto-read" data-collapsible>
   <h2><%- icon('settings') %> القراءة التلقائية</h2>
   <p>كل ملف فواتير ترفعه الموظفات في <b>العهد</b> أو <b>المشتريات</b> يُقرأ تلقائياً بالذكاء الاصطناعي (Claude) ويدخل هنا حسب تاريخ الفاتورة. الملف يُرسل لخدمة Anthropic للقراءة ثم يُحذف منها.</p>
   <form method="post" action="/admin/vat/auto" class="inline">

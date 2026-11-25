@@ -16,7 +16,7 @@ export const config = {
   secureCookies: process.env.SECURE_COOKIES === 'true',
   trustProxy: process.env.TRUST_PROXY === 'true',
   sessionDays: Number(process.env.SESSION_DAYS || 7),
-  maxFileMB: Number(process.env.MAX_FILE_MB || 25),
+  maxFileMB: Number(process.env.MAX_FILE_MB || 100),
   maxFilesPerUpload: Number(process.env.MAX_FILES_PER_UPLOAD || 20),
   timeZone: process.env.APP_TZ || Intl.DateTimeFormat().resolvedOptions().timeZone,
   appName: process.env.APP_NAME || 'نظام الملفات المحاسبية',

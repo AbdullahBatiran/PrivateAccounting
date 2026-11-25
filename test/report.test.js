@@ -458,3 +458,50 @@ test('النسخ الاحتياطية: نسخة لقاعدة البيانات و
   r = await dar.get('/admin/backups');
   assert.equal(r.status, 403);
 });
+
+test('مخزون الجمعية: استلام وتسليم التبرع العيني سطر واحد في التقرير المالي (نفس التاريخ والقيمة)', async () => {
+  await admin.get('/admin/settings');
+  await admin.post('/admin/cities', { name: 'مخزون الجمعية' });
+  const cityId = db.prepare(`SELECT id FROM cities WHERE name = 'مخزون الجمعية'`).get().id;
+  await admin.post('/admin/branches', { city_id: cityId, name: 'استلام تبرع' });
+  await admin.post('/admin/branches', { city_id: cityId, name: 'تسليم تبرع' });
+  const inId = db.prepare(`SELECT id FROM branches WHERE city_id = ? AND name = 'استلام تبرع'`).get(cityId).id;
+  const outId = db.prepare(`SELECT id FROM branches WHERE city_id = ? AND name = 'تسليم تبرع'`).get(cityId).id;
+  const before = entries().length;
+  await admin.get('/upload');
+  let r = await admin.upload({ branch_id: String(inId), period: CUR, payee: 'مزارع الغربية', expense_date: `${YEAR}-01-15` }, 'محضر استلام.pdf');
+  assert.equal(r.status, 400); // القيمة مطلوبة
+  r = await admin.upload({ branch_id: String(inId), period: CUR, payee: 'مزارع الغربية', amount: '1450', expense_date: `${YEAR}-01-15` }, 'محضر استلام وتسعير.pdf');
+  assert.equal(r.status, 200, r.text);
+  const recv = r.json.id;
+  assert.equal(entries().length, before + 1);
+  let e = entries().at(-1);
+  assert.equal(e.invoice_submission_id, recv);
+  assert.equal(e.bank, 'عيني');
+  assert.equal(db.prepare('SELECT expense_type FROM submissions WHERE id = ?').get(recv).expense_type, 'المخزون');
+  // تسليم بنفس التاريخ والقيمة يكمل نفس السطر
+  r = await admin.upload({ branch_id: String(outId), period: CUR, payee: 'دار جدة', amount: '1450', expense_date: `${YEAR}-01-15` }, 'محضر تسليم.pdf');
+  assert.equal(r.status, 200, r.text);
+  assert.equal(entries().length, before + 1);
+  e = entries().at(-1);
+  assert.equal(e.order_submission_id, r.json.id);
+});
+
+test('الخدمات التطوعية: الرفع يدخل ورقة الخدمات التطوعية بالعائد المالي، والعقد في خانته', async () => {
+  await admin.get('/admin/settings');
+  await admin.post('/admin/cities', { name: 'الخدمات التطوعية' });
+  const cityId = db.prepare(`SELECT id FROM cities WHERE name = 'الخدمات التطوعية'`).get().id;
+  await admin.post('/admin/branches', { city_id: cityId, name: 'الخدمات التطوعية' });
+  const branchId = db.prepare('SELECT id FROM branches WHERE city_id = ?').get(cityId).id;
+  const before = entries().length;
+  await admin.get('/upload');
+  const r = await admin.upload({ branch_id: String(branchId), period: CUR, payee: 'ريم الزهراني', amount: '1000', expense_date: `${YEAR}-01-20`, national_id: '1116103068', hours: '10', department: 'قسم المشاريع' }, 'عقد تطوع ريم.pdf');
+  assert.equal(r.status, 200, r.text);
+  assert.equal(entries().length, before); // ليس مصروفاً
+  const v = db.prepare('SELECT * FROM volunteer_services WHERE submission_id = ?').get(r.json.id);
+  assert.deepEqual([v.volunteer, v.financial_return, v.hours, v.department, v.national_id, v.date], ['ريم الزهراني', 1000, 10, 'قسم المشاريع', '1116103068', `${YEAR}-01-20`]);
+  const f = db.prepare("SELECT field, original_name FROM report_files WHERE entity_type = 'volunteer' AND entity_id = ?").get(v.id);
+  assert.deepEqual([f.field, f.original_name], ['contract', 'عقد تطوع ريم.pdf']);
+  const page = await admin.get('/admin/report?tab=volunteers');
+  assert.match(page.text, /ريم الزهراني/);
+});

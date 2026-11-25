@@ -159,6 +159,8 @@ router.post('/admin/cases/fix', (req, res) => {
       if (!ISO.test(din)) return go('error', 'اكتبي تاريخ الدخول بصيغة سنة/شهر/يوم، مثل 2026/10/05');
       if (dout && !ISO.test(dout)) return go('error', 'تاريخ الخروج غير صحيح: اكتبيه بصيغة سنة/شهر/يوم');
       if (dout && dout < din) return go('error', 'تاريخ الخروج قبل تاريخ الدخول');
+      const today = new Date().toISOString().slice(0, 10);
+      if (din > today || (dout && dout > today)) return go('error', `التاريخ بعد اليوم (${dout > today ? dout : din}): تأكدي من السنة`);
       Object.assign(fields, { [`s${si}_in`]: din, [`s${si}_out`]: dout || null, [`s${si}_skip`]: null });
     }
   } else if (what === 'category') {

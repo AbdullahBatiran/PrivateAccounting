@@ -93,7 +93,9 @@ const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
  * الفاتورة المبسطة بلا بيانات المشتري ليست ضريبية (لا تُسترد ضريبتها).
  */
 export function isTaxInvoice(it) {
-  return it.kind === 'invoice' && digits(it.customer_vat) === ASSOC_VAT && /حمايه ?الاسره/.test(normAr(it.customer_name));
+  // والمورد مسجل في الضريبة (رقم ضريبي من 15 رقماً): فاتورة مورد غير مسجل لا تُسترد ضريبتها
+  return it.kind === 'invoice' && digits(it.customer_vat) === ASSOC_VAT && /حمايه ?(ال|ل)?اسره/.test(normAr(it.customer_name))
+    &&/^3\d{14}$/.test(digits(it.supplier_vat));
 }
 
 export function cleanItems(items) {

@@ -15,7 +15,9 @@ import { router as inventoryRouter } from './src/routes/inventory.js';
 import { router as reportRouter } from './src/routes/report.js';
 import { router as qoyodRouter, syncNow as qoyodSync } from './src/routes/qoyod.js';
 import { router as casesRouter } from './src/routes/cases.js';
-import { router as invoicesRouter, vatBadge } from './src/routes/invoices.js';
+import { router as invoicesRouter } from './src/routes/invoices.js';
+import { router as budgetRouter } from './src/routes/budget.js';
+import { router as localContentRouter } from './src/routes/localContent.js';
 import { resumeQueue as resumeInvoiceReads } from './src/invoices.js';
 import { fmtQty } from './src/inventory.js';
 import { scheduleBackups } from './src/backup.js';
@@ -91,7 +93,6 @@ export function createApp() {
     next();
   });
   app.use(csrfProtect);
-  app.use(vatBadge);
 
   app.use(authRouter);
   app.use(adminRouter);
@@ -100,6 +101,8 @@ export function createApp() {
   app.use(qoyodRouter);
   app.use(casesRouter);
   app.use(invoicesRouter);
+  app.use(budgetRouter);
+  app.use(localContentRouter);
   app.use(submissionsRouter);
   app.use(uploadsRouter);
 

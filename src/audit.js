@@ -63,6 +63,8 @@ export const ACTION_LABELS = {
   cases_alias: 'ربط مدينة بدار في تقارير الحالات',
   cases_fix: 'تصحيح أو رد على تنبيه في تقارير الحالات',
   cases_extract: 'تعديل أو ملاحظات على مستخلص',
+  budget_update: 'تعديل الموازنة التقديرية',
+  local_content_update: 'تعديل تصنيف المحتوى المحلي',
   invoice_read: 'قراءة فواتير بالذكاء الاصطناعي',
   invoice_edit: 'تصحيح قراءة فواتير',
   invoice_settings: 'إعدادات قراءة الفواتير',

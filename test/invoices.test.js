@@ -91,7 +91,8 @@ const dar = client();
 const ids = {};
 
 test('الفاتورة الضريبية: اسم الجمعية ورقمها الضريبي معاً', () => {
-  const base = { kind: 'invoice', customer_name: 'جمعية حماية الاسرة الخيرية', customer_vat: '310180511300003' };
+  const base = { kind: 'invoice', customer_name: 'جمعية حماية الاسرة الخيرية', customer_vat: '310180511300003', supplier_vat: '300920017100003' };
+  assert.equal(isTaxInvoice({ ...base, supplier_vat: '' }), false); // مورد غير مسجل في الضريبة
   assert.equal(isTaxInvoice(base), true);
   assert.equal(isTaxInvoice({ ...base, customer_vat: '' }), false);
   assert.equal(isTaxInvoice({ ...base, customer_name: 'مؤسسة أخرى' }), false);
@@ -154,7 +155,7 @@ test('تقرير الضريبة الربعي: الضريبية فقط، وتنب
   let page = await admin.get(`/admin/vat?year=${YEAR}&q=${qtr}`);
   assert.equal(page.status, 200);
   assert.match(page.text, /تنبيه: فواتير غير ضريبية/);
-  assert.match(page.text, /class="nav-badge"[^>]*>1</);
+  assert.doesNotMatch(page.text, /class="nav-badge"/); // لا رقم أحمر في القائمة
   assert.match(page.text, /لا يظهر عليها اسم الجمعية/);
 
   const x = await admin.get(`/admin/vat/excel?year=${YEAR}&q=${qtr}`);
@@ -225,4 +226,44 @@ test('استيراد قراءة جاهزة من Excel (قراءة Claude في ا
   ]);
   const p = await admin.get(`/admin/invoices/submission/${ids.sub}`);
   assert.match(p.text, /158\.48/); // الفواتير 20 + 138.48
+});
+
+test('تقارير الضريبة: اختيار السنة والربع من قائمتين', async () => {
+  const r = await admin.get(`/admin/vat?year=${YEAR}&q=2`);
+  assert.match(r.text, /<select name="q"[\s\S]*<option value="2" selected>الربع الثاني<\/option>/);
+  assert.match(r.text, new RegExp(String.raw`<select name="year"[\s\S]*<option value="${YEAR}" selected>${YEAR}</option>`));
+  assert.doesNotMatch(r.text, /class="month-strip"/);
+});
+
+test('تقرير الضريبة بنفس نموذج الجمعية بعد رفعه', async () => {
+  // نموذج مبسّط بثلاث أوراق كنموذج الجمعية
+  const wb = XLSX.utils.book_new();
+  const sales = XLSX.utils.aoa_to_sheet([[], [null, null, 'تقرير استرداد الضريبة لـ جمعية حماية الأسرة الأهلية (الربع       ) عام 202م'], [], [], [null, 'مرجع الفاتورة']]);
+  const pur = XLSX.utils.aoa_to_sheet([[], [null, null, 'تقرير استرداد الضريبة لـ جمعية حماية الأسرة الأهلية (الربع       ) عام 202م'], [], [],
+    [null, 'مرجع الفاتورة', 'وصف الفاتورة', 'اسم العميل', 'الرقم الضريبي للعميل', 'تاريخ الإصدار', 'مجموع الفاتورة', 'مجموع الضريبة', 'الفاتورة قبل الضريبة', 'النوع', 'ن'],
+    [], [], []]);
+  pur.I6 = { t: 'n', f: 'G6-H6' }; pur.G9 = { t: 'n', f: 'SUM(G6:G8)' }; pur['!ref'] = 'A1:K9';
+  const ret = XLSX.utils.aoa_to_sheet([[], ['إقرار ضريبة القيمة المضافة 02-2025']]);
+  XLSX.utils.book_append_sheet(wb, sales, 'ضريبة المبيعات ');
+  XLSX.utils.book_append_sheet(wb, pur, 'ضريبة المشتريات');
+  XLSX.utils.book_append_sheet(wb, ret, 'الضريبة ');
+  const tpl = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+  const page = await admin.get('/admin/vat');
+  assert.match(page.text, /نموذج تقرير الضريبة/);
+  const fd = new FormData();
+  fd.append('_csrf', page.text.match(/name="_csrf" value="([^"]+)"/)[1]);
+  fd.append('file', new Blob([tpl]), 'تقرير استرداد الضريبة (مفرغ).xlsx');
+  const r = await admin.req('POST', '/admin/vat/template', { body: fd });
+  assert.equal(r.status, 302);
+  // آخر قراءة للملف هي المستوردة (فواتير أكتوبر 2026): الربع الرابع
+  const x = await admin.get('/admin/vat/excel?year=2026&q=4');
+  const out = XLSX.read(x.buf, { type: 'buffer' });
+  assert.deepEqual(out.SheetNames, ['ضريبة المبيعات ', 'ضريبة المشتريات', 'الضريبة ']);
+  const ws = out.Sheets['ضريبة المشتريات'];
+  assert.match(ws.C2.v, /\(الربع الرابع\) عام 2026م/);
+  assert.match(out.Sheets['ضريبة المبيعات '].C2.v, /الربع الرابع/);
+  assert.equal(out.Sheets['الضريبة '].A2.v, 'إقرار ضريبة القيمة المضافة 04-2026');
+  assert.equal(ws.B6.v, '263');
+  assert.equal(ws.D6.v, 'مكتبة المداد');
+  assert.equal(ws.H6.v, 2.61);
 });

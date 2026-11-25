@@ -9,6 +9,34 @@
     if (nav) nav.classList.toggle('open');
   }));
 
+  // مربعات قابلة للطي: سهم على يسار العنوان يخفي المحتوى ويظهره، والحالة تُحفظ على هذا الجهاز
+  const CHEVRON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+  $$('[data-collapsible]').forEach((card) => {
+    const head = $('h2', card);
+    if (!head) return;
+    const body = document.createElement('div');
+    body.className = 'collapse-body';
+    while (head.nextSibling) body.appendChild(head.nextSibling);
+    card.appendChild(body);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'collapse-btn';
+    btn.innerHTML = CHEVRON;
+    head.classList.add('collapse-head');
+    head.appendChild(btn);
+    const key = 'collapse:' + location.pathname + ':' + (card.id || head.textContent.trim().slice(0, 30));
+    let saved = null;
+    try { saved = localStorage.getItem(key); } catch { /* التخزين غير متاح */ }
+    const set = (collapsed, save) => {
+      card.classList.toggle('collapsed', collapsed);
+      btn.setAttribute('aria-expanded', String(!collapsed));
+      btn.title = collapsed ? 'إظهار' : 'إخفاء';
+      if (save) { try { localStorage.setItem(key, collapsed ? '1' : '0'); } catch { /* */ } }
+    };
+    set(saved === null ? card.hasAttribute('data-collapsed') : saved === '1', false);
+    head.addEventListener('click', (e) => { if (e.target.closest('a, form, input, select, textarea') && !e.target.closest('.collapse-btn')) return; set(!card.classList.contains('collapsed'), true); });
+  });
+
   // تأكيد قبل الإجراءات الحساسة
   document.addEventListener('submit', (e) => {
     // التأكيد على النموذج، أو على الزر الذي أرسله (مثل زر "رجوع للمحسوب")

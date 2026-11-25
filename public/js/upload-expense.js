@@ -18,7 +18,12 @@
     custody: ['اسم الشخص المحوَّل له', 'تاريخ التحويل'],
     aid: ['اسم المستفيد', 'تاريخ الصرف'],
     order: ['الجهة المحوَّل لها', 'تاريخ العملية'],
+    donation_in: ['اسم الجهة المتبرعة', 'تاريخ الاستلام'],
+    donation_out: ['اسم الجهة المستلمة', 'تاريخ التسليم'],
+    volunteer: ['اسم المتطوع', 'تاريخ التطوع'],
   };
+  const amountLabel = box.querySelector('[data-amount-label]');
+  const amountInput = form.querySelector('[name="amount"]');
 
   function kind() {
     const el = branch.tagName === 'SELECT' ? branch.selectedOptions[0] : branch;
@@ -30,6 +35,11 @@
     payeeLabel.innerHTML = LABELS[k][0] + REQ;
     dateLabel.innerHTML = LABELS[k][1] + REQ;
     orderOnly.hidden = k !== 'order';
+    // التبرع: القيمة حسب محضر التسعير
+    const donation = /^donation_/.test(k);
+    if (amountLabel) amountLabel.innerHTML = (donation ? 'قيمة التبرع (حسب محضر التسعير)' : k === 'volunteer' ? 'العائد المالي التقديري' : 'مبلغ التحويل') + REQ;
+    const volOnly = box.querySelector('[data-volunteer-only]');
+    if (volOnly) volOnly.hidden = k !== 'volunteer';
     reason.required = k === 'order';
     box.querySelectorAll('[data-kind-help]').forEach((p) => { p.hidden = p.getAttribute('data-kind-help') !== k; });
     if (k !== 'order') status.hidden = true;

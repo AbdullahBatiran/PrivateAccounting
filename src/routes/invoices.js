@@ -1,11 +1,13 @@
 // قراءة فواتير العهدة (زر في صفحة الإرسال) وتقارير الضريبة الربعية
 import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
 import { Router } from 'express';
 import XLSX from 'xlsx';
 import { q } from '../db.js';
 import { requireLogin, requireAdmin, flash, csrfOk } from '../auth.js';
 import { audit } from '../audit.js';
-import { contentDisposition, upload, cleanupTemp } from '../files.js';
+import { contentDisposition, upload, cleanupTemp, storedPath, removeStored, fixName } from '../files.js';
 import { getSubmission } from '../queries.js';
 import { branchKind } from '../expenses.js';
 import { toInt, str, fmtDateTime, fmtPeriod, fmtAmount, currentPeriod } from '../util.js';
@@ -15,6 +17,7 @@ import {
 } from '../invoices.js';
 import { cleanItems } from '../invoiceReader.js';
 import { custodyXlsx, vatXlsx, nonTaxReason } from '../invoicesOut.js';
+import { fillVatTemplate } from '../vatTemplate.js';
 
 export const router = Router();
 router.use(['/admin/invoices', '/admin/vat'], requireLogin, requireAdmin);
@@ -112,23 +115,65 @@ const pickYQ = (req) => {
   return { year, quarter };
 };
 
+/** السنوات في قائمة الاختيار: من 2024 حتى السنة القادمة، مع السنة المعروضة */
+function vatYears(year) {
+  const cur = Number(currentPeriod().slice(0, 4));
+  const set = new Set([year]);
+  for (let y = 2024; y <= cur + 1; y++) set.add(y);
+  return [...set].sort((a, b) => b - a);
+}
+
 router.get('/admin/vat', (req, res) => {
   const { year, quarter } = pickYQ(req);
   const data = vatQuarter(year, quarter);
   const alerts = nonTaxAlerts();
   const unread = unreadFiles();
   res.render('admin/vat', {
-    title: 'تقارير الضريبة الربعية', year, quarter, data, alerts, unread, QUARTER_NAMES, keyOk: hasKey(), autoRead: autoReadOn(),
-    fmtAmount, nonTaxReason, years: [year - 1, year, year + 1],
+    title: 'تقارير الضريبة الربعية', vatTpl: vatTemplate(), year, quarter, data, alerts, unread, QUARTER_NAMES, keyOk: hasKey(), autoRead: autoReadOn(),
+    fmtAmount, nonTaxReason, years: vatYears(year),
   });
 });
+
+// نموذج تقرير الضريبة الخاص بالجمعية (ملف Excel): التنزيل يعبّئه بنفس شكله وأوراقه
+const vatTemplate = () => {
+  const name = q.get("SELECT value FROM settings WHERE key = 'vat_template'")?.value;
+  if (!name) return null;
+  try { const p = storedPath(name); return fs.existsSync(p) ? { path: p, name: q.get("SELECT value FROM settings WHERE key = 'vat_template_name'")?.value || 'النموذج' } : null; } catch { return null; }
+};
 
 router.get('/admin/vat/excel', (req, res) => {
   const { year, quarter } = pickYQ(req);
   const data = vatQuarter(year, quarter);
+  const tpl = vatTemplate();
+  let out;
+  if (tpl) {
+    try { out = fillVatTemplate(fs.readFileSync(tpl.path), { year, quarter, rows: data.tax }); } catch (e) { console.error('vat template', e); }
+  }
   audit(req, { action: 'export_excel', summary: `تنزيل تقرير استرداد الضريبة (الربع ${QUARTER_NAMES[quarter - 1]}) ${year}` });
   res.set({ 'Content-Type': XLSX_TYPE, 'Content-Disposition': contentDisposition('attachment', `تقرير استرداد الضريبة (الربع ${QUARTER_NAMES[quarter - 1]}) ${year}م.xlsx`) });
-  res.send(vatXlsx(year, quarter, data));
+  res.send(out || vatXlsx(year, quarter, data));
+});
+
+router.post('/admin/vat/template', (req, res) => {
+  upload.single('file')(req, res, (err) => {
+    const tmp = req.file ? [req.file] : [];
+    const done = (type, m) => { cleanupTemp(tmp); flash(req, type, m); res.redirect('/admin/vat#template'); };
+    if (err) return done('error', 'تعذّر استلام الملف');
+    if (!csrfOk(req)) return done('error', 'انتهت صلاحية النموذج، حدّثي الصفحة');
+    if (!req.file || !/\.xlsx$/i.test(fixName(req.file.originalname))) return done('error', 'اختاري ملف Excel بصيغة xlsx');
+    const buf = fs.readFileSync(req.file.path);
+    try { fillVatTemplate(buf, { year: 2026, quarter: 1, rows: [] }); } catch (e) { return done('error', `الملف لا يصلح نموذجاً: ${e.message}`); }
+    const storedName = path.join('vat-template', `${crypto.randomUUID()}.xlsx`);
+    fs.mkdirSync(path.dirname(storedPath(storedName)), { recursive: true });
+    fs.writeFileSync(storedPath(storedName), buf);
+    const old = q.get("SELECT value FROM settings WHERE key = 'vat_template'")?.value;
+    for (const [k, v] of [['vat_template', storedName], ['vat_template_name', fixName(req.file.originalname)]]) {
+      q.run('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', k, v);
+    }
+    if (old) removeStored(old);
+    audit(req, { action: 'invoice_settings', summary: `تحديث نموذج تقرير الضريبة: ${fixName(req.file.originalname)}` });
+    done('success', 'تم حفظ النموذج، والتنزيل صار بنفس شكله');
+  });
 });
 
 router.post('/admin/vat/ack/:readId', (req, res) => {

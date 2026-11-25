@@ -570,3 +570,20 @@ input.qy-acc::placeholder { color: #9aa1ac; }
 .extract-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: .5rem .8rem; }
 .extract-form textarea { width: 100%; }
 .period-pick select + select { margin-inline-start: .35rem; }
+
+/* ---------- مربعات قابلة للطي ---------- */
+.collapse-head { display: flex; align-items: center; gap: .4rem; cursor: pointer; user-select: none; }
+.collapse-btn { margin-inline-start: auto; display: inline-flex; align-items: center; justify-content: center; width: 2rem; height: 2rem; border: 1px solid var(--border); border-radius: 8px; background: #fff; color: var(--text); cursor: pointer; transition: transform .15s; }
+.collapse-btn:hover { border-color: var(--primary); color: var(--primary); }
+[data-collapsible].collapsed .collapse-body { display: none; }
+[data-collapsible].collapsed .collapse-btn { transform: rotate(90deg); }
+[data-collapsible].collapsed > .collapse-head { margin-bottom: 0; }
+
+/* ---------- الموازنة التقديرية ---------- */
+.budget-lines input { width: 100%; min-width: 7rem; }
+.budget-new td { background: #f7faf9; }
+
+/* ---------- المحتوى المحلي ---------- */
+.lc-form { display: inline-flex; gap: .3rem; align-items: center; }
+.lc-form select { padding: .2rem .35rem; font-size: .85rem; }
+.lc-table tr.row-warn td { background: #fff8e1; }
