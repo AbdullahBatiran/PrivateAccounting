@@ -82,7 +82,7 @@ router.get('/admin/cases', (req, res) => {
     regions: REGIONS, dars: DARS, tpls, supervisors: templateSupervisors(tpls), defaultNo: nos.length && nos.every((n) => n === nos[0]) ? nos[0] : '',
     extracts: extractEdits(period), reportNoFor,
     fixes: [...loadFixes().values()].sort((a, b) => b.updated_at.localeCompare(a.updated_at)), isoDay,
-    fmtDay, fmtPeriod, fmtDateTime, monthName: MONTHS_AR[Number(period.slice(5)) - 1],
+    fmtDay, fmtPeriod, fmtDateTime, shiftPeriod, monthName: MONTHS_AR[Number(period.slice(5)) - 1],
     ...(config.monthlyDir ? (() => { const d = monthFolder(period); return { desktopPath: path.relative(config.monthlyDir, d), desktopFolder: path.basename(d) }; })() : { desktopPath: '', desktopFolder: '' }),
   });
 });
@@ -361,7 +361,7 @@ function extractValues(r, period, tpl, e, override = null) {
     child: e?.child ?? r.child,
     reportDate: e?.report_date || null,
     ind1: e?.ind1 ?? '', ind2: e?.ind2 ?? '', note: e?.note ?? '',
-    supervisor: tpl?.supervisor || '',
+    supervisor: tpl?.supervisor && (!tpl.supervisor_from || period >= tpl.supervisor_from) ? tpl.supervisor : '',
   };
 }
 
@@ -383,9 +383,12 @@ router.post('/admin/cases/supervisor', (req, res) => {
   const t = region && templates().get(region.key);
   if (!t) { flash(req, 'error', 'ارفعي نموذج المنطقة أولاً'); return res.redirect(back(period) + '#templates'); }
   const name = str(req.body.supervisor, 80).replace(/\s+/g, ' ') || null;
-  q.run('UPDATE case_templates SET supervisor = ? WHERE region_key = ?', name, region.key);
-  audit(req, { action: 'cases_template', entityType: 'cases', summary: `رئيس الفريق المشرف في ${region.title}: ${name || 'كما في النموذج'}` });
-  flash(req, 'success', `تم حفظ رئيس الفريق المشرف في ${region.title}: ${name || 'كما في النموذج'}`);
+  // يبدأ من الشهر المختار (الأشهر قبله تبقى كما كانت)
+  const from = name && isValidPeriod(str(req.body.from, 7)) ? str(req.body.from, 7) : null;
+  q.run('UPDATE case_templates SET supervisor = ?, supervisor_from = ? WHERE region_key = ?', name, from, region.key);
+  const when = from ? ` ابتداءً من ${fmtPeriod(from)}` : '';
+  audit(req, { action: 'cases_template', entityType: 'cases', summary: `رئيس الفريق المشرف في ${region.title}: ${name || 'كما في النموذج'}${when}` });
+  flash(req, 'success', `تم حفظ رئيس الفريق المشرف في ${region.title}: ${name || 'كما في النموذج'}${when}`);
   res.redirect(back(period) + '#templates');
 });
 const intOrNull = (v) => { const t = String(v ?? '').replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).trim(); return /^\d+$/.test(t) ? Number(t) : null; };

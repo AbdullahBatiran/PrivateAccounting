@@ -275,6 +275,16 @@ test('صفحة تقارير الحالات: رفع، ربط مدينة، نما�
   assert.equal(r.status, 302);
   assert.match((await req('GET', `/admin/cases?period=${P}`)).text, /منطقة حائل<\/b> <span class="muted small">— لا توجد حالات هذا الشهر/);
 
+  // رئيس الفريق المشرف يبدأ من شهر لاحق: الشهر الحالي يبقى كما في النموذج
+  const supRow = (b) => docText(b).find((t) => t.startsWith('مدير المشروع')) || '';
+  r = await req('POST', '/admin/cases/supervisor', { period: P, region: 'asir', supervisor: 'عبدالله الصيادي', from: '2026-11' });
+  assert.equal(r.status, 302);
+  assert.deepEqual({ ...db.prepare("SELECT supervisor, supervisor_from FROM case_templates WHERE region_key = 'asir'").get() }, { supervisor: 'عبدالله الصيادي', supervisor_from: '2026-11' });
+  r = await req('GET', `/admin/cases?period=${P}`);
+  assert.match(r.text, /<option value="2026-11" selected>من نوفمبر 2026<\/option>/);
+  assert.ok(supRow((await req('GET', `/admin/cases/extract?period=${P}&region=asir`)).buf).startsWith('مدير المشروع'));
+  await req('POST', '/admin/cases/supervisor', { period: P, region: 'asir', supervisor: '', from: '' });
+
   // حفظ في سطح المكتب: يستخدم مجلد الشهر الموجود (10أكتوبر) وينشئ "فواتير أكتوبر" وتوضع الملفات فيه مباشرة
   fs.mkdirSync(path.join(desk, '2026', '10أكتوبر', 'رواتب أكتوبر'), { recursive: true });
   const target = path.join(desk, '2026', '10أكتوبر', 'فواتير أكتوبر');
@@ -302,6 +312,7 @@ test('صفحة تقارير الحالات: رفع، ربط مدينة، نما�
   assert.ok(db.prepare('SELECT 1 FROM desktop_files WHERE path = ?').get(path.join(target, 'فاتورة شهر أكتوبر- جميع المدن.xlsx')));
   const kept = path.join(dataDir, 'backups', 'desktop-replaced');
   assert.equal(fs.readFileSync(path.join(kept, fs.readdirSync(kept)[0], 'فاتورة شهر أكتوبر- جميع المدن.xlsx'), 'utf8'), 'قديم');
+
   const audits = db.prepare("SELECT action FROM audit_log WHERE action LIKE 'cases_%'").all().map((a) => a.action);
   assert.deepEqual([...new Set(audits)].sort(), ['cases_alias', 'cases_download', 'cases_extract', 'cases_fix', 'cases_template', 'cases_upload']);
 });

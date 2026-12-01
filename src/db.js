@@ -413,6 +413,8 @@ CREATE TABLE IF NOT EXISTS case_templates (
 {
   const cols = new Set(db.prepare('PRAGMA table_info(case_templates)').all().map((c) => c.name));
   if (!cols.has('supervisor')) db.exec('ALTER TABLE case_templates ADD COLUMN supervisor TEXT');
+  // من أي شهر يبدأ الاسم (الأشهر قبله تبقى باسم النموذج)
+  if (!cols.has('supervisor_from')) db.exec('ALTER TABLE case_templates ADD COLUMN supervisor_from TEXT');
 }
 {
   const cols = new Set(db.prepare('PRAGMA table_info(volunteer_services)').all().map((c) => c.name));

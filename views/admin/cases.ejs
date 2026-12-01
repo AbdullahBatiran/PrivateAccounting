@@ -262,7 +262,13 @@
           <form method="post" action="/admin/cases/supervisor" class="inline-form">
             <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="period" value="<%= period %>"><input type="hidden" name="region" value="<%= r.key %>">
             <input name="supervisor" value="<%= t.supervisor || '' %>" placeholder="<%= supervisors.get(r.key) || 'كما في النموذج' %>" maxlength="80" size="14" aria-label="رئيس الفريق المشرف في <%= r.title %>">
+            <select name="from" aria-label="يبدأ من شهر">
+              <option value="">كل الأشهر</option>
+              <% [period, shiftPeriod(period, 1)].forEach(function (p) { %><option value="<%= p %>" <%= t.supervisor_from === p ? 'selected' : '' %>>من <%= fmtPeriod(p) %></option><% }) %>
+              <% if (t.supervisor_from && ![period, shiftPeriod(period, 1)].includes(t.supervisor_from)) { %><option value="<%= t.supervisor_from %>" selected>من <%= fmtPeriod(t.supervisor_from) %></option><% } %>
+            </select>
             <button class="btn btn-sm btn-ghost" type="submit" title="حفظ"><%- icon('check') %></button>
+            <% if (t.supervisor && t.supervisor_from && period < t.supervisor_from) { %><div class="muted small">هذا الشهر: <%= supervisors.get(r.key) || 'كما في النموذج' %></div><% } %>
           </form>
         <% } else { %>—<% } %></td>
       </tr>
