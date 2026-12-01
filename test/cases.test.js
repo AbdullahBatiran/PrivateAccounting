@@ -314,3 +314,32 @@ test('اختيار الشهر والسنة من قائمتين منفصلتين'
   r = await req('GET', '/admin/cases?period=2026-10');
   assert.match(r.text, /تقارير الحالات — أكتوبر 2026/);
 });
+
+test('المستخلص: يُزال التوقيع المنقول من النموذج، والمؤشرات فارغة إلا بقيمة، واسم رئيس الفريق من النظام', async () => {
+  const { fillExtract, templateSupervisor } = await import('../src/casesOut.js');
+  const sig = '<w:r><w:drawing><wp:inline><a:graphic/></wp:inline></w:drawing></w:r>';
+  const tc = (t, extra = '') => `<w:tc><w:p>${t === '' ? '' : `<w:r><w:t>${t}</w:t></w:r>`}${extra}</w:p></w:tc>`;
+  const tr = (...cells) => `<w:tr>${cells.map((c) => (Array.isArray(c) ? tc(...c) : tc(c))).join('')}</w:tr>`;
+  const doc = `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="w"><w:body><w:tbl>${[
+    tr('رقم التقرير', '13', 'تاريخ التقرير', '1/11/2026'),
+    tr('الفترة', 'من', '1/10/2026', 'الى', '31/10/2026'),
+    tr('1', 'للبالغين', 'يوم', '5'), tr('2', 'للأطفال', 'يوم', '6'),
+    tr('1', 'بقاء الحالات بالدور', 'يوم', '0'), tr('2', 'تأخر المتعاقد', 'يوم', '0'),
+    tr('مدير المشروع بالجهة المشغلة', 'إيمان', 'التاريخ', '1/11/2026', 'التوقيع', ['', sig]),
+    tr('رئيس الفريق المشرف بالمنطقة', 'يحيى ع', 'التاريخ', '1/11/2026', 'التوقيع', ''),
+  ].join('')}</w:tbl></w:body></w:document>`;
+  const CFB = XLSX.CFB; const c = CFB.utils.cfb_new();
+  CFB.utils.cfb_add(c, 'word/document.xml', Buffer.from(doc));
+  const tpl = Buffer.from(CFB.write(c, { type: 'buffer', fileType: 'zip' }));
+  assert.equal(templateSupervisor(tpl), 'يحيى ع');
+  const xmlOf = (b) => Buffer.from(CFB.find(CFB.read(b, { type: 'buffer' }), '/word/document.xml').content).toString();
+  let out = xmlOf(fillExtract(tpl, { period: '2026-11', reportNo: 14, adult: 7, child: 8, supervisor: 'يحيى عسيري' }));
+  assert.ok(!out.includes('<w:drawing>'));
+  assert.ok(out.includes('يحيى عسيري') && !out.includes('>يحيى ع<'));
+  let rows = docText(fillExtract(tpl, { period: '2026-11', reportNo: 14, adult: 7, child: 8 }));
+  assert.equal(rows.find((r) => r.includes('بقاء الحالات')), '1|بقاء الحالات بالدور|يوم|');
+  assert.equal(rows.find((r) => r.includes('تأخر المتعاقد')), '2|تأخر المتعاقد|يوم|');
+  assert.ok(rows.some((r) => r.startsWith('رئيس الفريق المشرف بالمنطقة|يحيى ع|'))); // بدون اسم في النظام: كما في النموذج
+  rows = docText(fillExtract(tpl, { period: '2026-11', reportNo: 14, adult: 7, child: 8, ind1: 3 }));
+  assert.equal(rows.find((r) => r.includes('بقاء الحالات')), '1|بقاء الحالات بالدور|يوم|3');
+});

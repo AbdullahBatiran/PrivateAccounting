@@ -409,6 +409,11 @@ CREATE TABLE IF NOT EXISTS case_templates (
 `);
 
 // الخدمة التطوعية المرفوعة من صفحة الرفع: رقم الإرسال
+// اسم رئيس الفريق المشرف لكل منطقة (يحل محل المكتوب في نموذج المستخلص)
+{
+  const cols = new Set(db.prepare('PRAGMA table_info(case_templates)').all().map((c) => c.name));
+  if (!cols.has('supervisor')) db.exec('ALTER TABLE case_templates ADD COLUMN supervisor TEXT');
+}
 {
   const cols = new Set(db.prepare('PRAGMA table_info(volunteer_services)').all().map((c) => c.name));
   if (!cols.has('submission_id')) db.exec('ALTER TABLE volunteer_services ADD COLUMN submission_id INTEGER REFERENCES submissions(id)');

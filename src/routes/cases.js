@@ -11,7 +11,7 @@ import { audit } from '../audit.js';
 import { upload, cleanupTemp, validateAndStore, storedPath, removeStored, contentDisposition, fixName, UserError } from '../files.js';
 import { currentPeriod, isValidPeriod, shiftPeriod, fmtPeriod, fmtDateTime, str, MONTHS_AR } from '../util.js';
 import { parseCasesWorkbook, monthReport, REGIONS, DARS, saveAlias, fmtDay, monthBounds, loadFixes, saveFix, clearFix, isoDay } from '../cases.js';
-import { darReportXlsx, invoiceXlsx, fillExtract, readExtractTemplate } from '../casesOut.js';
+import { darReportXlsx, invoiceXlsx, fillExtract, readExtractTemplate, templateSupervisor } from '../casesOut.js';
 
 export const router = Router();
 router.use('/admin/cases', requireLogin, requireAdmin);
@@ -79,7 +79,7 @@ router.get('/admin/cases', (req, res) => {
   const nos = REGIONS.map((r) => reportNoFor(tpls.get(r.key), period)).filter(Boolean);
   res.render('admin/cases', {
     title: 'تقارير الحالات', period, periods: periodChoices(), monthNames: MONTHS_AR, years: yearChoices(period), up, report, parseError, sheets, history,
-    regions: REGIONS, dars: DARS, tpls, defaultNo: nos.length && nos.every((n) => n === nos[0]) ? nos[0] : '',
+    regions: REGIONS, dars: DARS, tpls, supervisors: templateSupervisors(tpls), defaultNo: nos.length && nos.every((n) => n === nos[0]) ? nos[0] : '',
     extracts: extractEdits(period), reportNoFor,
     fixes: [...loadFixes().values()].sort((a, b) => b.updated_at.localeCompare(a.updated_at)), isoDay,
     fmtDay, fmtPeriod, fmtDateTime, monthName: MONTHS_AR[Number(period.slice(5)) - 1],
@@ -275,13 +275,12 @@ function monthFolder(period) {
   return path.join(monthDir, inv);
 }
 
-// حفظ ملفات الشهر في مجلد "فواتير الشهر" على سطح المكتب (كما ترتبها المشرفة كل شهر)
-router.post('/admin/cases/save-desktop', (req, res) => {
-  const period = pickPeriod(str(req.body.period, 7));
+/** يحفظ ملفات الشهر في مجلده على سطح المكتب، ويزيل ملفات النظام القديمة التي لم تعد مطلوبة */
+export function saveMonthToDesktop(period, override = null) {
   const up = activeUpload(period);
-  if (!up) { flash(req, 'error', 'ارفعي ملف بيان الدور لهذا الشهر أولاً'); return res.redirect(back(period)); }
-  if (!config.monthlyDir) { flash(req, 'error', 'لم يُحدد مجلد سطح المكتب في إعدادات النظام (MONTHLY_DIR)'); return res.redirect(back(period)); }
-  const { parts, missing } = monthFiles(up, period, Number(str(req.body.no, 6)) || null);
+  if (!up) throw new UserError('ارفعي ملف بيان الدور لهذا الشهر أولاً');
+  if (!config.monthlyDir) throw new UserError('لم يُحدد مجلد سطح المكتب في إعدادات النظام (MONTHLY_DIR)');
+  const { parts, missing } = monthFiles(up, period, override);
   const dir = monthFolder(period);
   fs.mkdirSync(dir, { recursive: true });
   // الملف الموجود بنفس الاسم يُحفظ نسخة منه داخل النظام قبل استبداله
@@ -304,19 +303,30 @@ router.post('/admin/cases/save-desktop', (req, res) => {
   // ملفات حفظها النظام سابقاً لهذا الشهر ولم تعد مطلوبة (مثل مستخلص منطقة أصبحت بلا حالات): تُنقل لنسخة داخل النظام.
   // الملف الذي عدّلته المشرفة بعد الحفظ لا يُمس
   let removed = 0; const keptEdited = [];
-  for (const f of q.all('SELECT * FROM desktop_files WHERE period = ?', period)) {
-    if (written.has(f.path) || path.dirname(f.path) !== dir) continue;
-    if (fs.existsSync(f.path)) {
-      if (sha(fs.readFileSync(f.path)) !== f.sha256) { keptEdited.push(path.basename(f.path)); q.run('DELETE FROM desktop_files WHERE path = ?', f.path); continue; }
-      fs.mkdirSync(keep, { recursive: true }); fs.copyFileSync(f.path, path.join(keep, path.basename(f.path))); fs.rmSync(f.path); removed++;
+  for (const row of q.all('SELECT * FROM desktop_files WHERE period = ?', period)) {
+    if (written.has(row.path) || path.dirname(row.path) !== dir) continue;
+    if (fs.existsSync(row.path)) {
+      if (sha(fs.readFileSync(row.path)) !== row.sha256) { keptEdited.push(path.basename(row.path)); q.run('DELETE FROM desktop_files WHERE path = ?', row.path); continue; }
+      fs.mkdirSync(keep, { recursive: true }); fs.copyFileSync(row.path, path.join(keep, path.basename(row.path))); fs.rmSync(row.path); removed++;
     }
-    q.run('DELETE FROM desktop_files WHERE path = ?', f.path);
+    q.run('DELETE FROM desktop_files WHERE path = ?', row.path);
   }
-  audit(req, { action: 'cases_download', entityType: 'cases', entityId: up.id, summary: `حفظ تقارير الحالات لشهر ${fmtPeriod(period)} في سطح المكتب: ${dir}` });
-  flash(req, 'success', `تم حفظ ${parts.length} ملف في: ${dir}${replaced ? ` (استُبدل ${replaced} ملف قديم بنفس الاسم، ونسخته محفوظة في النظام)` : ''}`);
-  if (removed) flash(req, 'success', `أُزيل ${removed} ملف قديم لم يعد مطلوباً (مثل مستخلص منطقة ليس فيها حالات)، ونسخته محفوظة في النظام`);
-  if (keptEdited.length) flash(req, 'error', `ملفات قديمة لم تعد مطلوبة لكنها عُدّلت بعد الحفظ فتُركت كما هي: ${keptEdited.join('، ')}`);
-  if (missing.length) flash(req, 'error', `مستخلصات لم تُجهز لعدم وجود نموذج لها: ${missing.join('، ')}`);
+  return { up, dir, count: parts.length, replaced, removed, keptEdited, missing };
+}
+
+// حفظ ملفات الشهر في مجلد "فواتير الشهر" على سطح المكتب (كما ترتبها المشرفة كل شهر)
+router.post('/admin/cases/save-desktop', (req, res) => {
+  const period = pickPeriod(str(req.body.period, 7));
+  let r;
+  try { r = saveMonthToDesktop(period, Number(str(req.body.no, 6)) || null); } catch (e) {
+    if (!(e instanceof UserError)) throw e;
+    flash(req, 'error', e.message); return res.redirect(back(period));
+  }
+  audit(req, { action: 'cases_download', entityType: 'cases', entityId: r.up.id, summary: `حفظ تقارير الحالات لشهر ${fmtPeriod(period)} في سطح المكتب: ${r.dir}` });
+  flash(req, 'success', `تم حفظ ${r.count} ملف في: ${r.dir}${r.replaced ? ` (استُبدل ${r.replaced} ملف قديم بنفس الاسم، ونسخته محفوظة في النظام)` : ''}`);
+  if (r.removed) flash(req, 'success', `أُزيل ${r.removed} ملف قديم لم يعد مطلوباً (مثل مستخلص منطقة ليس فيها حالات)، ونسخته محفوظة في النظام`);
+  if (r.keptEdited.length) flash(req, 'error', `ملفات قديمة لم تعد مطلوبة لكنها عُدّلت بعد الحفظ فتُركت كما هي: ${r.keptEdited.join('، ')}`);
+  if (r.missing.length) flash(req, 'error', `مستخلصات لم تُجهز لعدم وجود نموذج لها: ${r.missing.join('، ')}`);
   res.redirect(back(period));
 });
 
@@ -351,8 +361,33 @@ function extractValues(r, period, tpl, e, override = null) {
     child: e?.child ?? r.child,
     reportDate: e?.report_date || null,
     ind1: e?.ind1 ?? '', ind2: e?.ind2 ?? '', note: e?.note ?? '',
+    supervisor: tpl?.supervisor || '',
   };
 }
+
+// اسم رئيس الفريق المشرف المكتوب في كل نموذج (محفوظ مؤقتاً حسب ملف النموذج)
+const supCache = new Map();
+function templateSupervisors(tpls) {
+  const out = new Map();
+  for (const [key, t] of tpls) {
+    if (!supCache.has(t.stored_name)) { try { supCache.set(t.stored_name, templateSupervisor(fs.readFileSync(storedPath(t.stored_name)))); } catch { supCache.set(t.stored_name, ''); } }
+    out.set(key, supCache.get(t.stored_name));
+  }
+  return out;
+}
+
+// اسم رئيس الفريق المشرف لمنطقة (يُكتب في كل مستخلصاتها)
+router.post('/admin/cases/supervisor', (req, res) => {
+  const period = pickPeriod(str(req.body.period, 7));
+  const region = REGIONS.find((r) => r.key === str(req.body.region, 20));
+  const t = region && templates().get(region.key);
+  if (!t) { flash(req, 'error', 'ارفعي نموذج المنطقة أولاً'); return res.redirect(back(period) + '#templates'); }
+  const name = str(req.body.supervisor, 80).replace(/\s+/g, ' ') || null;
+  q.run('UPDATE case_templates SET supervisor = ? WHERE region_key = ?', name, region.key);
+  audit(req, { action: 'cases_template', entityType: 'cases', summary: `رئيس الفريق المشرف في ${region.title}: ${name || 'كما في النموذج'}` });
+  flash(req, 'success', `تم حفظ رئيس الفريق المشرف في ${region.title}: ${name || 'كما في النموذج'}`);
+  res.redirect(back(period) + '#templates');
+});
 const intOrNull = (v) => { const t = String(v ?? '').replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).trim(); return /^\d+$/.test(t) ? Number(t) : null; };
 
 router.post('/admin/cases/extract', (req, res) => {

@@ -248,9 +248,9 @@
 
 <div class="card" id="templates" data-collapsible>
   <h2><%- icon('file') %> نماذج المستخلصات (Word)</h2>
-  <p class="muted small">ارفعي مستخلص شهر سابق لكل منطقة مرة وحدة (تقدرين ترفعين الـ13 ملف دفعة وحدة). النظام يحافظ على شكل الملف كما هو، ويغيّر فقط: رقم التقرير وتاريخه، والفترة، وأيام البالغين والأطفال، وتاريخ الاعتمادات. رقم التقرير يزيد واحد كل شهر بعد شهر النموذج.</p>
+  <p class="muted small">ارفعي مستخلص شهر سابق لكل منطقة مرة وحدة (تقدرين ترفعين الـ13 ملف دفعة وحدة). النظام يحافظ على شكل الملف كما هو، ويغيّر فقط: رقم التقرير وتاريخه، والفترة، وأيام البالغين والأطفال، وتاريخ الاعتمادات، والمؤشرات (فارغة إلا إذا كتبتِ قيمتها للشهر). صور التوقيع المنقولة من النموذج تُزال، فيخرج المستخلص غير موقّع. رقم التقرير يزيد واحد كل شهر بعد شهر النموذج. اكتبي اسم رئيس الفريق المشرف إذا اختلف عن المكتوب في النموذج (الرمادي).</p>
   <div class="table-scroll"><table class="table">
-    <thead><tr><th>المنطقة</th><th>الدور</th><th>النموذج</th><th>رقم التقرير في النموذج</th><th>رقمه لشهر <%= fmtPeriod(period) %></th></tr></thead>
+    <thead><tr><th>المنطقة</th><th>الدور</th><th>النموذج</th><th>رقم التقرير في النموذج</th><th>رقمه لشهر <%= fmtPeriod(period) %></th><th>رئيس الفريق المشرف</th></tr></thead>
     <tbody>
     <% regions.forEach(function (r) { const t = tpls.get(r.key); %>
       <tr>
@@ -258,6 +258,13 @@
         <td class="small"><%= t ? t.original_name : '—' %></td>
         <td><%= t && t.report_no ? `${t.report_no} (${fmtPeriod(t.period)})` : '—' %></td>
         <td><% if (t && t.report_no && t.period) { const [y1, m1] = t.period.split('-').map(Number), [y2, m2] = period.split('-').map(Number); %><%= t.report_no + (y2 * 12 + m2) - (y1 * 12 + m1) %><% } else { %>—<% } %></td>
+        <td><% if (t) { %>
+          <form method="post" action="/admin/cases/supervisor" class="inline-form">
+            <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="period" value="<%= period %>"><input type="hidden" name="region" value="<%= r.key %>">
+            <input name="supervisor" value="<%= t.supervisor || '' %>" placeholder="<%= supervisors.get(r.key) || 'كما في النموذج' %>" maxlength="80" size="14" aria-label="رئيس الفريق المشرف في <%= r.title %>">
+            <button class="btn btn-sm btn-ghost" type="submit" title="حفظ"><%- icon('check') %></button>
+          </form>
+        <% } else { %>—<% } %></td>
       </tr>
     <% }) %>
     </tbody>

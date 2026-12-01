@@ -123,7 +123,7 @@ function fillRows(xml, rules) {
     for (const rule of rules) {
       if (rule.row && !texts.some((t) => rule.row.test(t))) continue;
       if (rule.lastCell) { edits.set(tcs.length - 1, rule.value); hits.add(rule.id); continue; }
-      const i = texts.findIndex((t) => t === rule.after);
+      const i = texts.findIndex((t) => (rule.afterRe ? rule.afterRe.test(t) : t === rule.after));
       if (i < 0) continue;
       let j = i + 1;
       for (let k = i + 1; k < texts.length; k++) {
@@ -161,7 +161,32 @@ export function readExtractTemplate(buf) {
  * يملأ مستخلص منطقة. reportDate (YYYY-MM-DD) اختياري: الافتراضي أول الشهر التالي.
  * ind1/ind2: خانتا المؤشرات (بقاء الحالات أكثر من أسبوعين، تأخر المتعاقد)، و note: ملاحظات تُطبع آخر المستخلص.
  */
-export function fillExtract(buf, { period, reportNo, adult, child, reportDate: rd = null, ind1 = '', ind2 = '', note = '' }) {
+/** صف الاعتمادات (مدير المشروع / رئيس الفريق): تُزال صور التوقيع المنقولة من النموذج، فيخرج المستخلص غير موقّع */
+const SIGN_ROW = /^(مدير المشروع|رئيس الفريق)/;
+function stripSignatures(xml) {
+  return xml.replace(TR_RE, (tr) => {
+    if (/<w:tbl[ >]/.test(tr) || !(tr.match(TC_RE) || []).map(tText).some((t) => SIGN_ROW.test(t))) return tr;
+    return tr
+      .replace(/<mc:AlternateContent>[\s\S]*?<\/mc:AlternateContent>/g, (m) => (/<w:drawing|<w:pict|<v:/.test(m) ? '' : m))
+      .replace(/<w:drawing>[\s\S]*?<\/w:drawing>/g, '')
+      .replace(/<w:pict(?:\s[^>]*)?>[\s\S]*?<\/w:pict>/g, '')
+      .replace(/<w:object(?:\s[^>]*)?>[\s\S]*?<\/w:object>/g, '');
+  });
+}
+
+/** اسم رئيس الفريق المشرف كما هو في النموذج */
+export function templateSupervisor(buf) {
+  const doc = CFB.find(CFB.read(buf, { type: 'buffer' }), '/word/document.xml');
+  const xml = doc ? Buffer.from(doc.content).toString('utf8') : '';
+  for (const tr of xml.match(TR_RE) || []) {
+    const texts = (tr.match(TC_RE) || []).map(tText);
+    const i = texts.findIndex((t) => /^رئيس الفريق/.test(t));
+    if (i >= 0) return texts.slice(i + 1).find((t) => t && !LABELS.includes(t)) || '';
+  }
+  return '';
+}
+
+export function fillExtract(buf, { period, reportNo, adult, child, reportDate: rd = null, ind1 = '', ind2 = '', note = '', supervisor = '' }) {
   const { start, end, y, m } = monthBounds(period);
   const reportDate = /^\d{4}-\d{2}-\d{2}$/.test(rd || '')
     ? `${Number(rd.slice(8, 10))}/${Number(rd.slice(5, 7))}/${rd.slice(0, 4)}`
@@ -179,12 +204,15 @@ export function fillExtract(buf, { period, reportNo, adult, child, reportDate: r
     { id: 'adult', row: /للبالغين/, lastCell: true, value: String(adult) },
     { id: 'child', row: /للأطفال|للاطفال/, lastCell: true, value: String(child) },
     { id: 'sign', row: /^(مدير المشروع|رئيس الفريق)/, after: 'التاريخ', value: reportDate },
-    ...(String(ind1 ?? '') !== '' ? [{ id: 'ind1', row: /بقاء الحالات/, lastCell: true, value: String(ind1) }] : []),
-    ...(String(ind2 ?? '') !== '' ? [{ id: 'ind2', row: /تأخر المتعاقد/, lastCell: true, value: String(ind2) }] : []),
+    // المؤشرات: قيمة الشهر إن كُتبت، وإلا فارغة (لا يُنقل رقم النموذج)
+    { id: 'ind1', row: /بقاء الحالات/, lastCell: true, value: String(ind1 ?? '') },
+    { id: 'ind2', row: /تأخر المتعاقد/, lastCell: true, value: String(ind2 ?? '') },
+    ...(supervisor ? [{ id: 'sup', row: /^رئيس الفريق/, afterRe: /^رئيس الفريق/, value: supervisor }] : []),
   ]);
   const missing = ['no', 'date', 'from', 'to', 'adult', 'child'].filter((k) => !hits.has(k));
   if (missing.length) throw new Error('نموذج المستخلص لا يحتوي الخانات المتوقعة (رقم التقرير، الفترة، أيام البالغين والأطفال)');
-  entry.content = Buffer.from(note ? addNote(out, note) : out, 'utf8');
+  const clean = stripSignatures(out);
+  entry.content = Buffer.from(note ? addNote(clean, note) : clean, 'utf8');
   return Buffer.from(CFB.write(cfb, { type: 'buffer', fileType: 'zip', compression: true }));
 }
 
