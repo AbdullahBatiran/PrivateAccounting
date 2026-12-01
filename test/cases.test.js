@@ -7,6 +7,8 @@ import path from 'node:path';
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'acct-cases-test-'));
 process.env.DATA_DIR = dataDir;
+const desk = fs.mkdtempSync(path.join(os.tmpdir(), 'acct-cases-desk-'));
+process.env.MONTHLY_DIR = desk;
 process.env.APP_TZ = 'UTC';
 const YEAR = new Date().getUTCFullYear();
 process.env.APP_START_YEAR = String(YEAR);
@@ -263,6 +265,32 @@ test('صفحة تقارير الحالات: رفع، ربط مدينة، نما�
   assert.ok(names.includes('المستخلصات/مستخلص شهر أكتوبر منطقة عسير.docx'));
   assert.ok(names.includes('ملاحظات.txt')); // باقي المناطق بدون نموذج
   assert.ok(!names.some((n) => n.includes('(حائل)'))); // دار بدون حالات: في الفاتورة فقط
+  // منطقة بدون حالات: لا مستخلص حتى مع وجود نموذج لها
+  await req('POST', '/admin/cases/templates', form({ period: P }, [{ field: 'files', data: extractTemplate(), name: 'مستخلص شهر أكتوبر منطقة حائل.docx' }]));
+  r = await req('GET', `/admin/cases/download?period=${P}`);
+  assert.ok(!r.buf.includes(Buffer.from('مستخلص شهر أكتوبر منطقة حائل')));
+  assert.ok(r.buf.includes(Buffer.from('مستخلص شهر أكتوبر منطقة عسير')));
+  r = await req('GET', `/admin/cases/extract?period=${P}&region=hail`);
+  assert.equal(r.status, 302);
+  assert.match((await req('GET', `/admin/cases?period=${P}`)).text, /منطقة حائل<\/b> <span class="muted small">— لا توجد حالات هذا الشهر/);
+
+  // حفظ في سطح المكتب: يستخدم مجلد الشهر الموجود (10أكتوبر) وينشئ "فواتير أكتوبر" وتوضع الملفات فيه مباشرة
+  fs.mkdirSync(path.join(desk, '2026', '10أكتوبر', 'رواتب أكتوبر'), { recursive: true });
+  const target = path.join(desk, '2026', '10أكتوبر', 'فواتير أكتوبر');
+  r = await req('GET', `/admin/cases?period=${P}`);
+  assert.match(r.text, /حفظ في سطح المكتب \(فواتير أكتوبر\)/);
+  r = await req('POST', '/admin/cases/save-desktop', { period: P });
+  assert.equal(r.status, 302);
+  const saved = fs.readdirSync(target);
+  for (const n of ['فاتورة شهر أكتوبر- جميع المدن.xlsx', 'تقرير بيان حالات أكتوبر (جدة).xlsx', 'مستخلص شهر أكتوبر منطقة عسير.docx']) assert.ok(saved.includes(n), saved.join(','));
+  // ملف المشرفة بنفس الاسم: يُستبدل وتُحفظ نسخته داخل النظام، وملفاتها الأخرى لا تُمس
+  fs.writeFileSync(path.join(target, 'فاتورة شهر أكتوبر- جميع المدن.xlsx'), 'قديم');
+  fs.writeFileSync(path.join(target, 'مستخلص شهر أكتوبر منطقة عسير.pdf'), 'pdf');
+  await req('POST', '/admin/cases/save-desktop', { period: P });
+  assert.notEqual(fs.readFileSync(path.join(target, 'فاتورة شهر أكتوبر- جميع المدن.xlsx'), 'utf8'), 'قديم');
+  assert.equal(fs.readFileSync(path.join(target, 'مستخلص شهر أكتوبر منطقة عسير.pdf'), 'utf8'), 'pdf');
+  const kept = path.join(dataDir, 'backups', 'desktop-replaced');
+  assert.equal(fs.readFileSync(path.join(kept, fs.readdirSync(kept)[0], 'فاتورة شهر أكتوبر- جميع المدن.xlsx'), 'utf8'), 'قديم');
   const audits = db.prepare("SELECT action FROM audit_log WHERE action LIKE 'cases_%'").all().map((a) => a.action);
   assert.deepEqual([...new Set(audits)].sort(), ['cases_alias', 'cases_download', 'cases_extract', 'cases_fix', 'cases_template', 'cases_upload']);
 });

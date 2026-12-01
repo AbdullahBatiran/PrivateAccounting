@@ -83,6 +83,7 @@ router.get('/admin/cases', (req, res) => {
     extracts: extractEdits(period), reportNoFor,
     fixes: [...loadFixes().values()].sort((a, b) => b.updated_at.localeCompare(a.updated_at)), isoDay,
     fmtDay, fmtPeriod, fmtDateTime, monthName: MONTHS_AR[Number(period.slice(5)) - 1],
+    ...(config.monthlyDir ? (() => { const d = monthFolder(period); return { desktopPath: path.relative(config.monthlyDir, d), desktopFolder: path.basename(d) }; })() : { desktopPath: '', desktopFolder: '' }),
   });
 });
 
@@ -237,30 +238,77 @@ router.post('/admin/cases/templates', (req, res) => {
 // ---------- تنزيل الملفات ----------
 const safeSeg = (s) => String(s).replace(/[\\/:*?"<>|]/g, '_');
 
-router.get('/admin/cases/download', (req, res) => {
-  const period = pickPeriod(str(req.query.period, 7));
-  const up = activeUpload(period);
-  if (!up) { flash(req, 'error', 'ارفعي ملف بيان الدور لهذا الشهر أولاً'); return res.redirect(back(period)); }
+/** ملفات الشهر كاملة: تقرير كل دار، وفاتورة جميع المدن، ومستخلص كل منطقة. dir: المجلد داخل الملف المضغوط */
+function monthFiles(up, period, override) {
   const { report } = loadReport(up, period);
   const month = monthBounds(period).name;
-  const override = Number(str(req.query.no, 6)) || null;
   const tpls = templates();
   const parts = [];
   for (const d of report.dars) {
     if (!d.lines.length) continue; // دار بدون حالات: تظهر في الفاتورة فقط
-    parts.push({ name: `تقارير بيان الحالات/تقرير بيان حالات ${month} (${safeSeg(d.dar)}).xlsx`, buf: darReportXlsx(d, period) });
+    parts.push({ dir: 'تقارير بيان الحالات', name: `تقرير بيان حالات ${month} (${safeSeg(d.dar)}).xlsx`, buf: darReportXlsx(d, period) });
   }
-  parts.push({ name: `فاتورة شهر ${month}- جميع المدن.xlsx`, buf: invoiceXlsx(report) });
+  parts.push({ dir: '', name: `فاتورة شهر ${month}- جميع المدن.xlsx`, buf: invoiceXlsx(report) });
   const missing = [];
   const edits = extractEdits(period);
   for (const r of report.regions) {
+    if (r.empty) continue; // لا حالات: في فاتورة جميع المدن فقط
     const t = tpls.get(r.key);
     if (!t) { missing.push(r.title); continue; }
     try {
       const buf = fillExtract(fs.readFileSync(storedPath(t.stored_name)), extractValues(r, period, t, edits.get(r.key), override));
-      parts.push({ name: `المستخلصات/مستخلص شهر ${month} ${safeSeg(r.title)}.docx`, buf });
-    } catch (e) { missing.push(`${r.title} (${e.message})`); }
+      parts.push({ dir: 'المستخلصات', name: `مستخلص شهر ${month} ${safeSeg(r.title)}.docx`, buf });
+    } catch (e) { missing.push(`${r.title} (${e.code === 'ENOENT' ? 'ملف النموذج مفقود: أعيدي رفعه' : e.message})`); }
   }
+  return { parts, missing, month };
+}
+
+/** مجلد فواتير الشهر على سطح المكتب: <السنة>\<رقم الشهر><اسمه>\فواتير <الشهر> (يُستخدم الموجود إن وُجد) */
+function monthFolder(period) {
+  const [y, m] = period.split('-');
+  const name = monthBounds(period).name;
+  const yearDir = path.join(config.monthlyDir, y);
+  const dirs = (d) => { try { return fs.readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name); } catch { return []; } };
+  const monthName = dirs(yearDir).find((n) => new RegExp(`^0?${Number(m)}(?!\\d)`).test(n.trim()) || n.includes(name)) || `${Number(m)}${name}`;
+  const monthDir = path.join(yearDir, monthName);
+  const inv = dirs(monthDir).find((n) => n.includes('فواتير')) || `فواتير ${name}`;
+  return path.join(monthDir, inv);
+}
+
+// حفظ ملفات الشهر في مجلد "فواتير الشهر" على سطح المكتب (كما ترتبها المشرفة كل شهر)
+router.post('/admin/cases/save-desktop', (req, res) => {
+  const period = pickPeriod(str(req.body.period, 7));
+  const up = activeUpload(period);
+  if (!up) { flash(req, 'error', 'ارفعي ملف بيان الدور لهذا الشهر أولاً'); return res.redirect(back(period)); }
+  if (!config.monthlyDir) { flash(req, 'error', 'لم يُحدد مجلد سطح المكتب في إعدادات النظام (MONTHLY_DIR)'); return res.redirect(back(period)); }
+  const { parts, missing } = monthFiles(up, period, Number(str(req.body.no, 6)) || null);
+  const dir = monthFolder(period);
+  fs.mkdirSync(dir, { recursive: true });
+  // الملف الموجود بنفس الاسم يُحفظ نسخة منه داخل النظام قبل استبداله
+  const keep = path.join(config.dataDir, 'backups', 'desktop-replaced', new Date().toISOString().replace(/[:.]/g, '-'));
+  let replaced = 0;
+  for (const p of parts) {
+    const target = path.join(dir, p.name);
+    if (fs.existsSync(target)) {
+      if (fs.readFileSync(target).equals(p.buf)) continue;
+      fs.mkdirSync(keep, { recursive: true }); fs.copyFileSync(target, path.join(keep, p.name)); replaced++;
+    }
+    fs.writeFileSync(target, p.buf);
+  }
+  audit(req, { action: 'cases_download', entityType: 'cases', entityId: up.id, summary: `حفظ تقارير الحالات لشهر ${fmtPeriod(period)} في سطح المكتب: ${dir}` });
+  flash(req, 'success', `تم حفظ ${parts.length} ملف في: ${dir}${replaced ? ` (استُبدل ${replaced} ملف قديم بنفس الاسم، ونسخته محفوظة في النظام)` : ''}`);
+  if (missing.length) flash(req, 'error', `مستخلصات لم تُجهز لعدم وجود نموذج لها: ${missing.join('، ')}`);
+  res.redirect(back(period));
+});
+
+router.get('/admin/cases/download', (req, res) => {
+  const period = pickPeriod(str(req.query.period, 7));
+  const up = activeUpload(period);
+  if (!up) { flash(req, 'error', 'ارفعي ملف بيان الدور لهذا الشهر أولاً'); return res.redirect(back(period)); }
+  const override = Number(str(req.query.no, 6)) || null;
+  const built = monthFiles(up, period, override);
+  const parts = built.parts.map((p) => ({ name: p.dir ? `${p.dir}/${p.name}` : p.name, buf: p.buf }));
+  const { missing } = built;
   if (missing.length) parts.push({ name: 'ملاحظات.txt', buf: Buffer.from(`﻿مستخلصات لم تُجهز لعدم وجود نموذج لها:\r\n${missing.join('\r\n')}\r\n`, 'utf8') });
   audit(req, { action: 'cases_download', entityType: 'cases', entityId: up.id, summary: `تنزيل تقارير الحالات لشهر ${fmtPeriod(period)}`, details: { ...(override ? { 'رقم التقرير': override } : {}) } });
   res.set({ 'Content-Type': 'application/zip', 'Content-Disposition': contentDisposition('attachment', `تقارير الحالات - ${fmtPeriod(period)}.zip`) });
@@ -352,6 +400,7 @@ router.get('/admin/cases/extract', (req, res) => {
   const t = region && templates().get(region.key);
   if (!up || !t) { flash(req, 'error', 'ارفعي بيان الدور ونموذج المستخلص أولاً'); return res.redirect(back(period) + '#extracts'); }
   const r = loadReport(up, period).report.regions.find((x) => x.key === region.key);
+  if (r.empty) { flash(req, 'error', `${region.title} ليس فيها حالات هذا الشهر، فلا يُعد لها مستخلص`); return res.redirect(back(period) + '#extracts'); }
   const buf = fillExtract(fs.readFileSync(storedPath(t.stored_name)), extractValues(r, period, t, extractEdits(period).get(region.key)));
   res.set({ 'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     'Content-Disposition': contentDisposition('attachment', `مستخلص شهر ${monthBounds(period).name} ${region.title}.docx`) });

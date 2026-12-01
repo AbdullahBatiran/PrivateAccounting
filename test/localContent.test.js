@@ -7,6 +7,7 @@ import path from 'node:path';
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'acct-lc-test-'));
 process.env.DATA_DIR = dataDir;
+process.env.MONTHLY_DIR = path.join(dataDir, 'desktop'); // لا يُكتب على سطح المكتب الحقيقي
 process.env.APP_TZ = 'UTC';
 const YEAR = new Date().getUTCFullYear();
 process.env.APP_START_YEAR = String(YEAR);

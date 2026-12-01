@@ -51,6 +51,7 @@ await new Promise((r) => fake.listen(0, r));
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'acct-qoyod-test-'));
 process.env.DATA_DIR = dataDir;
+process.env.MONTHLY_DIR = path.join(dataDir, 'desktop'); // لا يُكتب على سطح المكتب الحقيقي
 process.env.APP_TZ = 'UTC';
 const YEAR = new Date().getUTCFullYear();
 process.env.APP_START_YEAR = String(YEAR);

@@ -2,7 +2,7 @@
 // والمبلغ بدون الضريبة إن كانت الفاتورة ضريبية (من قراءة الفواتير / تقرير الضريبة)، وإلا المبلغ كاملاً
 import { q } from './db.js';
 import { reportRows, branchKind } from './expenses.js';
-import { readsForSubmission } from './invoices.js';
+import { readsForSubmission, custodySheet } from './invoices.js';
 
 /** أوراق الملف بنفس أسمائها وترتيبها */
 export const SHEETS = [
@@ -59,11 +59,11 @@ export function localContent(year) {
     const text = `${r.name} ${r.reason || ''} ${r.payee || ''}`;
     // العهدة: فواتيرها المقروءة سطراً سطراً، وإلا مبلغ العهدة كاملاً
     if (kind === 'custody' || /عهد/.test(type)) {
-      const t = r.invoiceId ? taxReads(r.invoiceId) : { read: false, items: [] };
-      const items = t.items.filter((x) => x.kind === 'invoice' || x.kind === 'expense_record');
+      // فواتير العهدة المقروءة بعد استبعاد غير الضريبية الزائدة على مبلغ العهدة
+      const items = r.invoiceId ? custodySheet({ id: r.invoiceId, amount: r.amount }, { custody: true }).rows : [];
       if (items.length) {
-        items.forEach((x, i) => push({
-          key: `custody:${r.id}:${i}`, sheet: 'custody', supplier: x.supplier_name || x.description || 'محضر صرف',
+        items.forEach((x) => push({
+          key: `custody:${r.id}:${x.readId}:${x.idx}`, sheet: 'custody', supplier: x.supplier_name || x.description || 'محضر صرف',
           kind: guessKind(`${x.supplier_name} ${x.description}`), gross: x.total, vat: x.tax ? x.vat : 0,
           amount: r2(x.tax ? x.total - x.vat : x.total), date: x.date || r.date, extra: `عهدة ${r.payee || ''} — ${r.city}`.trim(),
           notes: x.kind === 'expense_record' ? 'محضر صرف' : x.tax ? 'فاتورة ضريبية (بدون الضريبة)' : '', source: { expense: r.id },

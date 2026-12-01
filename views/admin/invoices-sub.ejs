@@ -26,6 +26,7 @@
   <div class="stat"><div class="stat-n"><%= fmtAmount(sheet.summary.records) %></div><div class="stat-l">محاضر الصرف (<%= sheet.summary.recordCount %>)</div></div>
   <div class="stat"><div class="stat-n"><%= fmtAmount(sheet.summary.vat) %></div><div class="stat-l">ضريبة الفواتير الضريبية (<%= sheet.summary.taxCount %>)</div></div>
   <div class="stat <%= sheet.summary.remaining < 0 ? 'warn' : '' %>"><div class="stat-n" dir="ltr"><%= fmtAmount(sheet.summary.remaining) %></div><div class="stat-l"><%= sheet.summary.remaining < 0 ? 'زاد المصروف على العهدة' : 'المتبقي من العهدة' %></div></div>
+  <% if (sheet.summary.excludedCount) { %><div class="stat warn"><div class="stat-n"><a href="#excluded"><%= fmtAmount(sheet.summary.excludedTotal) %></a></div><div class="stat-l">غير ضريبية مستبعدة لتجاوز العهدة (<%= sheet.summary.excludedCount %>)</div></div><% } %>
 </div>
 
 <div class="card">
@@ -86,6 +87,21 @@
         <td class="small"><%= x.kind === 'expense_record' ? 'محضر صرف' : x.tax ? 'ضريبية' : 'غير ضريبية' %><% if (x.kind === 'invoice' && !x.tax) { %><br><span class="muted"><%= nonTaxReason(x) %></span><% } %></td>
         <td><%= x.page %></td><td class="small"><%= x.notes %></td>
       </tr>
+    <% }) %>
+    </tbody>
+  </table></div>
+</div>
+<% } %>
+
+<% if (sheet.excluded.length) { %>
+<div class="card" id="excluded" data-collapsible>
+  <h2><%- icon('x') %> فواتير غير ضريبية مستبعدة — <%= fmtAmount(sheet.summary.excludedTotal) %> <span class="muted small">(<%= sheet.excluded.length %>)</span></h2>
+  <p class="muted small">زادت فواتير العهدة على مبلغها، فاستُبعدت هذه الفواتير غير الضريبية حتى لا يتجاوز المصروف مبلغ العهدة (أقل مجموع يغطي الزيادة). لا تدخل مجموع العهدة ولا ملف Excel ولا المحتوى المحلي، وتبقى في الملف كما هي. إذا صُححت أي قراءة يُعاد الحساب تلقائياً.</p>
+  <div class="table-scroll"><table class="table">
+    <thead><tr><th>التاريخ</th><th>الشركة</th><th>رقم الفاتورة</th><th>الوصف</th><th>الإجمالي</th><th>السبب</th><th>صفحة</th></tr></thead>
+    <tbody>
+    <% sheet.excluded.forEach(function (x) { %>
+      <tr><td dir="ltr"><%= x.date %></td><td><%= x.supplier_name %></td><td dir="ltr"><%= x.invoice_no %></td><td><%= x.description %></td><td><b><%= fmtAmount(x.total) %></b></td><td class="small muted"><%= nonTaxReason(x) %></td><td><%= x.page %></td></tr>
     <% }) %>
     </tbody>
   </table></div>

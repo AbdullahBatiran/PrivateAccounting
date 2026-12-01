@@ -128,12 +128,19 @@
   <div class="card">
     <div class="card-head">
       <h2><%- icon('excel') %> الأيام لكل منطقة ودار</h2>
-      <form method="get" action="/admin/cases/download" class="inline-form">
-        <input type="hidden" name="period" value="<%= period %>">
-        <button class="btn btn-primary" type="submit"><%- icon('zip') %> تنزيل التقارير</button>
-      </form>
+      <div class="head-actions">
+        <form method="post" action="/admin/cases/save-desktop" class="inline-form">
+          <input type="hidden" name="_csrf" value="<%= csrf %>">
+          <input type="hidden" name="period" value="<%= period %>">
+          <button class="btn btn-primary" type="submit"><%- icon('folder') %> حفظ في سطح المكتب (<%= desktopFolder || 'فواتير الشهر' %>)</button>
+        </form>
+        <form method="get" action="/admin/cases/download" class="inline-form">
+          <input type="hidden" name="period" value="<%= period %>">
+          <button class="btn btn-ghost" type="submit"><%- icon('zip') %> تنزيل ملف مضغوط</button>
+        </form>
+      </div>
     </div>
-    <p class="muted small">التنزيل ملف مضغوط فيه: تقرير بيان حالات لكل دار فيها حالات، وفاتورة جميع المدن، ومستخلص Word لكل منطقة.</p>
+    <p class="muted small">التقارير كاملة: تقرير بيان حالات لكل دار فيها حالات، وفاتورة جميع المدن، ومستخلص Word لكل منطقة. <b>حفظ في سطح المكتب</b> يضعها كلها مرة وحدة في مجلد <span dir="ltr"><%= desktopPath || '' %></span> بجانب ملفاتك (ينشئ المجلد إن لم يوجد).</p>
     <div class="table-scroll"><table class="table">
       <thead><tr><th>المنطقة</th><th>الدار</th><th>إقامات</th><th>أيام البالغين</th><th>أيام الأطفال</th><th>أصفر</th><th></th></tr></thead>
       <tbody>
@@ -162,6 +169,7 @@
     </form>
     <p class="muted small">افتحي أي منطقة لتعديل أرقام مستخلصها لهذا الشهر أو إضافة ملاحظات. الأرقام المكتوبة هي المحسوبة من الشيت، غيّري أي رقم واضغطي حفظ. "الملاحظات في المستخلص" تنطبع في آخر ملف Word، و"الملاحظة الداخلية" تبقى في النظام بس.</p>
     <% report.regions.forEach(function (r) { const e = extracts.get(r.key); const t = tpls.get(r.key); const autoNo = t ? reportNoFor(t, period) : null; const { y, m } = { y: Number(period.slice(0, 4)), m: Number(period.slice(5)) }; const defDate = `${m === 12 ? y + 1 : y}/${String(m === 12 ? 1 : m + 1).padStart(2, '0')}/01`; const edited = e && (e.adult != null || e.child != null || e.report_no != null || e.report_date || e.ind1 || e.ind2); const ph = 'سنة‎/‎شهر‎/‎يوم'; %>
+    <% if (r.empty) { %><div class="extract-item extract-empty"><b><%= r.title %></b> <span class="muted small">— لا توجد حالات هذا الشهر: لا يُعد لها مستخلص ولا تقرير دار، وتظهر في فاتورة جميع المدن فقط.</span></div><% return; } %>
     <details class="extract-item" <%= edited || (e && (e.note || e.internal_note)) ? '' : '' %>>
       <summary>
         <b><%= r.title %></b>

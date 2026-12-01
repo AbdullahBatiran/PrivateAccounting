@@ -7,6 +7,7 @@ import path from 'node:path';
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'acct-inv-test-'));
 process.env.DATA_DIR = dataDir;
+process.env.MONTHLY_DIR = path.join(dataDir, 'desktop'); // لا يُكتب على سطح المكتب الحقيقي
 process.env.APP_TZ = 'UTC';
 process.env.ANTHROPIC_API_KEY = 'test-key-not-used'; // القارئ الحقيقي مستبدل بقارئ وهمي
 const now = new Date();
@@ -266,4 +267,18 @@ test('تقرير الضريبة بنفس نموذج الجمعية بعد رفع
   assert.equal(ws.B6.v, '263');
   assert.equal(ws.D6.v, 'مكتبة المداد');
   assert.equal(ws.H6.v, 2.61);
+});
+
+test('العهدة: إذا زادت الفواتير على مبلغ العهدة تُستبعد فواتير غير ضريبية بأقل مجموع يغطي الزيادة', async () => {
+  const { overCustody } = await import('../src/invoices.js');
+  const inv = (total, tax, date = '2026-10-01') => ({ kind: 'invoice', total, tax, date });
+  const items = [inv(500, true), inv(30, false), inv(47, false, '2026-10-05'), inv(25, false, '2026-10-09'), { kind: 'expense_record', total: 100 }, inv(60, false)];
+  // المصروف 762 والعهدة 700: الزيادة 62، وأقل مجموع غير ضريبي يغطيها 47+25=72
+  let ex = overCustody(items, 700);
+  assert.deepEqual([...ex].map((x) => x.total).sort((a, b) => a - b), [25, 47]);
+  assert.ok(![...ex].some((x) => x.tax || x.kind !== 'invoice'));
+  assert.equal(overCustody(items, 800).size, 0); // لم يتجاوز
+  assert.equal(overCustody(items, 0).size, 0); // بدون مبلغ عهدة
+  // الفواتير غير الضريبية كلها لا تكفي: تُستبعد كلها
+  assert.equal(overCustody(items, 300).size, 4);
 });

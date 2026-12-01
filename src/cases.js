@@ -288,7 +288,8 @@ export function monthReport(parsed, period) {
   });
   const regions = REGIONS.map((r) => {
     const ds = dars.filter((d) => r.dars.includes(d.dar));
-    return { ...r, adult: ds.reduce((s, d) => s + d.adult, 0), child: ds.reduce((s, d) => s + d.child, 0) };
+    // منطقة بدون حالات هذا الشهر: لا تقارير دور ولا مستخلص، تظهر في فاتورة جميع المدن فقط
+    return { ...r, adult: ds.reduce((s, d) => s + d.adult, 0), child: ds.reduce((s, d) => s + d.child, 0), empty: ds.every((d) => !d.lines.length) };
   });
   const problems = parsed.problems.filter((p) => !p.dar || DARS.includes(p.dar));
   return { period, dars, regions, unknown: [...unknown.values()], problems };

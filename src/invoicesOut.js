@@ -68,7 +68,25 @@ export function custodyXlsx(sub, sheet) {
     sm.set(4 + i + (i >= 1 ? 1 : 0), 1, { v: label, s: i >= 4 ? S.total : S.name }, 24);
     sm.set(4 + i + (i >= 1 ? 1 : 0), 2, { ...val, s: i >= 4 ? S.moneyT : S.money });
   });
-  return buildXlsx([sh, sm]);
+  if (!sheet.excluded?.length) return buildXlsx([sh, sm]);
+  // الفواتير غير الضريبية المستبعدة لتجاوز مبلغ العهدة
+  sm.set(12, 1, { v: `فواتير غير ضريبية مستبعدة لتجاوز العهدة (${sheet.excluded.length}) — في ورقة "المستبعدة"`, s: S.name }, 24);
+  sm.set(12, 2, { v: sheet.summary.excludedTotal, s: S.moneyY });
+  const ex = newSheet('المستبعدة', [2, 12, 28, 17, 22, 12, 34, 7]);
+  ex.set(2, 1, { v: 'فواتير غير ضريبية مستبعدة: زاد المصروف على مبلغ العهدة', s: S.title }, 24);
+  for (let c = 2; c <= 7; c++) ex.set(2, c, { s: S.title });
+  ex.merges.push('B2:H3');
+  ['التاريخ', 'اسم الشركة', 'رقم الفاتورة', 'الوصف', 'الإجمالي', 'السبب', 'الصفحة'].forEach((t, i) => ex.set(5, 1 + i, { v: t, s: S.head }, 26));
+  let k = 6;
+  for (const x of sheet.excluded) {
+    const d = serial(x.date);
+    ex.set(k, 1, d ? { v: d, s: S.date } : { v: '', s: S.cell }, 22);
+    ex.set(k, 2, { v: x.supplier_name, s: S.cell }); ex.set(k, 3, { v: x.invoice_no, s: S.cell }); ex.set(k, 4, { v: x.description, s: S.cell });
+    ex.set(k, 5, { v: x.total, s: S.money }); ex.set(k, 6, { v: nonTaxReason(x), s: S.cell }); ex.set(k, 7, { v: x.page, s: S.cell });
+    k++;
+  }
+  ex.set(k, 4, { v: 'الإجمالي', s: S.total }, 22); ex.set(k, 5, { f: `SUM(F6:F${k - 1})`, v: sheet.summary.excludedTotal, s: S.moneyT });
+  return buildXlsx([sh, sm, ex]);
 }
 
 /**

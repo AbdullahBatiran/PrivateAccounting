@@ -95,25 +95,58 @@ export function resumeQueue() {
 
 // ---------- فرز العهدة ----------
 /** كل البنود المقروءة في الإرسال مرتبة بالتاريخ، مع الملخص */
-export function custodySheet(sub) {
+/**
+ * إذا زادت فواتير العهدة ومحاضرها على مبلغ العهدة تُستبعد فواتير غير ضريبية حتى لا يتجاوز المصروف مبلغ العهدة:
+ * أقل مجموع فواتير غير ضريبية يغطي الزيادة (فيقترب المصروف من مبلغ العهدة)، ويُفضَّل الأحدث تاريخاً.
+ * items: بنود القراءة (invoice / expense_record). يُرجع Set بالبنود المستبعدة.
+ */
+export function overCustody(items, custody) {
+  const cents = (x) => Math.round((Number(x.total) || 0) * 100);
+  const limit = Math.round((Number(custody) || 0) * 100);
+  const spent = items.reduce((s, x) => s + (x.kind === 'invoice' || x.kind === 'expense_record' ? cents(x) : 0), 0);
+  const excess = spent - limit;
+  if (limit <= 0 || excess <= 0) return new Set();
+  const cand = items.filter((x) => x.kind === 'invoice' && !x.tax && cents(x) > 0)
+    .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || (b.page || 0) - (a.page || 0));
+  const all = cand.reduce((s, x) => s + cents(x), 0);
+  if (all <= excess) return new Set(cand); // حتى كلها لا تكفي: تُستبعد كلها
+  // مجموع جزئي: أصغر مجموع ≥ الزيادة. يكفي البحث حتى الزيادة + أكبر فاتورة
+  const N = Math.min(all, excess + Math.max(...cand.map(cents)));
+  const from = new Int32Array(N + 1).fill(-1); from[0] = cand.length; // from[s]: البند الذي وصل للمجموع s أول مرة
+  cand.forEach((x, i) => { const a = cents(x); for (let s = N; s >= a; s--) if (from[s] === -1 && from[s - a] !== -1) from[s] = i; });
+  let s = excess; while (s <= N && from[s] === -1) s++;
+  const out = new Set();
+  while (s > 0) { const i = from[s]; out.add(cand[i]); s -= cents(cand[i]); }
+  return out;
+}
+
+export function custodySheet(sub, { custody: isCustody } = {}) {
   const reads = readsForSubmission(sub.id);
-  const rows = [];
+  let rows = [];
   for (const r of reads) {
     if (r.status !== 'done') continue;
-    for (const it of r.items) {
-      if (it.kind !== 'invoice' && it.kind !== 'expense_record') continue;
-      rows.push({ ...it, file: r.original_name, fileId: r.file_id, readId: r.id });
-    }
+    r.items.forEach((it, idx) => {
+      if (it.kind !== 'invoice' && it.kind !== 'expense_record') return;
+      rows.push({ ...it, idx, file: r.original_name, fileId: r.file_id, readId: r.id });
+    });
   }
   rows.sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999') || a.fileId - b.fileId || a.page - b.page);
+  // العهدة: استبعاد فواتير غير ضريبية إن زاد المصروف على مبلغ العهدة
+  let excluded = [];
+  if (isCustody ?? branchKind({ id: sub.branch_id, name: sub.branch_name || '', city_id: sub.city_id, city_name: sub.city_name || '' }) === 'custody') {
+    const ex = overCustody(rows, sub.amount);
+    excluded = rows.filter((x) => ex.has(x)).map((x) => ({ ...x, excluded: true }));
+    rows = rows.filter((x) => !ex.has(x));
+  }
   const sum = (f) => Math.round(rows.reduce((s, x) => s + f(x), 0) * 100) / 100;
   const invoices = sum((x) => (x.kind === 'invoice' ? x.total : 0));
   const vat = sum((x) => (x.kind === 'invoice' && x.tax ? x.vat : 0));
   const records = sum((x) => (x.kind === 'expense_record' ? x.total : 0));
   const custody = Number(sub.amount) || 0;
+  const excludedTotal = Math.round(excluded.reduce((s, x) => s + x.total, 0) * 100) / 100;
   return {
-    reads, rows,
-    summary: { custody, invoices, vat, records, spent: Math.round((invoices + records) * 100) / 100, remaining: Math.round((custody - invoices - records) * 100) / 100,
+    reads, rows, excluded,
+    summary: { custody, invoices, vat, records, excludedTotal, excludedCount: excluded.length, spent: Math.round((invoices + records) * 100) / 100, remaining: Math.round((custody - invoices - records) * 100) / 100,
       taxCount: rows.filter((x) => x.tax).length, nonTaxCount: rows.filter((x) => x.kind === 'invoice' && !x.tax).length, recordCount: rows.filter((x) => x.kind === 'expense_record').length },
     pending: reads.filter((r) => r.readable && (r.status === 'queued' || r.status === 'running')).length,
   };
@@ -126,8 +159,8 @@ export const quarterOf = (date) => Math.floor((Number(date.slice(5, 7)) - 1) / 3
 /** كل الفواتير المقروءة من رفعات غير محذوفة، مع مصدرها */
 function allInvoiceItems() {
   const reads = q.all(
-    `SELECT r.id, r.items_json, r.nontax_ack_at, r.file_id, f.original_name, s.id AS submission_id, s.period, s.expense_date,
-            b.name AS branch_name, c.name AS city_name
+    `SELECT r.id, r.items_json, r.nontax_ack_at, r.file_id, f.original_name, s.id AS submission_id, s.period, s.expense_date, s.amount,
+            b.id AS branch_id, b.name AS branch_name, b.city_id, c.name AS city_name
        FROM invoice_reads r
        JOIN files f ON f.id = r.file_id AND f.status = 'active'
        JOIN submissions s ON s.id = r.submission_id AND s.deleted_at IS NULL
@@ -135,9 +168,19 @@ function allInvoiceItems() {
       WHERE r.status = 'done' AND r.id = (SELECT MAX(id) FROM invoice_reads WHERE file_id = r.file_id)`,
   );
   const out = [];
-  for (const r of reads) {
-    for (const it of JSON.parse(r.items_json || '[]')) {
-      if (it.kind !== 'invoice') continue;
+  // العهدة: الفواتير غير الضريبية المستبعدة لتجاوز مبلغ العهدة لا تظهر (كل ملفات الإرسال معاً)
+  const parsed = reads.map((r) => ({ r, items: JSON.parse(r.items_json || '[]') }));
+  const excluded = new Set();
+  const bySub = new Map();
+  for (const p of parsed) { if (!bySub.has(p.r.submission_id)) bySub.set(p.r.submission_id, []); bySub.get(p.r.submission_id).push(p); }
+  for (const ps of bySub.values()) {
+    const r = ps[0].r;
+    if (branchKind({ id: r.branch_id, name: r.branch_name, city_id: r.city_id, city_name: r.city_name }) !== 'custody') continue;
+    for (const it of overCustody(ps.flatMap((p) => p.items), r.amount)) excluded.add(it);
+  }
+  for (const { r, items } of parsed) {
+    for (const it of items) {
+      if (it.kind !== 'invoice' || excluded.has(it)) continue;
       // تاريخ الفاتورة، وإلا تاريخ التحويل في الرفع
       const date = it.date || r.expense_date || `${r.period}-01`;
       out.push({ ...it, date, dateGuessed: !it.date, readId: r.id, fileId: r.file_id, file: r.original_name, submissionId: r.submission_id,
