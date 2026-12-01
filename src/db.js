@@ -389,6 +389,13 @@ CREATE TABLE IF NOT EXISTS case_extracts (
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   PRIMARY KEY (period, region_key)
 );
+-- الملفات التي حفظها النظام في مجلد الشهر على سطح المكتب (لإزالة ما لم يعد مطلوباً منها فقط)
+CREATE TABLE IF NOT EXISTS desktop_files (
+  path TEXT PRIMARY KEY,
+  sha256 TEXT NOT NULL,
+  period TEXT NOT NULL,
+  saved_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
 -- نموذج مستخلص Word لكل منطقة، ورقم التقرير والشهر المكتوبان فيه
 CREATE TABLE IF NOT EXISTS case_templates (
   region_key TEXT PRIMARY KEY,

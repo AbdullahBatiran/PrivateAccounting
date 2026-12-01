@@ -286,17 +286,36 @@ router.post('/admin/cases/save-desktop', (req, res) => {
   fs.mkdirSync(dir, { recursive: true });
   // الملف الموجود بنفس الاسم يُحفظ نسخة منه داخل النظام قبل استبداله
   const keep = path.join(config.dataDir, 'backups', 'desktop-replaced', new Date().toISOString().replace(/[:.]/g, '-'));
+  const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
+  const track = (target, buf) => q.run(`INSERT INTO desktop_files (path, sha256, period) VALUES (?,?,?)
+    ON CONFLICT(path) DO UPDATE SET sha256 = excluded.sha256, period = excluded.period, saved_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')`, target, sha(buf), period);
   let replaced = 0;
+  const written = new Set();
   for (const p of parts) {
     const target = path.join(dir, p.name);
+    written.add(target);
     if (fs.existsSync(target)) {
-      if (fs.readFileSync(target).equals(p.buf)) continue;
+      if (fs.readFileSync(target).equals(p.buf)) { track(target, p.buf); continue; }
       fs.mkdirSync(keep, { recursive: true }); fs.copyFileSync(target, path.join(keep, p.name)); replaced++;
     }
     fs.writeFileSync(target, p.buf);
+    track(target, p.buf);
+  }
+  // ملفات حفظها النظام سابقاً لهذا الشهر ولم تعد مطلوبة (مثل مستخلص منطقة أصبحت بلا حالات): تُنقل لنسخة داخل النظام.
+  // الملف الذي عدّلته المشرفة بعد الحفظ لا يُمس
+  let removed = 0; const keptEdited = [];
+  for (const f of q.all('SELECT * FROM desktop_files WHERE period = ?', period)) {
+    if (written.has(f.path) || path.dirname(f.path) !== dir) continue;
+    if (fs.existsSync(f.path)) {
+      if (sha(fs.readFileSync(f.path)) !== f.sha256) { keptEdited.push(path.basename(f.path)); q.run('DELETE FROM desktop_files WHERE path = ?', f.path); continue; }
+      fs.mkdirSync(keep, { recursive: true }); fs.copyFileSync(f.path, path.join(keep, path.basename(f.path))); fs.rmSync(f.path); removed++;
+    }
+    q.run('DELETE FROM desktop_files WHERE path = ?', f.path);
   }
   audit(req, { action: 'cases_download', entityType: 'cases', entityId: up.id, summary: `حفظ تقارير الحالات لشهر ${fmtPeriod(period)} في سطح المكتب: ${dir}` });
   flash(req, 'success', `تم حفظ ${parts.length} ملف في: ${dir}${replaced ? ` (استُبدل ${replaced} ملف قديم بنفس الاسم، ونسخته محفوظة في النظام)` : ''}`);
+  if (removed) flash(req, 'success', `أُزيل ${removed} ملف قديم لم يعد مطلوباً (مثل مستخلص منطقة ليس فيها حالات)، ونسخته محفوظة في النظام`);
+  if (keptEdited.length) flash(req, 'error', `ملفات قديمة لم تعد مطلوبة لكنها عُدّلت بعد الحفظ فتُركت كما هي: ${keptEdited.join('، ')}`);
   if (missing.length) flash(req, 'error', `مستخلصات لم تُجهز لعدم وجود نموذج لها: ${missing.join('، ')}`);
   res.redirect(back(period));
 });

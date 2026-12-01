@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import crypto from 'node:crypto';
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'acct-cases-test-'));
 process.env.DATA_DIR = dataDir;
@@ -289,6 +290,16 @@ test('صفحة تقارير الحالات: رفع، ربط مدينة، نما�
   await req('POST', '/admin/cases/save-desktop', { period: P });
   assert.notEqual(fs.readFileSync(path.join(target, 'فاتورة شهر أكتوبر- جميع المدن.xlsx'), 'utf8'), 'قديم');
   assert.equal(fs.readFileSync(path.join(target, 'مستخلص شهر أكتوبر منطقة عسير.pdf'), 'utf8'), 'pdf');
+  // ملف حفظه النظام سابقاً ولم يعد مطلوباً يُزال (ونسخته في النظام)، والمعدَّل بعد الحفظ يُترك
+  const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
+  const stale = path.join(target, 'مستخلص شهر أكتوبر منطقة القصيم.docx');
+  const edited = path.join(target, 'مستخلص شهر أكتوبر منطقة عرعر.docx');
+  fs.writeFileSync(stale, 'قديم من النظام'); fs.writeFileSync(edited, 'عدّلته المشرفة');
+  db.prepare('INSERT INTO desktop_files (path, sha256, period) VALUES (?,?,?), (?,?,?)').run(stale, sha('قديم من النظام'), P, edited, sha('نسخة النظام'), P);
+  await req('POST', '/admin/cases/save-desktop', { period: P });
+  assert.ok(!fs.existsSync(stale));
+  assert.equal(fs.readFileSync(edited, 'utf8'), 'عدّلته المشرفة');
+  assert.ok(db.prepare('SELECT 1 FROM desktop_files WHERE path = ?').get(path.join(target, 'فاتورة شهر أكتوبر- جميع المدن.xlsx')));
   const kept = path.join(dataDir, 'backups', 'desktop-replaced');
   assert.equal(fs.readFileSync(path.join(kept, fs.readdirSync(kept)[0], 'فاتورة شهر أكتوبر- جميع المدن.xlsx'), 'utf8'), 'قديم');
   const audits = db.prepare("SELECT action FROM audit_log WHERE action LIKE 'cases_%'").all().map((a) => a.action);
