@@ -36,12 +36,14 @@
       <% } else { %>
         <select name="branch_id" required>
           <option value="">— اختر الفرع —</option>
-          <% cities.forEach(function (c) { %>
-            <optgroup label="<%= c.name %>">
-              <% c.branches.forEach(function (b) { %>
-                <option value="<%= b.id %>" data-kind="<%= kindOf(b) %>" <%= String(form.branch_id) === String(b.id) ? 'selected' : '' %>><%= b.name %> (<%= c.name %>)</option>
+          <% cities.forEach(function (c) { const groups = []; c.branches.forEach(function (b) { const g = groups.find((x) => x.section === (b.section || '')); if (g) g.branches.push(b); else groups.push({ section: b.section || '', branches: [b] }); }); %>
+            <% groups.forEach(function (g) { %>
+            <optgroup label="<%= g.section ? c.name + ' ← ' + g.section : c.name %>">
+              <% g.branches.forEach(function (b) { %>
+                <option value="<%= b.id %>" data-kind="<%= kindOf(b) %>" <%= String(form.branch_id) === String(b.id) ? 'selected' : '' %>><%= g.section ? g.section + ' ← ' : '' %><%= b.name %> (<%= c.name %>)</option>
               <% }) %>
             </optgroup>
+            <% }) %>
           <% }) %>
         </select>
       <% } %>

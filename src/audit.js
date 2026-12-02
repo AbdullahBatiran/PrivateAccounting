@@ -65,6 +65,8 @@ export const ACTION_LABELS = {
   cases_extract: 'تعديل أو ملاحظات على مستخلص',
   budget_update: 'تعديل الموازنة التقديرية',
   local_content_update: 'تعديل تصنيف المحتوى المحلي',
+  income_sync: 'قراءة مصروفات الدور من قيود',
+  asset_count: 'جرد الأصول',
   invoice_read: 'قراءة فواتير بالذكاء الاصطناعي',
   invoice_edit: 'تصحيح قراءة فواتير',
   invoice_settings: 'إعدادات قراءة الفواتير',

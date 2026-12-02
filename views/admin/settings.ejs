@@ -39,6 +39,7 @@
         <% cities.filter(c => c.is_active).forEach(function (c) { %><option value="<%= c.id %>"><%= c.name %></option><% }) %>
       </select>
       <input name="name" placeholder="اسم الفرع الجديد" required maxlength="100">
+      <input name="section" placeholder="القسم (اختياري)" maxlength="60" size="12" aria-label="القسم داخل المدينة">
       <button class="btn btn-primary btn-sm" type="submit"><%- icon('plus') %> إضافة</button>
     </form>
     <% } else { %><p class="muted">أضف مدينة أولاً.</p><% } %>
@@ -53,6 +54,7 @@
                 <% cities.forEach(function (c) { %><option value="<%= c.id %>" <%= c.id === b.city_id ? 'selected' : '' %>><%= c.name %></option><% }) %>
               </select>
               <input name="name" value="<%= b.name %>" required maxlength="100" aria-label="اسم الفرع">
+              <input name="section" value="<%= b.section || '' %>" placeholder="القسم (اختياري)" maxlength="60" size="12" aria-label="القسم داخل المدينة" title="يجمع الفروع تحته في صفحة الرفع، مثل: الأنشطة">
               <label class="checkbox small"><input type="checkbox" name="is_active" value="1" <%= b.is_active ? 'checked' : '' %>> نشط</label>
               <button class="btn btn-sm btn-ghost" type="submit">حفظ</button>
               <span class="muted small"><a href="<%= buildUrl('/admin/browse', { branch: b.id }) %>"><%= b.subs %> إرسال</a> · <%= b.users %> مستخدم</span>

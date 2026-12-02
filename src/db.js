@@ -389,6 +389,34 @@ CREATE TABLE IF NOT EXISTS case_extracts (
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   PRIMARY KEY (period, region_key)
 );
+-- المستخلصات الموقعة من رؤساء الفرق المشرفة (لكل منطقة في كل شهر): بعدها يُعتمد إيراد المنطقة
+CREATE TABLE IF NOT EXISTS case_signed (
+  id INTEGER PRIMARY KEY,
+  period TEXT NOT NULL,
+  region_key TEXT NOT NULL,
+  original_name TEXT NOT NULL,
+  stored_name TEXT NOT NULL,
+  uploaded_by INTEGER REFERENCES users(id),
+  uploaded_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  deleted_at TEXT
+);
+-- سطور مصروفات الدور المقروءة من قيود (قراءة فقط) لقائمة الدخل: سطر قيد عليه مشروع الدار وحسابه من المصروفات
+CREATE TABLE IF NOT EXISTS qoyod_lines (
+  entry_id INTEGER NOT NULL,
+  side TEXT NOT NULL,              -- D مدين (+) / C دائن (−)
+  idx INTEGER NOT NULL,
+  date TEXT NOT NULL,
+  project_id INTEGER,
+  project_name TEXT,
+  account_id INTEGER,
+  account_code TEXT,
+  account_name TEXT,
+  amount REAL NOT NULL,
+  category TEXT NOT NULL,
+  note TEXT,
+  PRIMARY KEY (entry_id, side, idx)
+);
+CREATE INDEX IF NOT EXISTS qoyod_lines_date ON qoyod_lines (date);
 -- الملفات التي حفظها النظام في مجلد الشهر على سطح المكتب (لإزالة ما لم يعد مطلوباً منها فقط)
 CREATE TABLE IF NOT EXISTS desktop_files (
   path TEXT PRIMARY KEY,
@@ -409,6 +437,33 @@ CREATE TABLE IF NOT EXISTS case_templates (
 `);
 
 // الخدمة التطوعية المرفوعة من صفحة الرفع: رقم الإرسال
+// قسم داخل المدينة يجمع بعض فروعها في صفحة الرفع (مثل "الأنشطة" تحت المقر الرئيسي)
+{
+  const cols = new Set(db.prepare('PRAGMA table_info(branches)').all().map((c) => c.name));
+  if (!cols.has('section')) db.exec('ALTER TABLE branches ADD COLUMN section TEXT');
+}
+// التقرير المالي: المصروف أصل (لا يدخل المحتوى المحلي، ويُجرد سنوياً في صفحة الأصول)
+{
+  const cols = new Set(db.prepare('PRAGMA table_info(expense_entries)').all().map((c) => c.name));
+  if (!cols.has('is_asset')) db.exec('ALTER TABLE expense_entries ADD COLUMN is_asset INTEGER NOT NULL DEFAULT 0');
+}
+db.exec(`CREATE TABLE IF NOT EXISTS asset_counts (
+  entry_id INTEGER NOT NULL REFERENCES expense_entries(id),
+  year INTEGER NOT NULL,
+  status TEXT NOT NULL,            -- موجود / يحتاج صيانة / تالف / مفقود / مستبعد
+  location TEXT,
+  qty REAL,
+  notes TEXT,
+  counted_by INTEGER REFERENCES users(id),
+  counted_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  PRIMARY KEY (entry_id, year)
+)`);
+// الموازنة: برامج وأنشطة المقر الرئيسي (كل برنامج أو نشاط سطر مستقل)
+{
+  const cols = new Set(db.prepare('PRAGMA table_info(budget_lines)').all().map((c) => c.name));
+  if (!cols.has('sub')) db.exec('ALTER TABLE budget_lines ADD COLUMN sub TEXT');
+  if (!cols.has('sub_kind')) db.exec('ALTER TABLE budget_lines ADD COLUMN sub_kind TEXT');
+}
 // اسم رئيس الفريق المشرف لكل منطقة (يحل محل المكتوب في نموذج المستخلص)
 {
   const cols = new Set(db.prepare('PRAGMA table_info(case_templates)').all().map((c) => c.name));

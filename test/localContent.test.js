@@ -88,3 +88,28 @@ test('المحتوى المحلي: فرز المصروفات وطرح الضري
   assert.deepEqual([o.C5.v, o.F5.v, o.F6.v, o.D6.v], ['مؤسسة التبريد', 1000, 500, 'Foreign']);
   assert.ok(db.prepare("SELECT 1 FROM audit_log WHERE action = 'local_content_update'").get());
 });
+
+test('الأصول: عمود "أصل" في التقرير المالي يُخرج المصروف من المحتوى المحلي ويُدخله جرد الأصول السنوي', async () => {
+  const sub = db.prepare("SELECT id FROM submissions WHERE expense_reason = 'شراء قرطاسية'").get().id;
+  const entry = db.prepare('SELECT id FROM expense_entries WHERE invoice_submission_id = ?').get(sub).id;
+  await req('GET', `/admin/report?year=${YEAR}`);
+  let r = await req('POST', `/admin/report/expense/${entry}/update`, { field: 'is_asset', value: '1' });
+  assert.equal(r.status, 200, r.text);
+  assert.equal(db.prepare('SELECT is_asset FROM expense_entries WHERE id = ?').get(entry).is_asset, 1);
+  assert.ok(!localContent(YEAR).lines.some((l) => l.key === `expense:${entry}`));
+  r = await req('GET', `/admin/report?year=${YEAR}`);
+  assert.match(r.text, new RegExp(`data-cell="is_asset" checked`));
+  r = await req('GET', `/admin/assets?year=${YEAR}`);
+  assert.match(r.text, /جرد الأصول — \d{4}/);
+  assert.match(r.text, /id="a\d+" class="row-warn"/);
+  r = await req('POST', `/admin/assets/${entry}/count`, { year: String(YEAR), status: 'موجود', location: 'مستودع المقر', qty: '2', notes: '' });
+  assert.equal(r.status, 302);
+  assert.deepEqual({ ...db.prepare('SELECT status, location, qty FROM asset_counts WHERE entry_id = ? AND year = ?').get(entry, YEAR) }, { status: 'موجود', location: 'مستودع المقر', qty: 2 });
+  r = await req('GET', `/admin/assets/excel?year=${YEAR}`);
+  const ws = XLSX.read(r.buf, { type: 'buffer' }).Sheets[`جرد الأصول ${YEAR}`];
+  assert.equal(ws.G5.v, 'موجود');
+  // إلغاء التعيين يرجعه للمحتوى المحلي
+  await req('GET', `/admin/report?year=${YEAR}`);
+  await req('POST', `/admin/report/expense/${entry}/update`, { field: 'is_asset', value: '0' });
+  assert.ok(localContent(YEAR).lines.some((l) => l.key === `expense:${entry}`));
+});

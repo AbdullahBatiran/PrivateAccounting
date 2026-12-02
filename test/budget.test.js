@@ -80,3 +80,27 @@ test('الموازنة: بنود لكل برنامج، ومقارنة بالفع
   assert.equal(next.programs.find((x) => x.id === cityId).budget, 1100);
   assert.ok(db.prepare("SELECT 1 FROM audit_log WHERE action = 'budget_update'").get());
 });
+
+test('الموازنة: برامج وأنشطة المقر الرئيسي كل واحد سطر مستقل', async () => {
+  await req('GET', '/admin/settings');
+  await req('POST', '/admin/cities', { name: 'المقر الرئيسي' });
+  const hq = db.prepare("SELECT id FROM cities WHERE name = 'المقر الرئيسي'").get().id;
+  let r = await req('GET', `/admin/budget?year=${YEAR}`);
+  assert.match(r.text, /إضافة برنامج أو نشاط/);
+  await req('POST', '/admin/budget/line', { year: String(YEAR), section: 'expense', city_id: String(hq), sub_kind: 'برنامج', sub: 'برنامج التوعية', item: 'مطبوعات', amount: '2000' });
+  await req('GET', `/admin/budget?year=${YEAR}`);
+  await req('POST', '/admin/budget/line', { year: String(YEAR), section: 'expense', city_id: String(hq), sub_kind: 'نشاط', sub: 'اليوم العالمي للطفل', item: 'ضيافة', amount: '500' });
+  await req('GET', `/admin/budget?year=${YEAR}`);
+  await req('POST', '/admin/budget/line', { year: String(YEAR), section: 'expense', city_id: String(hq), sub_kind: 'برنامج', sub: 'برنامج التوعية', item: 'إعلانات', amount: '1000' });
+  await req('GET', `/admin/budget?year=${YEAR}`);
+  await req('POST', '/admin/budget/line', { year: String(YEAR), section: 'expense', city_id: String(hq), item: 'قرطاسية المقر', amount: '300' });
+  const p = budgetSummary(YEAR).programs.find((x) => x.id === hq);
+  assert.equal(p.budget, 3800);
+  assert.deepEqual(p.subs.map((g) => [g.kind, g.name, g.budget]), [['', '', 300], ['برنامج', 'برنامج التوعية', 3000], ['نشاط', 'اليوم العالمي للطفل', 500]]);
+  r = await req('GET', `/admin/budget?year=${YEAR}`);
+  assert.match(r.text, /— برنامج: برنامج التوعية<\/td><td>3,000\.00/);
+  r = await req('GET', `/admin/budget/excel?year=${YEAR}`);
+  const ls = XLSX.read(r.buf, { type: 'buffer' }).Sheets['البنود'];
+  const progCol = Object.keys(ls).filter((k) => /^C\d+$/.test(k)).map((k) => ls[k].v);
+  assert.ok(progCol.includes('المقر الرئيسي — نشاط: اليوم العالمي للطفل'));
+});

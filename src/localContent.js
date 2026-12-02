@@ -54,6 +54,7 @@ export function localContent(year) {
   };
   for (const r of reportRows({ year })) {
     if (!r.amount || !String(r.date || '').startsWith(String(year))) continue;
+    if (r.isAsset) continue; // الأصول لا تدخل المحتوى المحلي (تُجرد في صفحة الأصول)
     const kind = r.cityId ? branchKind({ id: 0, name: r.branch, city_id: r.cityId, city_name: r.city }) : null;
     const type = r.type || '';
     const text = `${r.name} ${r.reason || ''} ${r.payee || ''}`;

@@ -48,14 +48,15 @@
   <div class="sheet-scroll">
   <table class="xl">
     <thead><tr>
-      <th class="rn">#</th><th>النوع</th><th class="w-name">اسم الصرف</th><th>المبلغ</th><th>التاريخ</th><th>فاتورة</th><th>أمر صرف</th>
+      <th class="asset-col" title="الأصل لا يدخل المحتوى المحلي، ويُجرد سنوياً في صفحة جرد الأصول">أصل</th><th class="rn">#</th><th>النوع</th><th class="w-name">اسم الصرف</th><th>المبلغ</th><th>التاريخ</th><th>فاتورة</th><th>أمر صرف</th>
       <th>البنك</th><th>إيصال</th><th>التقييد في قيود</th><th>الحالة</th><th>مرفقات إضافية</th><th>الشهر</th><th>الدار</th><th class="w-notes">ملاحظات</th><th></th>
     </tr></thead>
     <tbody>
-    <% if (!expenses.length) { %><tr><td colspan="16" class="empty">لا توجد عمليات صرف. كل ملف ترفعه الدور أو يُرفع في أوامر الصرف يظهر هنا تلقائياً، وتستطيعين إضافة مصروف بنفسك من الزر بالأسفل.</td></tr><% } %>
+    <% if (!expenses.length) { %><tr><td colspan="17" class="empty">لا توجد عمليات صرف. كل ملف ترفعه الدور أو يُرفع في أوامر الصرف يظهر هنا تلقائياً، وتستطيعين إضافة مصروف بنفسك من الزر بالأسفل.</td></tr><% } %>
     <% pageRows.forEach(function (r, i) {
          const auto = function (k) { return r.manual ? '' : (r.auto[k] == null ? '' : String(r.auto[k])); }; %>
       <tr id="expense-<%= r.id %>" data-entity="expense" data-id="<%= r.id %>" class="<%= r.manual ? 'manual-row' : '' %>">
+        <td class="asset-col"><input type="checkbox" data-cell="is_asset" <%= r.isAsset ? 'checked' : '' %> aria-label="هذا المصروف أصل" title="أصل (يُجرد سنوياً ولا يدخل المحتوى المحلي)"></td>
         <td class="rn" title="<%= r.manual ? 'سطر أضافه المشرف' : 'من الملفات المرفوعة' %>"><%= pg.offset + i + 1 %><%= r.manual ? '✎' : '' %></td>
         <td class="<%= r.edited.type ? 'edited' : '' %>"><input data-cell="type" value="<%= r.type %>" placeholder="<%= auto('type') %>" list="exp-types"></td>
         <td class="w-name <%= r.edited.name ? 'edited' : '' %>" title="<%= r.uploadNotes %>"><input data-cell="name" value="<%= r.name %>" placeholder="<%= auto('name') %>" class="w-name"></td>

@@ -35,6 +35,8 @@
         <a href="/admin/vat" class="<%= /^\/admin\/(vat|invoices)/.test(path) ? 'active' : '' %>"><%- icon('excel') %><span>تقارير الضريبة الربعية</span></a>
         <% navItem('/admin/budget', 'grid', 'الموازنة التقديرية', /^\/admin\/budget/) %>
         <% navItem('/admin/local-content', 'pin', 'المحتوى المحلي', /^\/admin\/local-content/) %>
+        <% navItem('/admin/income', 'excel', 'قائمة الدخل', /^\/admin\/income/) %>
+        <% navItem('/admin/assets', 'box', 'جرد الأصول', /^\/admin\/assets/) %>
         <% navItem('/admin/trash', 'trash', 'المحذوفات') %>
         <% navItem('/admin/backups', 'restore', 'النسخ الاحتياطية') %>
         <% navItem('/admin/audit', 'history', 'سجل التغييرات') %>
@@ -57,6 +59,13 @@
 </header>
 <% } %>
 <main class="<%= typeof wide !== 'undefined' && wide ? 'container wide' : 'container' %>">
+<% if (typeof notices !== 'undefined' && notices.length) { %>
+  <div class="flashes notices">
+  <% notices.forEach(function (n) { %>
+    <div class="alert <%= n.type === 'warn' ? 'alert-warn' : 'alert-info' %>"><%- icon(n.type === 'warn' ? 'alert' : 'calendar') %><span><%= n.message %><% if (n.href) { %> <a href="<%= n.href %>"><%= n.type === 'warn' ? 'عرض العهدة' : 'ابدئي الجرد' %></a><% } %></span></div>
+  <% }) %>
+  </div>
+<% } %>
 <% if (flash && flash.length) { %>
   <div class="flashes">
   <% flash.forEach(function (m) { %>

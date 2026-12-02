@@ -24,7 +24,7 @@ export const ROW_STATUSES = ['مكتمل', 'غير مكتمل', 'مقيّد'];
 const EDITABLE = {
   expense: {
     type: 'text', name: 'text', amount: 'money', date: 'date', month: 'text', city: 'text',
-    bank: 'text', receipt: 'text', notes: 'text', posted_ref: 'text', posted: 'bool',
+    bank: 'text', receipt: 'text', notes: 'text', posted_ref: 'text', posted: 'bool', is_asset: 'bool',
   },
   revenue: { name: 'text', amount: 'money', date: 'date', bank: 'text', receipt: 'text', status: 'text', notes: 'text' },
   volunteer: {
@@ -35,7 +35,7 @@ const TABLE = { revenue: 'revenues', volunteer: 'volunteer_services', expense: '
 // أعمدة المصروفات التلقائية: ما يكتبه المشرف يُحفظ في عمود مستقل (m_*) ويحل محل القيمة التلقائية في التقرير
 const EXPENSE_OVERRIDE = { type: 'm_type', name: 'm_name', amount: 'm_amount', date: 'm_date', month: 'm_month', city: 'm_city' };
 const LABELS = {
-  bank: 'البنك', receipt: 'إيصال', notes: 'ملاحظات', posted_ref: 'رقم القيد', posted: 'التقييد', name: 'الاسم', amount: 'المبلغ',
+  bank: 'البنك', receipt: 'إيصال', notes: 'ملاحظات', posted_ref: 'رقم القيد', posted: 'التقييد', is_asset: 'أصل', name: 'الاسم', amount: 'المبلغ',
   date: 'التاريخ', status: 'الحالة', volunteer: 'المتطوع', national_id: 'رقم الهوية', financial_return: 'العائد المالي', hours: 'الساعات',
   department: 'قسم التطوع', type: 'النوع', month: 'الشهر', city: 'الدار',
 };
@@ -158,6 +158,11 @@ router.post('/admin/report/:entity/:id/update', (req, res) => {
       after = value ? 'مقيّد' : 'غير مقيّد';
       if (before === after) return;
       q.run('UPDATE expense_entries SET posted_at = ?, posted_by = ?, updated_at = ? WHERE id = ?', value ? now : null, value ? req.user.id : null, now, id);
+    } else if (field === 'is_asset') {
+      before = row.is_asset ? 'أصل' : 'مصروف';
+      after = value ? 'أصل' : 'مصروف';
+      if (before === after) return;
+      q.run('UPDATE expense_entries SET is_asset = ?, updated_at = ? WHERE id = ?', value ? 1 : 0, now, id);
     } else {
       before = row[column] ?? '';
       after = value ?? '';
@@ -167,7 +172,7 @@ router.post('/admin/report/:entity/:id/update', (req, res) => {
     audit(req, {
       action: field === 'posted' ? (value ? 'expense_posted' : 'expense_unposted') : 'report_update',
       entityType: entity, entityId: id,
-      summary: field === 'posted'
+      summary: field === 'is_asset' ? `${value ? 'تعيين' : 'إلغاء تعيين'} عملية الصرف رقم ${id} أصلاً في التقرير المالي` : field === 'posted'
         ? `${value ? 'تقييد' : 'إلغاء تقييد'} عملية الصرف رقم ${id} في التقرير المالي`
         : `تعديل ${LABELS[field]} في ${ENTITY_LABEL[entity]} رقم ${id} بالتقرير المالي`,
       details: { [LABELS[field]]: [before, after] },
@@ -177,7 +182,7 @@ router.post('/admin/report/:entity/:id/update', (req, res) => {
   if (entity === 'expense') {
     // القيمة المعروضة بعد التعديل (المكتوبة يدوياً أو التلقائية إن مُسحت الخانة)
     const r = reportRows({}).find((x) => x.id === id);
-    const shown = field === 'posted' ? !!fresh.posted_at : r ? r[field === 'posted_ref' ? 'postedRef' : field] : fresh[column];
+    const shown = field === 'posted' ? !!fresh.posted_at : field === 'is_asset' ? !!fresh.is_asset : r ? r[field === 'posted_ref' ? 'postedRef' : field] : fresh[column];
     return res.json({
       ok: true, value: shown, month: r?.month || '', edited: r ? !!r.edited[field] : false,
       status: r ? { key: r.status, label: r.statusLabel } : null,

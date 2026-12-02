@@ -587,3 +587,20 @@ input.qy-acc::placeholder { color: #9aa1ac; }
 .lc-form { display: inline-flex; gap: .3rem; align-items: center; }
 .lc-form select { padding: .2rem .35rem; font-size: .85rem; }
 .lc-table tr.row-warn td { background: #fff8e1; }
+
+/* ---------- إيرادات تقارير الحالات ---------- */
+.row-total td { border-top: 2px solid var(--border); background: var(--surface-2); font-size: 1.02rem; }
+.rates-box { margin-top: .75rem; }
+.rates-box > summary { cursor: pointer; color: var(--muted); }
+.rates-box .row-form { margin-top: .5rem; flex-wrap: wrap; gap: .5rem; }
+
+/* ---------- قائمة الدخل ---------- */
+.neg { color: #b42318; }
+.income-months td, .income-months th { white-space: nowrap; }
+.income-months .row-net td { border-bottom: 2px solid var(--border); }
+.budget-sub { font-size: .95rem; margin: 1rem 0 .35rem; color: var(--muted); }
+.xl .asset-col { width: 2.6rem; text-align: center; }
+.xl .asset-col input { width: auto; }
+.table tr.row-warn td { background: var(--warn-50); }
+.asset-form { flex-wrap: wrap; gap: .3rem; }
+.asset-form select, .asset-form input { padding: .2rem .35rem; font-size: .85rem; }

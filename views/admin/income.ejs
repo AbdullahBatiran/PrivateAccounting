@@ -1,0 +1,79 @@
+<%- include('../partials/head', { wide: true }) %>
+<div class="page-head">
+  <h1><%- icon('excel') %> قائمة الدخل — دور الإيواء <%= year %></h1>
+  <div class="head-actions">
+    <form method="get" action="/admin/income" class="inline period-pick">
+      <select name="year" data-autosubmit aria-label="السنة"><% years.forEach(function (y) { %><option value="<%= y %>" <%= y === year ? 'selected' : '' %>><%= y %></option><% }) %></select>
+    </form>
+    <a class="btn btn-primary" href="/admin/income/excel?year=<%= year %>"><%- icon('download') %> تنزيل Excel</a>
+  </div>
+</div>
+
+<% const T = data.totals; %>
+<div class="stats">
+  <div class="stat"><div class="stat-n"><%= fmtAmount(T.revTotal + T.fixedTotal) %></div><div class="stat-l">إجمالي الإيرادات (منها الثابت <%= fmtAmount(T.fixedTotal) %>)</div></div>
+  <div class="stat"><div class="stat-n"><%= fmtAmount(T.expTotal) %></div><div class="stat-l">مصروفات الدور (من قيود)</div></div>
+  <div class="stat <%= T.netTotal < 0 ? 'warn' : '' %>"><div class="stat-n" dir="ltr"><%= fmtAmount(T.netTotal) %></div><div class="stat-l">صافي الدخل</div></div>
+  <div class="stat"><div class="stat-n"><%= data.hasRevenue.filter(Boolean).length %> / 12</div><div class="stat-l">أشهر لها مستخلصات</div></div>
+</div>
+
+<% if (!keyOk) { %><div class="alert alert-warn"><%- icon('key') %><span>المصروفات تُقرأ من قيود: مفتاح قيود غير موجود في ملف <code>.env</code>.</span></div><% } %>
+<div class="alert <%= sync.error ? 'alert-error' : 'alert-info' %>"><%- icon('history') %>
+  <span>
+    <% if (sync.running) { %>جارٍ قراءة المصروفات من قيود الآن (قراءة فقط)… حدّثي الصفحة بعد دقيقة.
+    <% } else if (sync.error) { %>تعذّرت القراءة من قيود: <%= sync.error %>
+    <% } else if (sync.at) { %>المصروفات مقروءة من قيود (قراءة فقط، بدون أي تعديل فيه) لسنة <%= sync.year %>: <%= sync.lines %> سطر من <%= sync.entries %> قيد — آخر قراءة <span dir="ltr"><%= new Date(sync.at).toLocaleString('en-GB', { timeZone: 'Asia/Riyadh' }) %></span>. تُحدَّث تلقائياً كل 12 ساعة.
+    <% } else { %>لم تُقرأ المصروفات من قيود بعد.<% } %>
+  </span>
+  <form method="post" action="/admin/income/sync" class="inline">
+    <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="year" value="<%= year %>">
+    <button class="btn btn-sm btn-ghost" type="submit" <%= sync.running || !keyOk ? 'disabled' : '' %>><%- icon('restore') %> تحديث من قيود</button>
+  </form>
+</div>
+
+<div class="card" id="summary" data-collapsible>
+  <h2><%- icon('grid') %> صافي الدخل لكل مدينة</h2>
+  <p class="muted small">الإيرادات: صافي المستخلص (أيام البالغين والأطفال بسعر اليوم ناقص خصم المؤشرات) موزعاً على دور المنطقة. المصروفات: قيود اليومية في قيود التي عليها مشروع الدار. الجوف = سكاكا والقريات، وعسير = أبها وبيشة. الإيراد الثابت سطر مستقل في الإجمالي.</p>
+  <div class="table-scroll"><table class="table">
+    <thead><tr><th>#</th><th>المدينة</th><th>إجمالي الإيرادات</th><th>إجمالي المصروفات</th><th>صافي الدخل</th></tr></thead>
+    <tbody>
+    <% data.cities.forEach(function (c, i) { %>
+      <tr><td><%= i + 1 %></td><td><b><%= c.city %></b></td><td><%= fmtAmount(c.revTotal) %></td><td><%= fmtAmount(c.expTotal) %></td><td dir="ltr" class="<%= c.netTotal < 0 ? 'neg' : '' %>"><b><%= fmtAmount(c.netTotal) %></b></td></tr>
+    <% }) %>
+      <tr class="row-total"><td></td><td><b>إجمالي الدور</b></td><td><b><%= fmtAmount(T.revTotal) %></b></td><td><b><%= fmtAmount(T.expTotal) %></b></td><td dir="ltr"><b><%= fmtAmount(T.revTotal - T.expTotal) %></b></td></tr>
+      <tr><td></td><td><b>الإيراد الثابت</b> <span class="muted small">(بدون الضريبة)</span></td><td><%= fmtAmount(T.fixedTotal) %></td><td></td><td dir="ltr"><%= fmtAmount(T.fixedTotal) %></td></tr>
+      <tr class="row-total"><td></td><td><b>الإجمالي النهائي</b></td><td><b><%= fmtAmount(T.revTotal + T.fixedTotal) %></b></td><td><b><%= fmtAmount(T.expTotal) %></b></td><td dir="ltr" class="<%= T.netTotal < 0 ? 'neg' : '' %>"><b><%= fmtAmount(T.netTotal) %></b></td></tr>
+    </tbody>
+  </table></div>
+</div>
+
+<div class="card" id="months" data-collapsible>
+  <h2><%- icon('calendar') %> التفصيل حسب الأشهر</h2>
+  <div class="table-scroll"><table class="table compact income-months">
+    <thead><tr><th>المدينة</th><th>البند</th><% MONTHS_AR.forEach(function (m, i) { %><th><%= m %><%= data.hasRevenue[i] ? '' : '' %></th><% }) %><th>الإجمالي</th></tr></thead>
+    <tbody>
+    <% data.cities.forEach(function (c) { %>
+      <tr><td rowspan="3"><b><%= c.city %></b></td><td class="small">إيرادات</td><% c.rev.forEach(function (v, i) { %><td class="small"><%= data.hasRevenue[i] ? fmtAmount(v) : '—' %></td><% }) %><td class="small"><b><%= fmtAmount(c.revTotal) %></b></td></tr>
+      <tr><td class="small">مصروفات</td><% c.exp.forEach(function (v) { %><td class="small"><%= v ? fmtAmount(v) : '—' %></td><% }) %><td class="small"><b><%= fmtAmount(c.expTotal) %></b></td></tr>
+      <tr class="row-net"><td class="small"><b>الصافي</b></td><% c.net.forEach(function (v) { %><td class="small <%= v < 0 ? 'neg' : '' %>" dir="ltr"><%= fmtAmount(v) %></td><% }) %><td class="small <%= c.netTotal < 0 ? 'neg' : '' %>" dir="ltr"><b><%= fmtAmount(c.netTotal) %></b></td></tr>
+    <% }) %>
+      <tr class="row-total"><td colspan="2"><b>الإيراد الثابت</b></td><% T.fixed.forEach(function (v) { %><td class="small"><%= v ? fmtAmount(v) : '—' %></td><% }) %><td class="small"><b><%= fmtAmount(T.fixedTotal) %></b></td></tr>
+      <tr class="row-total"><td colspan="2"><b>صافي كل الدور (مع الثابت)</b></td><% T.net.forEach(function (v) { %><td class="small <%= v < 0 ? 'neg' : '' %>" dir="ltr"><b><%= fmtAmount(v) %></b></td><% }) %><td class="small <%= T.netTotal < 0 ? 'neg' : '' %>" dir="ltr"><b><%= fmtAmount(T.netTotal) %></b></td></tr>
+    </tbody>
+  </table></div>
+</div>
+
+<div class="card" id="categories" data-collapsible>
+  <h2><%- icon('filter') %> تفاصيل المصروفات حسب البند</h2>
+  <p class="muted small">البند يُحدد من حساب القيد في قيود ومن تعليقه (مثل: إعاشة، صيانة، إيجار، فندق، مواصلات). رواتب الدور من حساب "دعم الإيواء"، والحراسات من سطوره التي فيها حراسة.</p>
+  <div class="table-scroll"><table class="table compact">
+    <thead><tr><th>المدينة</th><% CATEGORIES.forEach(function (k) { %><th class="small"><%= k %></th><% }) %><th>الإجمالي</th></tr></thead>
+    <tbody>
+    <% data.cities.filter((c) => c.expTotal).forEach(function (c) { %>
+      <tr><td><b><%= c.city %></b></td><% CATEGORIES.forEach(function (k) { %><td class="small"><%= c.cats[k] ? fmtAmount(c.cats[k]) : '—' %></td><% }) %><td class="small"><b><%= fmtAmount(c.expTotal) %></b></td></tr>
+    <% }) %>
+      <tr class="row-total"><td><b>إجمالي البند</b></td><% CATEGORIES.forEach(function (k) { %><td class="small"><b><%= fmtAmount(T.cats[k]) %></b></td><% }) %><td class="small"><b><%= fmtAmount(T.expTotal) %></b></td></tr>
+    </tbody>
+  </table></div>
+</div>
+<%- include('../partials/foot') %>

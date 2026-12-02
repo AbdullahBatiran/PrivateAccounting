@@ -313,6 +313,25 @@ test('صفحة تقارير الحالات: رفع، ربط مدينة، نما�
   const kept = path.join(dataDir, 'backups', 'desktop-replaced');
   assert.equal(fs.readFileSync(path.join(kept, fs.readdirSync(kept)[0], 'فاتورة شهر أكتوبر- جميع المدن.xlsx'), 'utf8'), 'قديم');
 
+  // الإيرادات: رأس الصفحة، ورفع مستخلص عسير الموقّع (Word) يعتمد أيامه
+  r = await req('GET', `/admin/cases?period=${P}`);
+  assert.match(r.text, /إجمالي إيرادات الشهر \(متوقع\)/);
+  assert.match(r.text, /260,869\.57/);
+  const { fillExtract: fx } = await import('../src/casesOut.js');
+  const signedDoc = fx(extractTemplate(), { period: P, reportNo: 13, adult: 70, child: 146 });
+  r = await req('POST', '/admin/cases/signed', form({ period: P }, [{ field: 'files', data: signedDoc, name: 'مستخلص أكتوبر منطقة عسير موقع.docx' }]));
+  assert.equal(r.status, 302);
+  const sg = db.prepare("SELECT * FROM case_signed WHERE region_key = 'asir' AND period = ? AND deleted_at IS NULL").get(P);
+  assert.ok(sg);
+  assert.equal(db.prepare("SELECT adult FROM case_extracts WHERE region_key = 'asir' AND period = ?").get(P).adult, 70);
+  r = await req('GET', `/admin/cases?period=${P}`);
+  assert.match(r.text, /<span class="tag tag-green">موقّع<\/span>/);
+  r = await req('POST', '/admin/cases/signed', form({ period: P }, [{ field: 'files', data: Buffer.from('not a pdf'), name: 'x.pdf' }]));
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM case_signed WHERE deleted_at IS NULL").get().n, 1);
+  await req('GET', `/admin/cases?period=${P}`);
+  r = await req('POST', '/admin/cases/rates', { period: P, adult: '300', child: '440', deduct: '100', fixedGross: '345000', vatPct: '15' });
+  assert.match((await req('GET', `/admin/cases?period=${P}`)).text, /300,000\.00/);
+
   const audits = db.prepare("SELECT action FROM audit_log WHERE action LIKE 'cases_%'").all().map((a) => a.action);
   assert.deepEqual([...new Set(audits)].sort(), ['cases_alias', 'cases_download', 'cases_extract', 'cases_fix', 'cases_template', 'cases_upload']);
 });
@@ -353,4 +372,59 @@ test('المستخلص: يُزال التوقيع المنقول من النمو
   assert.ok(rows.some((r) => r.startsWith('رئيس الفريق المشرف بالمنطقة|يحيى ع|'))); // بدون اسم في النظام: كما في النموذج
   rows = docText(fillExtract(tpl, { period: '2026-11', reportNo: 14, adult: 7, child: 8, ind1: 3 }));
   assert.equal(rows.find((r) => r.includes('بقاء الحالات')), '1|بقاء الحالات بالدور|يوم|3');
+});
+
+test('إيرادات الحالات: أيام × السعر − خصم المؤشرات، والإيراد الثابت بدون الضريبة', async () => {
+  const { monthRevenue } = await import('../src/caseRevenue.js');
+  const report = {
+    regions: [{ key: 'east', title: 'الشرقية', dars: ['الدمام', 'الأحساء'], adult: 10, child: 5 }, { key: 'qassim', title: 'القصيم', dars: ['القصيم'], adult: 0, child: 0, empty: true }],
+    dars: [
+      { dar: 'الدمام', adult: 10, child: 0, lines: [{ key: 'a' }, { key: 'b' }] },
+      { dar: 'الأحساء', adult: 0, child: 5, lines: [{ key: 'c' }] },
+      { dar: 'القصيم', adult: 0, child: 0, lines: [] },
+    ],
+  };
+  const edits = new Map([['east', { adult: 12, child: null, ind1: '2', ind2: '1' }]]);
+  const rev = monthRevenue(report, edits, new Map([['east', { id: 1 }]]), { adult: 300, child: 440, deduct: 100, fixedGross: 300000, vatPct: 15 });
+  assert.equal(rev.regions.length, 1); // منطقة بلا حالات: لا إيراد
+  const e = rev.regions[0];
+  assert.deepEqual([e.adult, e.child, e.gross, e.deductDays, e.deduct, e.net], [12, 5, 12 * 300 + 5 * 440, 3, 300, 12 * 300 + 5 * 440 - 300]);
+  assert.deepEqual(e.dars.map((d) => [d.dar, d.amount]), [['الدمام', 3000], ['الأحساء', 2200]]);
+  assert.equal(rev.totals.fixedNet, 260869.57);
+  assert.equal(rev.totals.fixedVat, 39130.43);
+  assert.equal(rev.totals.total, Math.round((5500 + 260869.57) * 100) / 100);
+  assert.deepEqual([rev.totals.cases, rev.totals.signedCount, rev.totals.regionCount], [3, 1, 1]);
+});
+
+test('المستخلص الموقّع (Word): تُقرأ أيامه ومؤشراته وتُعتمد في الإيراد', async () => {
+  const { readExtractValues } = await import('../src/casesOut.js');
+  const tc = (t) => `<w:tc><w:p><w:r><w:t>${t}</w:t></w:r></w:p></w:tc>`;
+  const tr = (...c) => `<w:tr>${c.map(tc).join('')}</w:tr>`;
+  const doc = `<?xml version="1.0"?><w:document xmlns:w="w"><w:body><w:tbl>${[
+    tr('1', 'للبالغين', 'يوم', '371'), tr('2', 'للأطفال', 'يوم', '٦١٧'), tr('1', 'بقاء الحالات بالدور', 'يوم', '2'), tr('2', 'تأخر المتعاقد', 'يوم', ''),
+  ].join('')}</w:tbl></w:body></w:document>`;
+  const c = XLSX.CFB.utils.cfb_new(); XLSX.CFB.utils.cfb_add(c, 'word/document.xml', Buffer.from(doc));
+  assert.deepEqual(readExtractValues(Buffer.from(XLSX.CFB.write(c, { type: 'buffer', fileType: 'zip' }))), { adult: 371, child: 617, ind1: 2, ind2: null });
+});
+
+test('صفحة الرفع: قسم "الأنشطة" تحت المقر الرئيسي يجمع العقود والمشتريات العامة، والعهد مباشرة تحت المقر', async () => {
+  await req('GET', '/admin/settings');
+  await req('POST', '/admin/cities', { name: 'المقر الرئيسي' });
+  const cityId = db.prepare("SELECT id FROM cities WHERE name = 'المقر الرئيسي'").get().id;
+  await req('GET', '/admin/settings');
+  await req('POST', '/admin/branches', { city_id: String(cityId), name: 'العهد' });
+  await req('GET', '/admin/settings');
+  await req('POST', '/admin/branches', { city_id: String(cityId), name: 'العقود', section: 'الأنشطة' });
+  const id = (n) => db.prepare('SELECT id FROM branches WHERE city_id = ? AND name = ?').get(cityId, n).id;
+  await req('GET', '/admin/settings');
+  await req('POST', '/admin/branches', { city_id: String(cityId), name: 'المشتريات العامة' });
+  await req('GET', '/admin/settings');
+  await req('POST', `/admin/branches/${id('المشتريات العامة')}`, { city_id: String(cityId), name: 'المشتريات العامة', section: 'الأنشطة', is_active: '1' });
+  assert.equal(db.prepare('SELECT section FROM branches WHERE id = ?').get(id('المشتريات العامة')).section, 'الأنشطة');
+  const html = (await req('GET', '/upload')).text;
+  const group = (label) => { const a = html.indexOf(`<optgroup label="${label}">`); return a < 0 ? '' : html.slice(a, html.indexOf('</optgroup>', a)); };
+  assert.match(group('المقر الرئيسي'), /العهد/);
+  assert.doesNotMatch(group('المقر الرئيسي'), /العقود|المشتريات العامة/);
+  assert.match(group('المقر الرئيسي ← الأنشطة'), /الأنشطة ← العقود[\s\S]*الأنشطة ← المشتريات العامة/);
+  assert.ok(html.indexOf('label="المقر الرئيسي"') < html.indexOf('label="المقر الرئيسي ← الأنشطة"'));
 });

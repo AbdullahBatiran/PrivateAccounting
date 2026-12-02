@@ -12,6 +12,17 @@
   </form>
 </div>
 
+<% if (revenue) { const T = revenue.totals; const allSigned = T.signedCount === T.regionCount; %>
+<div class="stats">
+  <div class="stat"><div class="stat-n"><a href="#revenue"><%= fmtAmount(T.total) %></a></div><div class="stat-l">إجمالي إيرادات الشهر<%= allSigned ? '' : ' (متوقع)' %></div></div>
+  <div class="stat"><div class="stat-n"><%= fmtAmount(T.casesNet) %></div><div class="stat-l">إيراد أيام الحالات بعد الخصم</div></div>
+  <div class="stat"><div class="stat-n"><%= fmtAmount(T.fixedNet) %></div><div class="stat-l">الإيراد الثابت بدون الضريبة</div></div>
+  <div class="stat <%= T.deduct ? 'warn' : '' %>"><div class="stat-n"><%= fmtAmount(T.deduct) %></div><div class="stat-l">الخصومات (<%= T.deductDays %> يوم)</div></div>
+  <div class="stat"><div class="stat-n"><%= T.cases %></div><div class="stat-l">حالات الشهر (<%= T.adult %> يوم بالغين، <%= T.child %> أطفال)</div></div>
+  <div class="stat <%= allSigned ? '' : 'warn' %>"><div class="stat-n"><%= T.signedCount %> / <%= T.regionCount %></div><div class="stat-l">مستخلصات موقّعة</div></div>
+</div>
+<% } %>
+
 <div class="card">
   <h2><%- icon('upload') %> ملف بيان الدور لشهر <%= fmtPeriod(period) %></h2>
   <% if (up) { %>
@@ -39,6 +50,58 @@
     <div class="stat <%= yellow ? 'warn' : '' %>"><div class="stat-n"><%= yellow %></div><div class="stat-l">بدون عمر (أصفر)</div></div>
     <div class="stat <%= report.problems.length + report.unknown.length ? 'warn' : '' %>"><div class="stat-n"><%= report.problems.length + report.unknown.length %></div><div class="stat-l">تحتاج مراجعة</div></div>
   </div>
+
+  <% if (revenue) { const T = revenue.totals, R = revenue.rates; %>
+  <div class="card" id="revenue" data-collapsible>
+    <h2><%- icon('excel') %> إيرادات الشهر — <%= fmtAmount(T.total) %></h2>
+    <p class="muted small">لكل منطقة: أيام البالغين × <%= fmtAmount(R.adult) %> + أيام الأطفال × <%= fmtAmount(R.child) %>، ناقص <%= fmtAmount(R.deduct) %> عن كل يوم في المؤشرات. الأرقام من المستخلص (المعدّل إن وُجد، وإلا المحسوب). يُعتمد إيراد المنطقة بعد رفع مستخلصها <b>الموقّع</b> من رئيس الفريق المشرف: ملف Word تُقرأ أيامه ومؤشراته تلقائياً، وملف PDF أو صورة تُكتب مؤشراته من "تعديلات المستخلصات".</p>
+    <div class="table-scroll"><table class="table">
+      <thead><tr><th>المنطقة / الدار</th><th>أيام البالغين</th><th>أيام الأطفال</th><th>الإيراد</th><th>المؤشرات (يوم)</th><th>الخصم</th><th>الصافي</th><th>المستخلص الموقّع</th></tr></thead>
+      <tbody>
+      <% revenue.regions.forEach(function (x) { %>
+        <tr>
+          <td><b><%= x.title %></b><% if (x.edited) { %> <span class="tag tag-yellow">معدّل</span><% } %></td>
+          <td><%= x.adult %></td><td><%= x.child %></td><td><%= fmtAmount(x.gross) %></td>
+          <td><%= x.deductDays ? `${x.ind1} + ${x.ind2}` : '—' %></td>
+          <td><%= x.deduct ? fmtAmount(x.deduct) : '—' %></td>
+          <td><b><%= fmtAmount(x.net) %></b></td>
+          <td class="nowrap"><% if (x.signed) { %>
+            <span class="tag tag-green">موقّع</span> <a class="small" href="/admin/cases/signed/<%= x.signed.id %>" target="_blank" rel="noopener"><%= x.signed.original_name %></a>
+            <form method="post" action="/admin/cases/signed/<%= x.signed.id %>/delete" class="inline" data-confirm="حذف المستخلص الموقّع لـ<%= x.title %>؟">
+              <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="period" value="<%= period %>">
+              <button class="btn btn-sm btn-ghost" type="submit" title="حذف"><%- icon('trash') %></button>
+            </form>
+          <% } else { %><span class="tag">بانتظار التوقيع</span><% } %></td>
+        </tr>
+        <% if (x.dars.length > 1) { x.dars.forEach(function (d) { %>
+        <tr class="muted small"><td>— دار <%= d.dar %></td><td><%= d.adult %></td><td><%= d.child %></td><td><%= fmtAmount(d.amount) %></td><td colspan="4"></td></tr>
+        <% }) } %>
+      <% }) %>
+        <tr><td><b>إيراد أيام الحالات</b></td><td><b><%= T.adult %></b></td><td><b><%= T.child %></b></td><td><b><%= fmtAmount(T.gross) %></b></td><td><b><%= T.deductDays || '—' %></b></td><td><b><%= T.deduct ? fmtAmount(T.deduct) : '—' %></b></td><td><b><%= fmtAmount(T.casesNet) %></b></td><td></td></tr>
+        <tr><td><b>الإيراد الثابت</b> <span class="muted small">(<%= fmtAmount(T.fixedGross) %> شامل الضريبة − ضريبة <%= R.vatPct %>% <%= fmtAmount(T.fixedVat) %>)</span></td><td colspan="5"></td><td><b><%= fmtAmount(T.fixedNet) %></b></td><td></td></tr>
+        <tr class="row-total"><td><b>إجمالي إيرادات الشهر</b></td><td colspan="5"></td><td><b><%= fmtAmount(T.total) %></b></td><td class="small"><%= T.signedCount === T.regionCount ? 'كل المستخلصات موقّعة' : `متوقع: ${T.regionCount - T.signedCount} مستخلص لم يُوقّع بعد` %></td></tr>
+      </tbody>
+    </table></div>
+    <form method="post" action="/admin/cases/signed" enctype="multipart/form-data" class="row-form">
+      <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="period" value="<%= period %>">
+      <input type="file" name="files" accept=".pdf,.docx,.jpg,.jpeg,.png" multiple required>
+      <select name="region" aria-label="المنطقة"><option value="">المنطقة من اسم الملف</option><% revenue.regions.forEach(function (x) { %><option value="<%= x.key %>"><%= x.title %></option><% }) %></select>
+      <button class="btn btn-primary" type="submit"><%- icon('upload') %> رفع المستخلصات الموقّعة</button>
+    </form>
+    <details class="rates-box">
+      <summary class="small">الأسعار: بالغ <%= fmtAmount(R.adult) %>، طفل <%= fmtAmount(R.child) %>، خصم اليوم <%= fmtAmount(R.deduct) %>، الإيراد الثابت <%= fmtAmount(R.fixedGross) %> شامل ضريبة <%= R.vatPct %>% — تعديل</summary>
+      <form method="post" action="/admin/cases/rates" class="row-form">
+        <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="period" value="<%= period %>">
+        <label class="small">يوم البالغ <input name="adult" value="<%= R.adult %>" size="6" dir="ltr" inputmode="decimal"></label>
+        <label class="small">يوم الطفل <input name="child" value="<%= R.child %>" size="6" dir="ltr" inputmode="decimal"></label>
+        <label class="small">خصم اليوم <input name="deduct" value="<%= R.deduct %>" size="6" dir="ltr" inputmode="decimal"></label>
+        <label class="small">الإيراد الثابت (شامل الضريبة) <input name="fixedGross" value="<%= R.fixedGross %>" size="9" dir="ltr" inputmode="decimal"></label>
+        <label class="small">الضريبة % <input name="vatPct" value="<%= R.vatPct %>" size="3" dir="ltr" inputmode="decimal"></label>
+        <button class="btn btn-sm btn-ghost" type="submit"><%- icon('check') %> حفظ</button>
+      </form>
+    </details>
+  </div>
+  <% } %>
 
   <% if (report.unknown.length) { %>
   <div class="card">

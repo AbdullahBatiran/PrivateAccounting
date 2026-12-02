@@ -140,7 +140,7 @@ export function parseReportFilters(query, toInt, str) {
  */
 export function reportRows(f = {}) {
   const rows = q.all(`
-    SELECT e.id, e.bank, e.receipt, e.notes AS manual_notes, e.posted_at, e.posted_ref, e.manual, e.qoyod_entry_id,
+    SELECT e.id, e.bank, e.receipt, e.notes AS manual_notes, e.posted_at, e.posted_ref, e.manual, e.qoyod_entry_id, e.is_asset,
            e.m_type, e.m_name, e.m_amount, e.m_date, e.m_month, e.m_city,
            i.id AS inv_id, i.expense_type AS inv_type, i.expense_reason AS inv_reason, i.payee AS inv_payee,
            i.amount AS inv_amount, i.expense_date AS inv_date, i.notes AS inv_notes,
@@ -196,7 +196,7 @@ export function reportRows(f = {}) {
       orderId: r.ord_id, orderFiles: r.ord_id ? files.get(r.ord_id) || [] : [],
       status, statusLabel: (auto.type === 'المخزون' && DONATION_STATUS[status]) || STATUS[status],
       bank: r.bank || '', receipt: r.receipt || '', notes: r.manual_notes || '',
-      postedAt: r.posted_at, postedRef: r.posted_ref || '', qoyodId: r.qoyod_entry_id || null,
+      postedAt: r.posted_at, postedRef: r.posted_ref || '', qoyodId: r.qoyod_entry_id || null, isAsset: !!r.is_asset,
       uploadNotes: r.inv_notes || '',
       attachments,
     };

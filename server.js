@@ -18,6 +18,9 @@ import { router as casesRouter } from './src/routes/cases.js';
 import { router as invoicesRouter } from './src/routes/invoices.js';
 import { router as budgetRouter } from './src/routes/budget.js';
 import { router as localContentRouter } from './src/routes/localContent.js';
+import { router as incomeRouter } from './src/routes/income.js';
+import { router as assetsRouter } from './src/routes/assets.js';
+import { userNotices } from './src/notices.js';
 import { resumeQueue as resumeInvoiceReads } from './src/invoices.js';
 import { fmtQty } from './src/inventory.js';
 import { scheduleBackups } from './src/backup.js';
@@ -90,6 +93,8 @@ export function createApp() {
   app.use((req, res, next) => {
     res.locals.path = req.path;
     if (needsSetup() && !['/setup'].includes(req.path)) return res.redirect('/setup');
+    // إشعارات الموظفة أعلى الصفحات (تجاوز حد العهدة، وتذكير الجرد آخر الشهر)
+    res.locals.notices = req.user && req.method === 'GET' && !/^\/(files|public)\/|\/(excel|download)$/.test(req.path) ? userNotices(req.user) : [];
     next();
   });
   app.use(csrfProtect);
@@ -103,6 +108,8 @@ export function createApp() {
   app.use(invoicesRouter);
   app.use(budgetRouter);
   app.use(localContentRouter);
+  app.use(incomeRouter);
+  app.use(assetsRouter);
   app.use(submissionsRouter);
   app.use(uploadsRouter);
 

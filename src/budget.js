@@ -10,6 +10,8 @@ export const EXPENSE_CATEGORIES = [
 export const REVENUE_SOURCES = ['إسناد حكومي (عقد الوزارة)', 'تبرعات', 'منصات التبرع', 'أوقاف واستثمارات', 'اشتراكات', 'أخرى'];
 
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+export const HQ_RE = /المقر الرئيسي/;
+export const SUB_KINDS = ['برنامج', 'نشاط'];
 const quarterOf = (date) => (/^\d{4}-\d{2}/.test(date || '') ? Math.floor((Number(date.slice(5, 7)) - 1) / 3) + 1 : null);
 
 /** البرامج والأقسام = فروع النظام (المدن) ما عدا مجلد أوامر الصرف */
@@ -53,8 +55,20 @@ export function budgetSummary(year) {
     const ls = lines.filter((l) => l.section === 'expense' && l.city_id === p.id);
     const budget = r2(ls.reduce((s, l) => s + l.amount, 0));
     const a = act.byProgram.get(p.id);
+    // المقر الرئيسي: كل برنامج ونشاط سطر مستقل بمخصصه
+    const isHQ = HQ_RE.test(p.name);
+    const subs = [];
+    if (isHQ) {
+      for (const l of ls) {
+        const kind = l.sub ? l.sub_kind || 'برنامج' : ''; const name = l.sub || '';
+        let g = subs.find((x) => x.kind === kind && x.name === name);
+        if (!g) { g = { kind, name, lines: [], budget: 0 }; subs.push(g); }
+        g.lines.push(l); g.budget = r2(g.budget + l.amount);
+      }
+      subs.sort((x, y) => (x.name ? 1 : 0) - (y.name ? 1 : 0) || SUB_KINDS.indexOf(x.kind) - SUB_KINDS.indexOf(y.kind) || x.name.localeCompare(y.name, 'ar'));
+    }
     return {
-      ...p, lines: ls, budget, actual: a.total, q: a.q, byType: a.byType, prevActual: prev.byProgram.get(p.id).total,
+      ...p, isHQ, subs, lines: ls, budget, actual: a.total, q: a.q, byType: a.byType, prevActual: prev.byProgram.get(p.id).total,
       remaining: r2(budget - a.total), pct: budget ? Math.round((a.total / budget) * 1000) / 10 : null,
       over: budget > 0 && a.total > budget, near: budget > 0 && a.total <= budget && a.total >= budget * 0.9,
     };

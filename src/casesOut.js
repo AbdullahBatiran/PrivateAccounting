@@ -174,6 +174,25 @@ function stripSignatures(xml) {
   });
 }
 
+/** قيم مستخلص Word (موقّع): أيام البالغين والأطفال والمؤشرين. القيمة الفارغة null */
+export function readExtractValues(buf) {
+  const doc = CFB.find(CFB.read(buf, { type: 'buffer' }), '/word/document.xml');
+  if (!doc) throw new Error('الملف ليس مستند Word (docx)');
+  const xml = Buffer.from(doc.content).toString('utf8');
+  const out = { adult: null, child: null, ind1: null, ind2: null };
+  const val = (t) => { const s = String(t).replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[,٬\s]/g, ''); return /^\d+(\.\d+)?$/.test(s) ? Number(s) : null; };
+  for (const tr of xml.match(TR_RE) || []) {
+    if (/<w:tbl[ >]/.test(tr)) continue;
+    const texts = (tr.match(TC_RE) || []).map(tText);
+    const last = texts.at(-1);
+    if (texts.some((t) => /للبالغين/.test(t))) out.adult = val(last);
+    else if (texts.some((t) => /للأطفال|للاطفال/.test(t))) out.child = val(last);
+    else if (texts.some((t) => /بقاء الحالات/.test(t))) out.ind1 = val(last);
+    else if (texts.some((t) => /تأخر المتعاقد/.test(t))) out.ind2 = val(last);
+  }
+  return out;
+}
+
 /** اسم رئيس الفريق المشرف كما هو في النموذج */
 export function templateSupervisor(buf) {
   const doc = CFB.find(CFB.read(buf, { type: 'buffer' }), '/word/document.xml');

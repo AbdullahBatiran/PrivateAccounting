@@ -1,0 +1,49 @@
+<%- include('../partials/head', { wide: true }) %>
+<div class="page-head">
+  <h1><%- icon('box') %> جرد الأصول — <%= year %></h1>
+  <div class="head-actions">
+    <form method="get" action="/admin/assets" class="inline period-pick">
+      <select name="year" data-autosubmit aria-label="السنة"><% years.forEach(function (y) { %><option value="<%= y %>" <%= y === year ? 'selected' : '' %>><%= y %></option><% }) %></select>
+    </form>
+    <a class="btn btn-primary" href="/admin/assets/excel?year=<%= year %>"><%- icon('download') %> تنزيل Excel</a>
+  </div>
+</div>
+
+<div class="stats">
+  <div class="stat"><div class="stat-n"><%= stats.n %></div><div class="stat-l">عدد الأصول</div></div>
+  <div class="stat"><div class="stat-n"><%= fmtAmount(stats.value) %></div><div class="stat-l">قيمة الأصول (سعر الشراء)</div></div>
+  <div class="stat <%= stats.counted < stats.n ? 'warn' : '' %>"><div class="stat-n"><%= stats.counted %> / <%= stats.n %></div><div class="stat-l">جُردت في <%= year %></div></div>
+  <div class="stat <%= stats.byStatus['مفقود'] + stats.byStatus['تالف'] ? 'warn' : '' %>"><div class="stat-n"><%= stats.byStatus['مفقود'] %> / <%= stats.byStatus['تالف'] %></div><div class="stat-l">مفقود / تالف</div></div>
+</div>
+
+<div class="card">
+  <h2><%- icon('excel') %> الأصول وجردها السنوي</h2>
+  <p class="muted small">الأصل يُحدد من عمود <b>"أصل"</b> على يمين جدول المصروفات في التقرير المالي، ولا يدخل المحتوى المحلي. تظهر هنا الأصول المشتراة في <%= year %> وما قبلها. اختاري حالة كل أصل في جرد هذه السنة واحفظي.</p>
+  <% if (!assets.length) { %><p class="muted">لا توجد أصول بعد. عيّني المصروف أصلاً من التقرير المالي (عمود "أصل").</p><% } else { %>
+  <div class="table-scroll"><table class="table">
+    <thead><tr><th>#</th><th>الأصل</th><th>الدار / الجهة</th><th>تاريخ الشراء</th><th>القيمة</th><th>جرد <%= year %></th><th>آخر جرد سابق</th></tr></thead>
+    <tbody>
+    <% assets.forEach(function (a, i) { const c = a.count; %>
+      <tr id="a<%= a.id %>" class="<%= c ? '' : 'row-warn' %>">
+        <td><%= i + 1 %></td>
+        <td><b><%= a.name %></b><% if (a.invoiceId) { %> <a class="small" href="/submissions/<%= a.invoiceId %>" target="_blank" rel="noopener">الفاتورة</a><% } %></td>
+        <td><%= a.city || '—' %></td><td dir="ltr"><%= a.date || '—' %></td><td><%= fmtAmount(a.amount) %></td>
+        <td>
+          <form method="post" action="/admin/assets/<%= a.id %>/count" class="inline-form asset-form">
+            <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="year" value="<%= year %>">
+            <select name="status" required aria-label="الحالة"><option value="">الحالة…</option><% ASSET_STATUS.forEach(function (s) { %><option <%= c && c.status === s ? 'selected' : '' %>><%= s %></option><% }) %></select>
+            <input name="location" value="<%= c && c.location || '' %>" placeholder="الموقع" size="10" maxlength="120">
+            <input name="qty" value="<%= c && c.qty != null ? c.qty : '' %>" placeholder="العدد" size="3" dir="ltr" inputmode="decimal">
+            <input name="notes" value="<%= c && c.notes || '' %>" placeholder="ملاحظات" size="12" maxlength="500">
+            <button class="btn btn-sm btn-primary" type="submit" title="حفظ"><%- icon('check') %></button>
+            <% if (c) { %><button class="btn btn-sm btn-ghost" type="submit" name="clear" value="1" formnovalidate title="إلغاء الجرد"><%- icon('x') %></button><span class="muted small"><%= c.by_name || '' %> <span dir="ltr"><%= fmtDateTime(c.counted_at) %></span></span><% } %>
+          </form>
+        </td>
+        <td class="small"><%= a.last ? `${a.last.year}: ${a.last.status}${a.last.location ? ' — ' + a.last.location : ''}` : '—' %></td>
+      </tr>
+    <% }) %>
+    </tbody>
+  </table></div>
+  <% } %>
+</div>
+<%- include('../partials/foot') %>

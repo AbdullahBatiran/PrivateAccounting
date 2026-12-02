@@ -5,29 +5,29 @@ import { isOrderBranch } from './expenses.js';
 /** الفروع النشطة مع مدنها، مرتبة */
 export function activeBranches() {
   return q.all(`
-    SELECT b.id, b.name, b.city_id, c.name AS city_name
+    SELECT b.id, b.name, b.section, b.city_id, c.name AS city_name
       FROM branches b JOIN cities c ON c.id = b.city_id
      WHERE b.is_active = 1 AND c.is_active = 1
-     ORDER BY c.name, b.name`);
+     ORDER BY c.name, b.section IS NOT NULL, b.section, b.name`);
 }
 
 export function allBranches() {
   return q.all(`
-    SELECT b.id, b.name, b.city_id, b.is_active, c.name AS city_name, c.is_active AS city_active
+    SELECT b.id, b.name, b.section, b.city_id, b.is_active, c.name AS city_name, c.is_active AS city_active
       FROM branches b JOIN cities c ON c.id = b.city_id
-     ORDER BY c.name, b.name`);
+     ORDER BY c.name, b.section IS NOT NULL, b.section, b.name`);
 }
 
 /** الفروع المسموح للمستخدم الرفع إليها (مجلد أوامر الصرف: للموظفة التي يربطها المشرف به فقط) */
 export function branchesForUser(user) {
   if (user.isAdmin) return activeBranches();
   return q.all(`
-    SELECT b.id, b.name, b.city_id, c.name AS city_name
+    SELECT b.id, b.name, b.section, b.city_id, c.name AS city_name
       FROM user_branches ub
       JOIN branches b ON b.id = ub.branch_id
       JOIN cities c ON c.id = b.city_id
      WHERE ub.user_id = ? AND b.is_active = 1 AND c.is_active = 1
-     ORDER BY c.name, b.name`, user.id);
+     ORDER BY c.name, b.section IS NOT NULL, b.section, b.name`, user.id);
 }
 
 export function activeCategories() {

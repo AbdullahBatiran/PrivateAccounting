@@ -532,7 +532,7 @@ const branchH = simpleEntity({
     insert(req, name) {
       const city = q.get('SELECT * FROM cities WHERE id = ?', toInt(req.body.city_id));
       if (!city) { const e = new Error('no city'); e.userMessage = 'اختر المدينة'; throw e; }
-      return q.run('INSERT INTO branches (city_id, name) VALUES (?, ?)', city.id, name);
+      return q.run('INSERT INTO branches (city_id, name, section) VALUES (?, ?, ?)', city.id, name, str(req.body.section, 60).replace(/\s+/g, ' ') || null);
     },
     describe(req, name) {
       return `${q.get('SELECT name FROM cities WHERE id = ?', toInt(req.body.city_id))?.name} / ${name}`;
@@ -541,11 +541,12 @@ const branchH = simpleEntity({
       const cityId = toInt(req.body.city_id) || row.city_id;
       const cityName = (id) => q.get('SELECT name FROM cities WHERE id = ?', id)?.name;
       if (!cityName(cityId)) return {};
-      q.run('UPDATE branches SET name = ?, city_id = ?, is_active = ? WHERE id = ?', name, cityId, isActive, row.id);
+      const section = str(req.body.section, 60).replace(/\s+/g, ' ') || null;
+      q.run('UPDATE branches SET name = ?, city_id = ?, is_active = ?, section = ? WHERE id = ?', name, cityId, isActive, section, row.id);
       return diff(
-        { name: row.name, city: cityName(row.city_id), s: row.is_active ? 'نشط' : 'موقوف' },
-        { name, city: cityName(cityId), s: isActive ? 'نشط' : 'موقوف' },
-        { name: 'الاسم', city: 'المدينة', s: 'الحالة' },
+        { name: row.name, city: cityName(row.city_id), sec: row.section || '—', s: row.is_active ? 'نشط' : 'موقوف' },
+        { name, city: cityName(cityId), sec: section || '—', s: isActive ? 'نشط' : 'موقوف' },
+        { name: 'الاسم', city: 'المدينة', sec: 'القسم', s: 'الحالة' },
       );
     },
   },
