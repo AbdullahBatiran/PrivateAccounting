@@ -45,6 +45,40 @@
     if (msg && !window.confirm(msg)) e.preventDefault();
   }, true);
 
+  // طباعة الصفحة (سند اشتراك العضوية)
+  $$('[data-print]').forEach((b) => b.addEventListener('click', () => window.print()));
+  // سند العضوية: إظهار بيانات الشيك/التحويل إلا في النقد
+  $$('[data-mv-form]').forEach((form) => {
+    const sync = () => { const m = $('[data-mv-method]:checked', form); const box = $('[data-mv-bank]', form); if (box) box.hidden = !!m && m.value === 'cash'; };
+    $$('[data-mv-method]', form).forEach((r) => r.addEventListener('change', sync));
+    sync();
+  });
+
+  // الموازنة: "+ إضافة تصنيف…" يطلب اسم التصنيف ويضيفه للقائمة (يُحفظ مع البند)
+  $$('[data-cat-select]').forEach((sel) => {
+    let prev = sel.value;
+    sel.addEventListener('change', () => {
+      if (sel.value !== '__new') { prev = sel.value; return; }
+      const name = (window.prompt('اسم التصنيف الجديد:') || '').trim().replace(/\s+/g, ' ').slice(0, 100);
+      if (!name) { sel.value = prev; return; }
+      let opt = [...sel.options].find((o) => o.value === name);
+      if (!opt) { opt = new Option(name, name); sel.insertBefore(opt, sel.querySelector('option[value="__new"]')); }
+      sel.value = name; prev = name;
+    });
+  });
+
+  // الموازنة: البند يُعرض للقراءة، وزر "تعديل" يفتح خاناته ويُظهر زر الحفظ
+  $$('[data-bl-row]').forEach((tr) => {
+    const edit = $('[data-bl-edit]', tr); const save = $('[data-bl-save]', tr);
+    if (!edit || !save) return;
+    edit.addEventListener('click', () => {
+      tr.classList.remove('bl-locked');
+      $$('input[readonly], select[disabled]', tr).forEach((el) => { el.readOnly = false; el.disabled = false; });
+      save.hidden = false; edit.hidden = true;
+      const first = $('input[name="item"]', tr); if (first) first.focus();
+    });
+  });
+
   // إرسال الفلاتر تلقائياً عند التغيير
   $$('[data-autosubmit]').forEach((el) => el.addEventListener('change', () => {
     if (el.form) el.form.submit();
@@ -144,6 +178,7 @@
       list.append(li);
     });
     submitLabel.textContent = selected.length ? ` رفع ${selected.length} ملف` : ' رفع الملفات';
+    form.dispatchEvent(new CustomEvent('files-changed', { detail: selected.slice() }));
   }
 
   function add(files) {
@@ -196,6 +231,9 @@
       let data = null;
       try { data = JSON.parse(xhr.responseText); } catch (_) { /* ignore */ }
       if (data && data.ok) { ptext.textContent = 'تم ✓'; location.href = data.redirect; return; }
+      // رفع مكرر: يظهر خيار "أرفعها رغم التكرار"
+      const dup = $('[data-dup-confirm]', form);
+      if (dup && data && data.duplicate) dup.hidden = false;
       done((data && data.error) || 'حدث خطأ أثناء الرفع، حاول مرة أخرى');
     });
     xhr.addEventListener('error', () => done('انقطع الاتصال أثناء الرفع. تحقق من الإنترنت وحاول مرة أخرى.'));

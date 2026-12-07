@@ -69,30 +69,43 @@
 
   <fieldset class="expense-box" data-expense-box>
     <legend><%- icon('file') %> بيانات التحويل — تدخل التقرير المالي تلقائياً</legend>
-    <p class="muted small" data-kind-help="purchase">اكتب <b>اسم الشركة</b> التي حُوِّل لها المبلغ، و<b>تاريخ التحويل</b>، و<b>مبلغ التحويل</b>. الملف يُسجَّل <b>فاتورة</b> في التقرير المالي.</p>
+    <p class="muted small" data-kind-help="purchase">اكتب <b>اسم الشركة</b> التي حُوِّل لها المبلغ، و<b>تاريخ التحويل</b>، و<b>مبلغ التحويل</b>. الملف يُسجَّل <b>فاتورة</b> في التقرير المالي. عند اختيار ملف الفاتورة (PDF) يقرأ النظام منه <b>اسم الشركة والمبلغ الإجمالي والتاريخ</b> تلقائياً، راجعها وصحّحيها قبل الرفع.</p>
     <p class="muted small" data-kind-help="custody" hidden>هذا رفع <b>عهدة</b>: اكتب <b>اسم الشخص</b> الذي حُوِّلت له العهدة، و<b>تاريخ التحويل</b>، و<b>مبلغه</b>.</p>
     <p class="muted small" data-kind-help="aid" hidden>هذه <b>مساعدة اجتماعية</b>: اكتب <b>اسم المستفيد</b>، و<b>تاريخ الصرف</b>، و<b>المبلغ</b>. الملف يُسجَّل في التقرير المالي.</p>
     <p class="muted small" data-kind-help="donation_in" hidden>هذا <b>استلام تبرع عيني</b>: اكتب <b>اسم الجهة المتبرعة</b> و<b>تاريخ الاستلام</b> و<b>القيمة حسب محضر التسعير</b>، وارفع <b>محضر الاستلام ومحضر التسعير</b>. يدخل التقرير المالي سطراً من نوع "المخزون" (عيني)، ويكتمل عند رفع <b>تسليم التبرع</b> بنفس التاريخ والقيمة.</p>
     <p class="muted small" data-kind-help="donation_out" hidden>هذا <b>تسليم تبرع عيني</b>: اكتب <b>اسم الجهة المستلمة</b> (دار أو مستفيد)، و<b>نفس تاريخ وقيمة الاستلام</b>، وارفع <b>محضر التسليم</b>. يُربط تلقائياً بسطر الاستلام في التقرير المالي.</p>
     <p class="muted small" data-kind-help="volunteer" hidden>هذه <b>خدمة تطوعية</b>: اكتب <b>اسم المتطوع</b> و<b>تاريخ التطوع</b> و<b>العائد المالي التقديري</b>، ورقم الهوية وعدد الساعات وقسم التطوع، وارفع <b>العقد ومحضر التسعير</b> (اكتب كلمة "عقد" أو "تسعير" في اسم الملف حتى يوضع في خانته). تدخل ورقة "الخدمات التطوعية" في التقرير المالي تلقائياً.</p>
-    <p class="muted small" data-kind-help="order" hidden>هذا <b>أمر صرف</b> (ملف PDF فقط، ولا يطّلع عليه بعد الرفع إلا المشرفون): عند اختيار الملف يقرأ النظام منه <b>سبب الصرف والجهة المحوَّل لها والمبلغ والتاريخ</b> تلقائياً. راجعها قبل الرفع. يُربط أمر الصرف بفاتورة الدار التي لها <b>نفس الجهة ونفس المبلغ</b>.</p>
+    <p class="muted small" data-kind-help="order" hidden>هذا <b>أمر صرف</b> (ملف PDF فقط، ولا يطّلع عليه بعد الرفع إلا المشرفون): عند اختيار الملف يقرأ النظام منه <b>سبب الصرف والجهة المحوَّل لها والمبلغ والتاريخ</b> تلقائياً. راجعها قبل الرفع. يمكن اختيار <b>أكثر من أمر صرف</b> مرة واحدة: كل ملف يُقرأ وحده ويُرفع أمر صرف مستقلاً. يُربط أمر الصرف بفاتورة الدار التي لها <b>نفس الجهة ونفس المبلغ</b>.</p>
     <div class="alert alert-info small" data-extract-status hidden><span></span></div>
+    <div class="orders-multi" data-orders hidden>
+      <p class="muted small">عند اختيار أكثر من أمر صرف <b>يُرفع كل ملف أمر صرف مستقلاً</b> ببياناته المقروءة منه. راجع كل سطر قبل الرفع.</p>
+      <div class="table-wrap">
+        <table class="table orders-table">
+          <thead><tr><th>#</th><th>الملف</th><th>سبب الصرف <b class="req">*</b></th><th>الجهة المحوَّل لها <b class="req">*</b></th><th>المبلغ <b class="req">*</b></th><th>تاريخ العملية <b class="req">*</b></th><th>الحالة</th></tr></thead>
+          <tbody data-orders-body></tbody>
+        </table>
+      </div>
+      <input type="hidden" name="orders_json" value="">
+    </div>
     <div class="grid-3" data-volunteer-only hidden>
       <label class="field"><span>رقم الهوية</span><input name="national_id" value="<%= form.national_id || '' %>" inputmode="numeric" dir="ltr" maxlength="20"></label>
       <label class="field"><span>عدد ساعات التطوع</span><input name="hours" value="<%= form.hours || '' %>" inputmode="decimal" dir="ltr"></label>
       <label class="field"><span>قسم التطوع</span><input name="department" value="<%= form.department || '' %>" maxlength="100" placeholder="مثل: قسم المشاريع"></label>
     </div>
     <div class="grid-3" data-order-only hidden>
-      <label class="field">
+      <label class="field" data-single-only>
         <span>سبب الصرف <b class="req">*</b></span>
         <input name="expense_reason" value="<%= form.expense_reason || '' %>" list="exp-reasons" maxlength="200" placeholder="مثال: عهدة دار حفر الباطن">
       </label>
       <label class="field">
         <span>النوع</span>
-        <input name="expense_type" value="<%= form.expense_type || '' %>" list="exp-types" maxlength="60">
+        <select name="expense_type">
+          <option value="">تلقائي (حسب سبب الصرف)</option>
+          <% sugg.types.forEach(function (v) { %><option value="<%= v %>"<%= form.expense_type === v ? ' selected' : '' %>><%= v %></option><% }) %>
+        </select>
       </label>
     </div>
-    <div class="grid-3">
+    <div class="grid-3" data-single-only>
       <label class="field">
         <span data-payee-label>اسم الشركة <b class="req">*</b></span>
         <input name="payee" value="<%= form.payee || '' %>" list="exp-payees" maxlength="200" required>
@@ -112,7 +125,6 @@
         <input name="notes" value="<%= form.notes || '' %>" maxlength="2000">
       </label>
     </div>
-    <datalist id="exp-types"><% sugg.types.forEach(function (v) { %><option value="<%= v %>"><% }) %></datalist>
     <datalist id="exp-reasons"><% sugg.reasons.forEach(function (v) { %><option value="<%= v %>"><% }) %></datalist>
     <datalist id="exp-payees"><% sugg.payees.forEach(function (v) { %><option value="<%= v %>"><% }) %></datalist>
   </fieldset>
@@ -141,6 +153,10 @@
   <% } else { %>
   <div class="alert alert-warn"><%- icon('lock') %><span>تنبيه: بعد الرفع <b>لا يمكن تعديل الملفات أو حذفها</b> من حسابك. تأكد من اختيار الفرع والشهر والملفات الصحيحة قبل الإرسال.</span></div>
   <% } %>
+
+  <label class="dup-confirm" data-dup-confirm <%- form.duplicate ? '' : 'hidden' %>>
+    <input type="checkbox" name="confirm_dup" value="1"> البيانات مكررة وأريد رفعها رغم التكرار (تُكتب «مكرر» في ملاحظاتها)
+  </label>
 
   <div class="form-actions">
     <button class="btn btn-primary btn-lg" type="submit" data-submit><%- icon('upload') %> رفع الملفات</button>

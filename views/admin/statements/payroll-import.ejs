@@ -1,0 +1,43 @@
+<%- include('../../partials/head', { wide: true }) %>
+<% const { rows, bank, bayan } = p.data; const usedBank = new Set(rows.map((r) => r.bank)); const usedBayan = new Set(rows.map((r) => r.bayan)); %>
+<div class="page-head">
+  <h1><%- icon('upload') %> استيراد مسير <%= fmtPeriod(src) %></h1>
+  <div class="head-actions"><a class="btn btn-ghost" href="/admin/statements/payroll?period=<%= p.data.back %>"><%- icon('right') %> رجوع</a></div>
+</div>
+<p class="muted small">الملفات: <%= p.data.files.join(' · ') %>. <%= rows.length %> موظفة في المسير، <%= bank.length %> صف في ملف البنك، <%= bayan.length %> في البيان.
+ربط ملف البنك بالمسير بالمبالغ (الأساسي والسكن والصافي) وتشابه الاسم بالإنجليزي؛ وربط البيان بالاسم العربي والمبلغ. راجعي الصفوف التي عليها <span class="tag tag-yellow">تأكدي</span> واختاري الصف الصحيح.</p>
+<% if (exists) { %><div class="alert alert-warn"><%- icon('alert') %><span>يوجد مسير <%= fmtPeriod(src) %> في النظام، وسيُستبدل بما في الملفات.</span></div><% } %>
+<% const freeBank = bank.filter((b, j) => !usedBank.has(j)); if (freeBank.length) { %><div class="alert alert-warn"><%- icon('alert') %><span>صفوف في ملف البنك بدون موظفة في المسير: <%= freeBank.map((b) => `${b.order}. ${b.name_en} (${b.A})`).join('، ') %></span></div><% } %>
+<% const freeY = bayan.filter((y, j) => !usedBayan.has(j)); if (freeY.length) { %><div class="alert alert-warn"><%- icon('alert') %><span>أسماء في البيان لم تُربط: <%= freeY.map((y) => y.name_ar).join('، ') %></span></div><% } %>
+
+<form method="post" action="/admin/statements/payroll/import/<%= p.id %>/apply" data-confirm="حفظ الموظفات في السجل ومسير <%= fmtPeriod(src) %> في النظام؟">
+  <input type="hidden" name="_csrf" value="<%= csrf %>">
+  <div class="table-scroll"><table class="table compact">
+    <thead><tr><th>الورقة</th><th>م</th><th>الاسم في المسير</th><th>الأيام</th><th>الصافي</th><th>صف ملف البنك</th><th>الاسم في البيان</th><th>القسم</th><th>المدينة</th><th>ضمن المساعدات</th><th>انتهى عقدها</th></tr></thead>
+    <tbody>
+    <% rows.forEach(function (r, i) { const y = r.bayan >= 0 ? bayan[r.bayan] : null; const b = r.bank >= 0 ? bank[r.bank] : null; %>
+      <tr class="<%= r.yellow ? 'row-yellow' : '' %>">
+        <td><%= r.sheet %></td><td><%= r.sort %></td>
+        <td><%= r.name_ar %><div class="muted small"><%= r.job %></div></td>
+        <td><%= r.days %></td>
+        <td><%= fmtAmount(r.net) %></td>
+        <td class="nowrap">
+          <select name="bank_<%= i %>" aria-label="صف ملف البنك">
+            <option value="">— بدون —</option>
+            <% bank.forEach(function (x, j) { %><option value="<%= j %>" <%= j === r.bank ? 'selected' : '' %>><%= x.order %>. <%= x.name_en %> — <%= x.A %></option><% }) %>
+          </select>
+          <% if (!b) { %><span class="tag tag-red">بدون</span><% } else if (!r.bankSure) { %><span class="tag tag-yellow">تأكدي</span><% } else { %><span class="tag tag-green">✓</span><% } %>
+          <% if (b && Math.abs(b.A - roundHalfUp(r.net)) > 1) { %><span class="tag tag-yellow">البنك <%= b.A %></span><% } %>
+        </td>
+        <td><%= y ? y.name_ar : '' %> <% if (!y) { %><span class="tag tag-red">ليست في البيان</span><% } else if (!r.bayanSure) { %><span class="tag tag-yellow">تأكدي</span><% } %></td>
+        <td><select name="section_<%= i %>" aria-label="القسم"><option value="">—</option><% sections.forEach(function (s) { %><option value="<%= s.key %>" <%= y && y.section === s.key ? 'selected' : '' %>><%= s.label %></option><% }) %></select></td>
+        <td><input name="city_<%= i %>" value="<%= y ? y.city : '' %>" aria-label="المدينة"></td>
+        <td><input type="checkbox" name="aid_<%= i %>" value="1" <%= y && y.aid ? 'checked' : '' %> aria-label="ضمن قسم المساعدات"></td>
+        <td><input type="checkbox" name="leaving_<%= i %>" value="1" <%= r.yellow ? 'checked' : '' %> aria-label="انتهى عقدها هذا الشهر"></td>
+      </tr>
+    <% }) %>
+    </tbody>
+  </table></div>
+  <p><button class="btn btn-primary" type="submit"><%- icon('check') %> حفظ السجل والمسير</button></p>
+</form>
+<%- include('../../partials/foot') %>

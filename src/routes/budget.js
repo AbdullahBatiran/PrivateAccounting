@@ -1,15 +1,23 @@
 // صفحة "الموازنة التقديرية": بنود الموازنة لكل برنامج/قسم، ومقارنتها بالمصروف الفعلي من التقرير المالي
+import fs from 'node:fs';
 import { Router } from 'express';
-import { q, tx } from '../db.js';
-import { requireLogin, requireAdmin, flash } from '../auth.js';
+import { q, tx, db } from '../db.js';
+import { requireLogin, requireAdmin, flash, csrfOk } from '../auth.js';
 import { audit } from '../audit.js';
-import { contentDisposition } from '../files.js';
+import { contentDisposition, upload, cleanupTemp, fixName } from '../files.js';
+import { parseBudgetWorkbook } from '../budgetImport.js';
 import { toInt, str, fmtAmount, currentPeriod, parseAmount } from '../util.js';
-import { budgetSummary, programs, EXPENSE_CATEGORIES, REVENUE_SOURCES, HQ_RE, SUB_KINDS } from '../budget.js';
+import { budgetSummary, programs, expenseCategories, rememberCategory, REVENUE_SOURCES, HQ_RE, SUB_KINDS } from '../budget.js';
 import { S, buildXlsx, newSheet } from '../xlsxWriter.js';
 
 export const router = Router();
 router.use('/admin/budget', requireLogin, requireAdmin);
+
+// ملفات الموازنة المقروءة بانتظار التأكيد (المعاينة قبل الحفظ)
+db.exec(`CREATE TABLE IF NOT EXISTS budget_imports (
+  id INTEGER PRIMARY KEY, year INTEGER NOT NULL, file_name TEXT NOT NULL, parsed TEXT NOT NULL,
+  created_by INTEGER, created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')), applied_at TEXT
+)`);
 
 // الافتراضي: موازنة العام القادم
 const pickYear = (v) => { const y = toInt(v); return y >= 2020 && y <= 2100 ? y : Number(currentPeriod().slice(0, 4)) + 1; };
@@ -22,7 +30,7 @@ router.get('/admin/budget', (req, res) => {
   const prevCount = q.get('SELECT COUNT(*) AS n FROM budget_lines WHERE year = ? AND deleted_at IS NULL', year - 1).n;
   res.render('admin/budget', {
     title: 'الموازنة التقديرية', year, years: yearsList(year), sum, prevCount,
-    EXPENSE_CATEGORIES, REVENUE_SOURCES, SUB_KINDS, fmtAmount,
+    EXPENSE_CATEGORIES: expenseCategories(), REVENUE_SOURCES, SUB_KINDS, fmtAmount,
   });
 });
 
@@ -32,9 +40,10 @@ router.post('/admin/budget/line', (req, res) => {
   const id = toInt(req.body.id);
   const section = req.body.section === 'revenue' ? 'revenue' : 'expense';
   const cityId = section === 'expense' ? toInt(req.body.city_id) : null;
-  const item = str(req.body.item, 200).replace(/\s+/g, ' ');
-  const category = str(req.body.category, 100);
-  const amount = parseAmount(req.body.amount);
+  let item = str(req.body.item, 200).replace(/\s+/g, ' ');
+  let category = str(req.body.category, 100).replace(/\s+/g, ' ');
+  if (category === '__new') category = '';
+  let amount = parseAmount(req.body.amount);
   const notes = str(req.body.notes, 500) || null;
   const anchor = section === 'revenue' ? 'revenue' : `p${cityId}`;
   const fail = (m) => { flash(req, 'error', m); res.redirect(back(year, anchor)); };
@@ -42,9 +51,14 @@ router.post('/admin/budget/line', (req, res) => {
   if (section === 'expense' && !prog) return fail('اختاري البرنامج أو القسم');
   // المقر الرئيسي: البند يتبع برنامجاً أو نشاطاً باسمه (اختياري)
   const sub = prog && HQ_RE.test(prog.name) ? str(req.body.sub, 100).replace(/\s+/g, ' ') || null : null;
-  const subKind = sub ? (SUB_KINDS.includes(req.body.sub_kind) ? req.body.sub_kind : 'برنامج') : null;
-  if (!item) return fail('اكتبي اسم البند');
-  if (amount === null || !Number.isFinite(amount) || amount < 0) return fail('اكتبي المبلغ المقدّر (رقم)');
+  const subKind = sub ? ([...SUB_KINDS, 'برنامج', 'نشاط'].includes(req.body.sub_kind) ? req.body.sub_kind : SUB_KINDS[0]) : null;
+  // إضافة برنامج/نشاط أو إدارة جديدة: سطر واحد باسمها وتصنيفها
+  if (!item && sub) item = sub;
+  // الخانات اختيارية: المبلغ الفارغ = 0، والبند بلا اسم يُحفظ فارغاً. الصف الفارغ تماماً لا يُضاف
+  if (!id && !item && !category && amount === null && !notes) return fail('لم يُكتب شيء في البند');
+  if (amount === null) amount = 0;
+  if (!Number.isFinite(amount) || amount < 0) return fail('المبلغ المقدّر لازم يكون رقماً');
+  if (section === 'expense') rememberCategory(category, req.user.id);
   if (id) {
     const old = q.get('SELECT * FROM budget_lines WHERE id = ? AND deleted_at IS NULL', id);
     if (!old) return fail('البند غير موجود');
@@ -52,12 +66,12 @@ router.post('/admin/budget/line', (req, res) => {
       category, item, amount, notes, sub, subKind, req.user.id, new Date().toISOString(), id);
     audit(req, { action: 'budget_update', entityType: 'budget', entityId: id, summary: `تعديل بند الموازنة "${item}" (${year})`,
       details: { المبلغ: [fmtAmount(old.amount), fmtAmount(amount)], ...(old.item !== item ? { البند: [old.item, item] } : {}) } });
-    flash(req, 'success', `تم تعديل البند: ${item}`);
+    flash(req, 'success', `تم تعديل البند${item ? `: ${item}` : ''}`);
   } else {
     const r = q.run('INSERT INTO budget_lines (year, section, city_id, category, item, amount, notes, sub, sub_kind, created_by) VALUES (?,?,?,?,?,?,?,?,?,?)',
       year, section, cityId, category, item, amount, notes, sub, subKind, req.user.id);
     audit(req, { action: 'budget_update', entityType: 'budget', entityId: Number(r.lastInsertRowid), summary: `إضافة بند للموازنة ${year}${sub ? ` (${subKind}: ${sub})` : ''}: ${item} — ${fmtAmount(amount)}` });
-    flash(req, 'success', `تمت إضافة البند: ${item}`);
+    flash(req, 'success', `تمت إضافة البند${item ? `: ${item}` : ''}`);
   }
   res.redirect(back(year, anchor));
 });
@@ -128,7 +142,7 @@ router.get('/admin/budget/excel', (req, res) => {
   const progName = new Map(sum.programs.map((p) => [p.id, p.name]));
   for (const l of [...sum.revenueLines, ...sum.programs.flatMap((p) => p.lines)]) {
     ls.set(k, 1, { v: l.section === 'revenue' ? 'إيراد' : 'مصروف', s: S.cell }, 22);
-    ls.set(k, 2, { v: l.section === 'revenue' ? 'الجمعية' : `${progName.get(l.city_id) || ''}${l.sub ? ` — ${l.sub_kind || 'برنامج'}: ${l.sub}` : ''}`, s: S.cell });
+    ls.set(k, 2, { v: l.section === 'revenue' ? 'الجمعية' : `${progName.get(l.city_id) || ''}${l.sub ? ` — ${l.sub_kind || 'برامج وأنشطة'}: ${l.sub}` : ''}`, s: S.cell });
     ls.set(k, 3, { v: l.category, s: S.cell });
     ls.set(k, 4, { v: l.item, s: S.cell });
     ls.set(k, 5, { v: l.amount, s: S.money });
@@ -138,4 +152,58 @@ router.get('/admin/budget/excel', (req, res) => {
   audit(req, { action: 'export_excel', summary: `تنزيل الموازنة التقديرية ${year}` });
   res.set({ 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': contentDisposition('attachment', `الموازنة التقديرية ${year}.xlsx`) });
   res.send(buildXlsx([sh, ls]));
+});
+
+// ---------- استيراد الموازنة من Excel: قراءة ثم معاينة ثم حفظ ----------
+router.post('/admin/budget/import', (req, res) => {
+  upload.single('file')(req, res, (err) => {
+    const tmp = req.file ? [req.file] : [];
+    const year = pickYear(req.body?.year);
+    const fail = (m) => { cleanupTemp(tmp); flash(req, 'error', m); res.redirect(back(year, 'import')); };
+    if (err) return fail('تعذّر استلام الملف (قد يكون أكبر من الحد المسموح)');
+    if (!csrfOk(req)) return fail('انتهت صلاحية النموذج، حدّثي الصفحة');
+    if (!req.file) return fail('اختاري ملف الموازنة (Excel)');
+    const name = fixName(req.file.originalname);
+    if (!/\.xlsx?$/i.test(name)) return fail('ملف الموازنة لازم يكون Excel (.xlsx)');
+    let parsed;
+    try { parsed = parseBudgetWorkbook(fs.readFileSync(req.file.path)); } catch (e) {
+      console.error('budget import', e);
+      return fail('تعذّرت قراءة ملف Excel.');
+    }
+    cleanupTemp(tmp);
+    if (!parsed.lines.length) { flash(req, 'error', `لم تُقرأ بنود من الملف. ${parsed.warnings.concat(parsed.skipped).join(' ')}`); return res.redirect(back(year, 'import')); }
+    const id = Number(q.run('INSERT INTO budget_imports (year, file_name, parsed, created_by) VALUES (?,?,?,?)', year, name, JSON.stringify(parsed), req.user.id).lastInsertRowid);
+    res.redirect(`/admin/budget/import/${id}`);
+  });
+});
+
+const getImport = (id) => q.get('SELECT * FROM budget_imports WHERE id = ?', toInt(id));
+
+router.get('/admin/budget/import/:id', (req, res) => {
+  const imp = getImport(req.params.id);
+  if (!imp) return res.redirect('/admin/budget');
+  const existing = q.get('SELECT COUNT(*) AS n, COALESCE(SUM(amount), 0) AS s FROM budget_lines WHERE year = ? AND deleted_at IS NULL', imp.year);
+  res.render('admin/budget-import', { title: `استيراد الموازنة ${imp.year}`, imp, p: JSON.parse(imp.parsed), existing, fmtAmount });
+});
+
+router.post('/admin/budget/import/:id/apply', (req, res) => {
+  const imp = getImport(req.params.id);
+  if (!imp) return res.redirect('/admin/budget');
+  if (imp.applied_at) { flash(req, 'error', 'هذا الملف حُفظ في الموازنة من قبل'); return res.redirect(back(imp.year)); }
+  const replace = req.body.mode === 'replace';
+  const p = JSON.parse(imp.parsed);
+  const now = new Date().toISOString();
+  const { removed, added } = tx(() => {
+    let removed = 0;
+    if (replace) removed = Number(q.run('UPDATE budget_lines SET deleted_at = ?, updated_by = ? WHERE year = ? AND deleted_at IS NULL', now, req.user.id, imp.year).changes);
+    for (const l of p.lines) {
+      q.run('INSERT INTO budget_lines (year, section, city_id, category, item, amount, notes, sub, sub_kind, created_by) VALUES (?,?,?,?,?,?,?,?,?,?)',
+        imp.year, l.section, l.section === 'expense' ? l.progId : null, l.category || '', l.item, l.amount, l.notes || null, l.sub || null, l.sub ? l.subKind || 'برامج وأنشطة' : null, req.user.id);
+    }
+    q.run('UPDATE budget_imports SET applied_at = ? WHERE id = ?', now, imp.id);
+    return { removed, added: p.lines.length };
+  });
+  audit(req, { action: 'budget_update', entityType: 'budget', summary: `استيراد الموازنة التقديرية ${imp.year} من Excel (${imp.file_name}): ${added} بند — إيرادات ${fmtAmount(p.totals.revenue)}، مصروفات ${fmtAmount(p.totals.expense)}${removed ? `، واستُبدلت ${removed} بنود سابقة (محفوظة في السجل)` : ''}` });
+  flash(req, 'success', `استُوردت ${added} بند في موازنة ${imp.year}${removed ? ` (بدلاً من ${removed} بند سابق)` : ''}.`);
+  res.redirect(back(imp.year));
 });

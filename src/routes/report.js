@@ -10,9 +10,10 @@ import {
 } from '../files.js';
 import { toInt, str, systemYears, defaultYear, MONTHS_AR, buildUrl, parseAmount } from '../util.js';
 import {
-  reportRows, reportTotals, parseReportFilters, ordersCityId, ORDERS_NAME, ORDERS_SETTING, STATUS, attachmentsFor, monthName,
+  reportRows, reportTotals, parseReportFilters, ordersCityId, ORDERS_NAME, ORDERS_SETTING, STATUS, attachmentsFor, monthName, EXPENSE_TYPES,
 } from '../expenses.js';
 import { isEnabled as qoyodEnabled, cachedAccounts, hasKey as qoyodKey, getMap as qoyodMap } from '../qoyod.js';
+import { custodyOver } from '../notices.js';
 
 export const router = Router();
 router.use('/admin/report', requireLogin, requireAdmin);
@@ -24,7 +25,7 @@ export const ROW_STATUSES = ['مكتمل', 'غير مكتمل', 'مقيّد'];
 const EDITABLE = {
   expense: {
     type: 'text', name: 'text', amount: 'money', date: 'date', month: 'text', city: 'text',
-    bank: 'text', receipt: 'text', notes: 'text', posted_ref: 'text', posted: 'bool', is_asset: 'bool',
+    bank: 'text', receipt: 'text', notes: 'text', posted_ref: 'text', posted: 'bool', is_asset: 'bool', no_invoice: 'bool',
   },
   revenue: { name: 'text', amount: 'money', date: 'date', bank: 'text', receipt: 'text', status: 'text', notes: 'text' },
   volunteer: {
@@ -35,7 +36,7 @@ const TABLE = { revenue: 'revenues', volunteer: 'volunteer_services', expense: '
 // أعمدة المصروفات التلقائية: ما يكتبه المشرف يُحفظ في عمود مستقل (m_*) ويحل محل القيمة التلقائية في التقرير
 const EXPENSE_OVERRIDE = { type: 'm_type', name: 'm_name', amount: 'm_amount', date: 'm_date', month: 'm_month', city: 'm_city' };
 const LABELS = {
-  bank: 'البنك', receipt: 'إيصال', notes: 'ملاحظات', posted_ref: 'رقم القيد', posted: 'التقييد', is_asset: 'أصل', name: 'الاسم', amount: 'المبلغ',
+  bank: 'البنك', receipt: 'إيصال', notes: 'ملاحظات', posted_ref: 'رقم القيد', posted: 'التقييد', is_asset: 'أصل', no_invoice: 'لا يحتاج فاتورة', name: 'الاسم', amount: 'المبلغ',
   date: 'التاريخ', status: 'الحالة', volunteer: 'المتطوع', national_id: 'رقم الهوية', financial_return: 'العائد المالي', hours: 'الساعات',
   department: 'قسم التطوع', type: 'النوع', month: 'الشهر', city: 'الدار',
 };
@@ -101,13 +102,14 @@ router.get('/admin/report', (req, res) => {
   const pg = paginate(current, f);
   const pageUrl = (p) => buildUrl('/admin/report', { tab: f.tab, year: f.year, month: f.month, city: f.city, status: f.status, q: f.q, page: p > 1 ? p : '' });
   res.render('report', {
-    pg, pageUrl, pageRows: pg.rows,
+    pg, pageUrl, pageRows: f.tab === 'expenses' ? pg.rows.map((r) => ({ ...r, custodyOver: r.invoiceId ? custodyOver(r.invoiceId) : null })) : pg.rows,
     qoyodOn: f.tab === 'expenses' && qoyodEnabled(), qoyodAccounts: f.tab === 'expenses' && qoyodEnabled() ? cachedAccounts().list : [],
     qoyodInventories: cachedAccounts().inventories, qoyodProjects: cachedAccounts().projects,
     // تقسيم فاتورة على الدور في القيد: كل دار بمشروعها في قيود
     qoyodDars: f.tab === 'expenses' && qoyodEnabled() ? q.all("SELECT id, name FROM cities WHERE is_active = 1 AND name LIKE 'دار %' ORDER BY name").map((c) => ({ ...c, project: qoyodMap().projects[c.id] || '' })) : [],
     // قيود أُرسلت من النظام: يُفحص عند فتح الصفحة هل حُذف شيء منها في قيود
     qoyodSync: f.tab === 'expenses' && qoyodKey() && !!q.get('SELECT 1 FROM expense_entries WHERE qoyod_entry_id IS NOT NULL AND deleted_at IS NULL LIMIT 1'),
+    typeOptions: EXPENSE_TYPES,
     title: 'التقرير المالي', f, years: systemYears(), STATUS, TABS, ROW_STATUSES, FILE_FIELDS,
     expenses, totals: reportTotals(expenses),
     revenues, revenueTotal: revenues.reduce((s, r) => s + (Number(r.amount) || 0), 0),
@@ -163,6 +165,13 @@ router.post('/admin/report/:entity/:id/update', (req, res) => {
       after = value ? 'أصل' : 'مصروف';
       if (before === after) return;
       q.run('UPDATE expense_entries SET is_asset = ?, updated_at = ? WHERE id = ?', value ? 1 : 0, now, id);
+    } else if (field === 'no_invoice') {
+      // يُحفظ الاختيار صراحة (1 أو 0) حتى يغلب التلقائي ليوميات دعم الإيواء
+      const was = reportRows({}).find((x) => x.id === id)?.noInvoice;
+      before = was ? 'لا يحتاج فاتورة' : 'يحتاج فاتورة';
+      after = value ? 'لا يحتاج فاتورة' : 'يحتاج فاتورة';
+      if (row.no_invoice === (value ? 1 : 0)) return;
+      q.run('UPDATE expense_entries SET no_invoice = ?, updated_at = ? WHERE id = ?', value ? 1 : 0, now, id);
     } else {
       before = row[column] ?? '';
       after = value ?? '';
@@ -172,7 +181,8 @@ router.post('/admin/report/:entity/:id/update', (req, res) => {
     audit(req, {
       action: field === 'posted' ? (value ? 'expense_posted' : 'expense_unposted') : 'report_update',
       entityType: entity, entityId: id,
-      summary: field === 'is_asset' ? `${value ? 'تعيين' : 'إلغاء تعيين'} عملية الصرف رقم ${id} أصلاً في التقرير المالي` : field === 'posted'
+      summary: field === 'is_asset' ? `${value ? 'تعيين' : 'إلغاء تعيين'} عملية الصرف رقم ${id} أصلاً في التقرير المالي`
+        : field === 'no_invoice' ? `عملية الصرف رقم ${id}: ${after} (التقرير المالي)` : field === 'posted'
         ? `${value ? 'تقييد' : 'إلغاء تقييد'} عملية الصرف رقم ${id} في التقرير المالي`
         : `تعديل ${LABELS[field]} في ${ENTITY_LABEL[entity]} رقم ${id} بالتقرير المالي`,
       details: { [LABELS[field]]: [before, after] },
@@ -182,7 +192,7 @@ router.post('/admin/report/:entity/:id/update', (req, res) => {
   if (entity === 'expense') {
     // القيمة المعروضة بعد التعديل (المكتوبة يدوياً أو التلقائية إن مُسحت الخانة)
     const r = reportRows({}).find((x) => x.id === id);
-    const shown = field === 'posted' ? !!fresh.posted_at : field === 'is_asset' ? !!fresh.is_asset : r ? r[field === 'posted_ref' ? 'postedRef' : field] : fresh[column];
+    const shown = field === 'posted' ? !!fresh.posted_at : field === 'is_asset' ? !!fresh.is_asset : field === 'no_invoice' ? !!r?.noInvoice : r ? r[field === 'posted_ref' ? 'postedRef' : field] : fresh[column];
     return res.json({
       ok: true, value: shown, month: r?.month || '', edited: r ? !!r.edited[field] : false,
       status: r ? { key: r.status, label: r.statusLabel } : null,
@@ -331,7 +341,7 @@ router.get('/admin/report/export.xlsx', (req, res) => {
   const d1 = [['النوع', 'اسم الصرف', 'المبلغ', 'التاريخ', 'فاتورة', 'أمر صرف', 'البنك', 'إيصال', 'الحالة', 'مرفقات إضافية', 'الشهر', 'الدار', 'رقم القيد', 'ملاحظات']];
   for (const r of exp) {
     d1.push([
-      r.type, r.name, Number(r.amount) || 0, r.date, [names(r.invoiceFiles), names(r.attachments.invoice)].filter(Boolean).join('، ') || '-', [names(r.orderFiles), names(r.attachments.order)].filter(Boolean).join('، ') || '-',
+      r.type, r.name, Number(r.amount) || 0, r.date, [names(r.invoiceFiles), names(r.attachments.invoice)].filter(Boolean).join('، ') || (r.noInvoice ? 'لا يحتاج فاتورة' : '-'), [names(r.orderFiles), names(r.attachments.order)].filter(Boolean).join('، ') || '-',
       r.bank, [r.receipt, names(r.attachments.receipt)].filter(Boolean).join(' — '), r.statusLabel, names(r.attachments.extra), r.month, r.city, r.postedRef, r.notes,
     ]);
   }

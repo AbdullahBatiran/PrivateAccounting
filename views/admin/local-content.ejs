@@ -18,7 +18,7 @@
 
 <div class="card" id="summary" data-collapsible>
   <h2><%- icon('excel') %> الملخص حسب التصنيف</h2>
-  <p class="muted small">يتم الفرز تلقائياً من التقرير المالي: كل فاتورة تُرفع وتُقرأ تدخل تقرير الضريبة، ثم تظهر هنا <b>بدون الضريبة</b> إن كانت فاتورة ضريبية، وإلا <b>بالمبلغ كاملاً</b>. يمكنك تعديل "سلعة/خدمة" و"محلي/أجنبي" لكل سطر.</p>
+  <p class="muted small">يتم الفرز تلقائياً من التقرير المالي: كل فاتورة تُرفع وتُقرأ تدخل تقرير الضريبة، ثم تظهر هنا <b>بدون الضريبة</b> إن كانت فاتورة ضريبية، وإلا <b>بالمبلغ كاملاً</b>. يمكنك تعديل أي خانة في السطر (زر <b>تعديل</b>)، ونقله لورقة أخرى، وإرجاعه للتلقائي بزر ↺.</p>
   <div class="table-scroll"><table class="table">
     <thead><tr><th>الورقة</th><th>عدد السطور</th><th>الإجمالي بدون الضريبة</th></tr></thead>
     <tbody>
@@ -36,24 +36,37 @@
   <% if (s.key === 'shelter') { %><p class="muted small">رواتب موظفات دور الإيواء غير مسجلة في النظام، فتبقى هذه الورقة فاضية في ملف Excel لتعبئتها يدوياً.</p><% } %>
   <% if (!ls.length) { %><p class="muted small">لا توجد مصروفات في هذا التصنيف لسنة <%= year %>.</p><% } else { %>
   <div class="table-scroll"><table class="table lc-table">
-    <thead><tr><th>م.</th><th><%= s.key === 'cash_aid' ? 'اسم الحالة' : s.key === 'volunteer' ? 'اسم المتطوع' : s.key === 'gov' ? 'اسم المصروف' : 'اسم المورد' %></th><th>التاريخ</th><th>المبلغ الكامل</th><th>بدون الضريبة</th><th>البيان</th><th>التصنيف</th></tr></thead>
+    <thead><tr><th>م.</th><th><%= s.key === 'cash_aid' ? 'اسم الحالة' : s.key === 'volunteer' ? 'اسم المتطوع' : s.key === 'gov' ? 'اسم المصروف' : 'اسم المورد' %></th><th>التاريخ</th><th>المبلغ الكامل</th><th>بدون الضريبة</th><th>البيان</th><th>التصنيف</th><th></th></tr></thead>
     <tbody>
-    <% ls.forEach(function (l, i) { %>
-      <tr class="<%= l.unread || /لم تُقرأ/.test(l.notes || '') ? 'row-warn' : '' %>">
+    <% ls.forEach(function (l, i) { const fid = 'lc-' + s.key + '-' + i; const ed = function (f) { return l.editedFields[f] ? ' lc-edited' : ''; }; %>
+      <tr class="bl-locked <%= l.unread || /لم تُقرأ/.test(l.notes || '') ? 'row-warn' : '' %>" data-bl-row>
         <td><%= i + 1 %></td>
-        <td><b><%= l.supplier %></b><% if (l.extra) { %><div class="muted small"><%= l.extra %></div><% } %></td>
-        <td class="nowrap"><%= l.date %></td>
-        <td><%= fmtAmount(l.gross) %></td>
-        <td><b><%= fmtAmount(l.amount) %></b></td>
-        <td class="small"><%= l.notes || '' %></td>
+        <td class="lc-name">
+          <input form="<%= fid %>" name="supplier" value="<%= l.supplier %>" class="lc-strong<%= ed('supplier') %>" readonly aria-label="الاسم" title="الاسم">
+          <input form="<%= fid %>" name="extra" value="<%= l.extra || '' %>" class="lc-sub<%= ed('extra') %>" placeholder="البيان (النوع/المدينة)" readonly aria-label="البيان" title="البيان">
+          <% if (['rent', 'cash_aid', 'volunteer'].includes(l.sheet)) { %><input form="<%= fid %>" name="nationalId" value="<%= l.nationalId || '' %>" class="lc-sub<%= ed('nationalId') %>" placeholder="رقم الهوية" dir="ltr" readonly aria-label="رقم الهوية"><% } %>
+        </td>
+        <td><input form="<%= fid %>" type="date" name="date" value="<%= l.date || '' %>" class="<%= ed('date') %>" readonly aria-label="التاريخ"></td>
+        <td><input form="<%= fid %>" name="gross" value="<%= l.gross ?? '' %>" dir="ltr" inputmode="decimal" size="9" class="<%= ed('gross') %>" readonly aria-label="المبلغ الكامل"></td>
+        <td><input form="<%= fid %>" name="amount" value="<%= l.amount ?? '' %>" dir="ltr" inputmode="decimal" size="9" class="lc-strong<%= ed('amount') %>" readonly aria-label="بدون الضريبة"></td>
+        <td><input form="<%= fid %>" name="notes" value="<%= l.notes || '' %>" class="small<%= ed('notes') %>" readonly aria-label="الملاحظات"></td>
+        <td class="lc-class">
+          <select form="<%= fid %>" name="kind" aria-label="سلعة أم خدمة" class="<%= ed('kind') %>" disabled><option value="Goods" <%= l.kind === 'Goods' ? 'selected' : '' %>>سلعة</option><option value="Service" <%= l.kind === 'Service' ? 'selected' : '' %>>خدمة</option></select>
+          <select form="<%= fid %>" name="local" aria-label="محلي أم أجنبي" class="<%= ed('local') %>" disabled><option value="Local" <%= l.local !== 'Foreign' ? 'selected' : '' %>>محلي</option><option value="Foreign" <%= l.local === 'Foreign' ? 'selected' : '' %>>أجنبي</option></select>
+          <select form="<%= fid %>" name="sheet" aria-label="الورقة" title="نقل السطر إلى ورقة أخرى" class="lc-sheet<%= ed('sheet') %>" disabled><% SHEETS.forEach(function (x) { %><option value="<%= x.key %>" <%= l.sheet === x.key ? 'selected' : '' %>><%= x.name %></option><% }) %></select>
+        </td>
         <td class="nowrap">
-          <form method="post" action="/admin/local-content/override" class="inline lc-form">
-            <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="year" value="<%= year %>"><input type="hidden" name="key" value="<%= l.key %>"><input type="hidden" name="sheet" value="<%= s.key %>">
-            <select name="goods_service" aria-label="سلعة أم خدمة"><option value="Goods" <%= l.kind === 'Goods' ? 'selected' : '' %>>سلعة</option><option value="Service" <%= l.kind === 'Service' ? 'selected' : '' %>>خدمة</option></select>
-            <select name="local_foreign" aria-label="محلي أم أجنبي"><option value="Local" <%= l.local !== 'Foreign' ? 'selected' : '' %>>محلي</option><option value="Foreign" <%= l.local === 'Foreign' ? 'selected' : '' %>>أجنبي</option></select>
-            <button class="btn btn-sm btn-ghost" type="submit" title="حفظ التصنيف"><%- icon('check') %></button>
-            <% if (l.edited) { %><span class="tag tag-green">معدّل</span><% } %>
+          <form id="<%= fid %>" method="post" action="/admin/local-content/line" class="inline">
+            <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="year" value="<%= year %>"><input type="hidden" name="key" value="<%= l.key %>">
+            <button class="btn btn-sm btn-primary" type="submit" title="حفظ التعديل" data-bl-save hidden><%- icon('check') %> حفظ</button>
           </form>
+          <button class="btn btn-sm btn-ghost" type="button" title="تعديل السطر" data-bl-edit><%- icon('edit') %></button>
+          <% if (l.edited) { %>
+          <form method="post" action="/admin/local-content/reset" class="inline" data-confirm="إرجاع هذا السطر لقيمه التلقائية من التقرير المالي؟">
+            <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="year" value="<%= year %>"><input type="hidden" name="key" value="<%= l.key %>"><input type="hidden" name="sheet" value="<%= l.sheet %>">
+            <button class="btn btn-sm btn-ghost" type="submit" title="إرجاع القيم التلقائية">↺</button>
+          </form>
+          <span class="tag tag-green" title="الخانات المعدّلة مظللة">معدّل</span><% } %>
         </td>
       </tr>
     <% }) %>

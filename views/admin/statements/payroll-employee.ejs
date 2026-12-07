@@ -1,0 +1,61 @@
+<%- include('../../partials/head', { wide: true }) %>
+<div class="page-head">
+  <h1><%- icon('users') %> <%= title %></h1>
+  <div class="head-actions"><a class="btn btn-ghost" href="/admin/statements/payroll?period=<%= period %>#employees"><%- icon('right') %> رجوع لسجل الموظفات</a></div>
+</div>
+<% if (miss.length) { %><div class="alert alert-warn"><%- icon('alert') %><span>ناقص: <%= miss.join('، ') %> — ملف البنك يحتاج الاسم بالإنجليزي والآيبان والبنك والهوية.</span></div><% } %>
+<form method="post" action="/admin/statements/payroll/employee" class="card">
+  <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="period" value="<%= period %>"><input type="hidden" name="orig" value="<%= e.national_id || '' %>">
+  <h2>البيانات الأساسية</h2>
+  <div class="row-form">
+    <label class="field"><span>الاسم بالعربي (كما في البيان والمسير)</span><input name="name_ar" value="<%= e.name_ar || '' %>" required></label>
+    <label class="field"><span>الاسم بالإنجليزي (ملف البنك)</span><input name="name_en" value="<%= e.name_en || '' %>" dir="ltr"></label>
+    <label class="field"><span>رقم الهوية</span><input name="national_id" value="<%= e.national_id || '' %>" dir="ltr" inputmode="numeric" required></label>
+    <label class="field"><span>الوظيفة</span><input name="job" value="<%= e.job || '' %>"></label>
+  </div>
+  <div class="row-form">
+    <label class="field"><span>ورقة المسير</span><select name="payroll_sheet"><option value="<%= SHEET_DOR %>" <%= e.payroll_sheet !== SHEET_JAM ? 'selected' : '' %>><%= SHEET_DOR %></option><option value="<%= SHEET_JAM %>" <%= e.payroll_sheet === SHEET_JAM ? 'selected' : '' %>><%= SHEET_JAM %></option></select></label>
+    <label class="field"><span>القسم في بيان الرواتب</span><select name="section"><option value="">—</option><% sections.forEach(function (s) { %><option value="<%= s.key %>" <%= e.section === s.key ? 'selected' : '' %>><%= s.label %></option><% }) %></select></label>
+    <label class="field"><span>المدينة (لقسمي الدور وجلسات الدور)</span><input name="city" value="<%= e.city || '' %>" list="cities"></label>
+    <label class="field"><span>&nbsp;</span><span><input type="checkbox" name="aid" value="1" <%= ext.aid ? 'checked' : '' %>> تُحسب في «قسم المساعدات» بجدول المدن</span></label>
+  </div>
+  <datalist id="cities"><% cityOrder.forEach(function (c) { %><option value="<%= c %>"><% }) %></datalist>
+
+  <h2>الراتب والبدلات (شهرياً)</h2>
+  <div class="row-form">
+    <label class="field"><span>الراتب الأساسي</span><input name="basic" value="<%= e.basic ?? '' %>" inputmode="decimal" dir="ltr"></label>
+    <label class="field"><span>بدل السكن (فارغ = 15% من الأساسي)</span><input name="housing" value="<%= e.housing ?? '' %>" inputmode="decimal" dir="ltr"></label>
+    <label class="field"><span>بدل المواصلات</span><input name="transport" value="<%= e.transport ?? '' %>" inputmode="decimal" dir="ltr"></label>
+    <label class="field"><span>بدل طبيعة عمل</span><input name="nature" value="<%= e.nature || '' %>" inputmode="decimal" dir="ltr"></label>
+    <label class="field"><span>دوام جزئي (حسم ثابت شهرياً)</span><input name="part_deduct" value="<%= e.part_deduct || '' %>" inputmode="decimal" dir="ltr"></label>
+  </div>
+  <div class="row-form">
+    <label class="field"><span>نسبة التأمينات</span><select name="ins_rate">
+      <% const rates = [0.09, 0.095, 0.1, 0.105, 0.11]; const cur = Number(e.ins_rate ?? 0.09); if (!rates.some((x) => Math.abs(x - cur) < 1e-9)) rates.push(cur); %>
+      <% rates.forEach(function (x) { %><option value="<%= x %>" <%= Math.abs(x - cur) < 1e-9 ? 'selected' : '' %>><%= Math.round(x * 10000) / 100 %>%<%= x === 0.09 ? ' (قديم)' : '' %></option><% }) %>
+    </select></label>
+    <label class="field"><span>تأمينات ثابتة (فارغ = المعادلة)</span><input name="ins_override" value="<%= ext.ins_override ?? '' %>" inputmode="decimal" dir="ltr"></label>
+    <label class="field"><span>ساند ثابت (فارغ = 0.75%)</span><input name="saned_override" value="<%= ext.saned_override ?? '' %>" inputmode="decimal" dir="ltr"></label>
+    <label class="field"><span>نسبة ساند (فارغ = 0.75%)</span><input name="saned_rate" value="<%= ext.saned_rate != null ? Math.round(ext.saned_rate * 10000) / 100 : '' %>" inputmode="decimal" dir="ltr"></label>
+  </div>
+
+  <h2>البنك</h2>
+  <div class="row-form">
+    <label class="field"><span>الآيبان (24 خانة يبدأ بـ SA)</span><input name="iban" value="<%= e.iban || '' %>" dir="ltr"></label>
+    <label class="field"><span>رمز البنك (فارغ = من الآيبان)</span><select name="bank_code"><option value="">—</option><% ['ALBI', 'NCBK', 'RJHI', 'SABB', 'RIBL', 'INMA', 'BJAZ', 'ARNB', 'BSFR'].forEach(function (b) { %><option <%= e.bank_code === b ? 'selected' : '' %>><%= b %></option><% }) %></select></label>
+  </div>
+
+  <h2>العقد</h2>
+  <div class="row-form">
+    <label class="field"><span>تاريخ بداية العقد</span><input type="date" name="start_date" value="<%= e.start_date || '' %>"></label>
+    <label class="field"><span>تاريخ انتهاء العقد (الشهر الأخير يظهر أصفر ثم تخرج من المسير)</span><input type="date" name="end_date" value="<%= e.end_date || '' %>"></label>
+    <label class="field"><span>&nbsp;</span><span><input type="checkbox" name="active" value="1" <%= e.active ? 'checked' : '' %>> على رأس العمل</span></label>
+  </div>
+  <div class="row-form">
+    <label class="field"><span>تتنقل بين المدن شهرياً (مثلاً: جدة، الرياض، الدمام)</span><input name="rotation" value="<%= ext.rotation || '' %>"></label>
+    <label class="field"><span>المدينة الأولى في شهر (YYYY-MM)</span><input name="rotation_start" value="<%= ext.rotation_start || '' %>" dir="ltr" placeholder="2026-11"></label>
+    <label class="field"><span>ملاحظات</span><input name="notes" value="<%= e.notes || '' %>"></label>
+  </div>
+  <p><button class="btn btn-primary" type="submit"><%- icon('check') %> حفظ</button></p>
+</form>
+<%- include('../../partials/foot') %>

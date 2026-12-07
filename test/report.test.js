@@ -66,7 +66,7 @@ function client() {
     async upload(fields, name = 'فاتورة.pdf') {
       const fd = new FormData();
       fd.append('_csrf', csrf);
-      for (const [k, v] of Object.entries(fields)) fd.append(k, v);
+      for (const [k, v] of Object.entries({ confirm_dup: '1', ...fields })) fd.append(k, v); // التكرار يُختبر وحده
       fd.append('files', new Blob([PDF], { type: 'application/pdf' }), name);
       const r = await c.req('POST', '/upload', { body: fd, accept: 'application/json' });
       return { ...r, json: r.text ? JSON.parse(r.text) : null };
@@ -217,6 +217,13 @@ test('قراءة بيانات أمر الصرف من نص الملف', async () 
   assert.equal(parseDate('27/8/2026'), '2026-08-27');
   assert.equal(parseDate('2026/2/30'), '');
   assert.equal(parseMoney('١٢٬٥٠٠٫٥ ريال'), 12500.5);
+  // "لا" و"الله" المقلوبة من بعض ملفات PDF، والنص السليم لا يتغير
+  const { fixLamAlef } = await import('../src/orderReader.js');
+  assert.equal(fixLamAlef('نجالء أحمد'), 'نجلاء أحمد');
+  assert.equal(fixLamAlef('وفاء عبدهللا'), 'وفاء عبدالله');
+  assert.equal(fixLamAlef('راتب طباخه االحساء'), 'راتب طباخه الأحساء');
+  assert.equal(fixLamAlef('الخدمات االجتماعية األمنية'), 'الخدمات الاجتماعية الأمنية');
+  for (const ok of ['خالد صالح الحربي', 'عبدالله', 'نجلاء', 'الأحساء', 'سالم العلي', 'الإشراف']) assert.equal(fixLamAlef(ok), ok);
   // ملف PDF بلا نص (ممسوح) أو ليس PDF: ترجع رسالة لكتابة البيانات يدوياً ولا يُحفظ شيء
   await admin.get('/upload');
   const before = db.prepare('SELECT COUNT(*) n FROM submissions').get().n;
@@ -370,6 +377,75 @@ test('أوامر الصرف: ترفعها الموظفة المخوّلة فقط
   assert.equal(r.location, '/admin/report');
 });
 
+test('عدة أوامر صرف في رفعة واحدة: كل ملف إرسال مستقل، وتنبيه البيانات المكررة', async () => {
+  const pdfN = (n) => Buffer.concat([PDF, Buffer.from(`\n%${n}`)]);
+  const token = async () => (await admin.get('/upload')).text.match(/name="_csrf" value="([^"]+)"/)[1];
+  const send = async (fields, files) => {
+    const fd = new FormData();
+    fd.append('_csrf', await token());
+    for (const [k, v] of Object.entries(fields)) fd.append(k, v);
+    for (const [name, data] of files) fd.append('files', new Blob([data], { type: 'application/pdf' }), name);
+    const r = await admin.req('POST', '/upload', { body: fd, accept: 'application/json' });
+    return { ...r, json: JSON.parse(r.text) };
+  };
+  const count = () => db.prepare('SELECT COUNT(*) n FROM submissions').get().n;
+  const base = { branch_id: String(ids.ordersBranch), period: CUR };
+  const orders = [
+    { expense_reason: 'راتب مراقبة الأحساء', payee: 'نجلاء أحمد', amount: '2,760', expense_date: `${YEAR}-02-01` },
+    { expense_reason: 'اعاشة الأحساء', payee: 'شركة عبدالله للتجارة', amount: '4719', expense_date: `${YEAR}-02-02` },
+  ];
+  const two = [['أمر1.pdf', pdfN(1)], ['أمر2.pdf', pdfN(2)]];
+  const start = count();
+  let r = await send({ ...base, orders_json: JSON.stringify(orders.slice(0, 1)) }, two);
+  assert.equal(r.status, 400);
+  assert.match(r.json.error, /عدد الملفات/);
+  r = await send({ ...base, orders_json: JSON.stringify([orders[0], { ...orders[1], payee: '' }]) }, two);
+  assert.match(r.json.error, /أمر الصرف رقم 2/);
+  assert.equal(count(), start);
+
+  r = await send({ ...base, orders_json: JSON.stringify(orders) }, two);
+  assert.equal(r.status, 200, r.text);
+  assert.match(r.json.redirect, /more=1/);
+  const subs = db.prepare('SELECT * FROM submissions WHERE id >= ? ORDER BY id').all(r.json.id);
+  assert.deepEqual(subs.map((s) => [s.payee, s.amount, s.expense_date]), [['نجلاء أحمد', 2760, `${YEAR}-02-01`], ['شركة عبدالله للتجارة', 4719, `${YEAR}-02-02`]]);
+  for (const s of subs) assert.equal(db.prepare(`SELECT COUNT(*) n FROM files WHERE submission_id = ?`).get(s.id).n, 1);
+  let page = await admin.get(r.json.redirect);
+  assert.match(page.text, /رُفع <b>2<\/b> أوامر صرف/);
+  const firstId = subs[0].id;
+
+  // نفس الاسم (حتى لو كُتب "نجالء") والمبلغ والتاريخ بملف آخر → تنبيه أنها مكررة، ولا يُحفظ شيء
+  const again = { ...base, expense_reason: 'راتب', payee: 'نجالء  أحمد', amount: '2760', expense_date: `${YEAR}-02-01` };
+  r = await send(again, [['جديد.pdf', pdfN(3)]]);
+  assert.equal(r.status, 409);
+  assert.equal(r.json.duplicate, true);
+  assert.match(r.json.error, /مكررة/);
+  assert.match(r.json.error, new RegExp(`نفس الاسم والمبلغ والتاريخ في رفع #${firstId}`));
+  // نفس الملف ببيانات أخرى → مكرر أيضاً
+  r = await send({ ...base, expense_reason: 'x', payee: 'جهة أخرى', amount: '10', expense_date: `${YEAR}-02-03` }, [['نسخة.pdf', pdfN(1)]]);
+  assert.equal(r.status, 409);
+  assert.match(r.json.error, /نفس الملف/);
+  // سطران متطابقان في نفس الرفعة
+  const same = { expense_reason: 'صيانة', payee: 'مؤسسة الصيانة الحديثة', amount: '300', expense_date: `${YEAR}-02-05` };
+  r = await send({ ...base, orders_json: JSON.stringify([same, same]) }, [['ص1.pdf', pdfN(4)], ['ص2.pdf', pdfN(5)]]);
+  assert.equal(r.status, 409);
+  assert.match(r.json.error, /أمر الصرف رقم 2: مكرر مع أمر الصرف رقم 1 في نفس الرفعة/);
+  assert.equal(count(), start + 2);
+  // صفحة الرفع تُظهر خيار الرفع رغم التكرار
+  page = await admin.get('/upload');
+  assert.match(page.text, /name="confirm_dup"/);
+  // الرفع رغم التكرار يُحفظ ويُكتب "مكرر" في ملاحظاته
+  r = await send({ ...again, confirm_dup: '1' }, [['جديد.pdf', pdfN(3)]]);
+  assert.equal(r.status, 200, r.text);
+  assert.match(db.prepare('SELECT notes FROM submissions WHERE id = ?').get(r.json.id).notes, new RegExp(`مكرر مع رفع #${firstId}`));
+  // قراءة الملف قبل الرفع تنبه مبكراً إذا كان الملف نفسه سبق رفعه
+  const fd = new FormData();
+  fd.append('_csrf', await token());
+  fd.append('kind', 'order');
+  fd.append('file', new Blob([pdfN(2)]), 'أمر2.pdf');
+  r = await admin.req('POST', '/upload/extract', { body: fd, accept: 'application/json' });
+  assert.match(JSON.parse(r.text).duplicate, /نفس الملف/);
+});
+
 test('مصروف يدوي، والكتابة في أي عمود، والحذف إلى السلة ثم الاسترجاع', async () => {
   const page = await admin.get(`/admin/report?year=${YEAR}`);
   const csrf = page.text.match(/data-report-csrf value="([^"]+)"/)[1];
@@ -388,6 +464,27 @@ test('مصروف يدوي، والكتابة في أي عمود، والحذف �
   await upd('expense', manual, 'city', 'المقر الرئيسي');
   r = await admin.get(`/admin/report?year=${YEAR}`);
   assert.match(r.text, /value="سداد الرواتب"/);
+
+  // لا يحتاج فاتورة: يدوياً لأي مصروف، وتلقائياً ليوميات دعم الإيواء
+  let n = await upd('expense', manual, 'no_invoice', '1');
+  assert.equal(n.value, true);
+  assert.equal(n.status.key, 'no_order'); // ينتظر أمر الصرف فقط
+  n = await upd('expense', manual, 'no_invoice', '0');
+  assert.equal(n.status.key, 'no_docs');
+  await admin.post('/admin/report/expense/new', { back: `/admin/report?year=${YEAR}` });
+  const shelter = db.prepare('SELECT id FROM expense_entries WHERE manual = 1 ORDER BY id DESC').get().id;
+  n = await upd('expense', shelter, 'type', 'يوميات دعم إيواء');
+  assert.equal(n.status.key, 'no_order', 'يوميات دعم الإيواء لا تنتظر فاتورة');
+  n = await upd('expense', shelter, 'no_invoice', '0'); // المشرفة تلغي التلقائي
+  assert.equal(n.status.key, 'no_docs');
+  assert.equal(n.value, false);
+  n = await upd('expense', shelter, 'no_invoice', '1');
+  assert.equal(n.status.key, 'no_order');
+  r = await admin.get(`/admin/report?year=${YEAR}`);
+  assert.match(r.text, /data-cell="no_invoice" checked/);
+  assert.ok(db.prepare("SELECT 1 FROM audit_log WHERE summary LIKE '%لا يحتاج فاتورة%'").get());
+  await admin.get(`/admin/report?year=${YEAR}`);
+  await admin.post(`/admin/report/expense/${shelter}/delete`, { back: `/admin/report?year=${YEAR}` });
 
   // الكتابة فوق قيمة تلقائية ثم مسحها يرجع التلقائي
   const auto = db.prepare('SELECT id FROM expense_entries WHERE order_submission_id = ?').get(ids.order).id;
@@ -505,4 +602,75 @@ test('الخدمات التطوعية: الرفع يدخل ورقة الخدما
   assert.deepEqual([f.field, f.original_name], ['contract', 'عقد تطوع ريم.pdf']);
   const page = await admin.get('/admin/report?tab=volunteers');
   assert.match(page.text, /ريم الزهراني/);
+});
+
+test('قراءة الفواتير بدقة: الحروف المتباعدة والأرقام المقسومة، والإجمالي والتاريخ واسم المورد', async () => {
+  const { buildLine, parseInvoiceLines, findTotal, findSeller, normArabic } = await import('../src/orderReader.js');
+  // رقم مقسوم في الملف ("471" يسار "9") يُقرأ 4719، وحروف عربية متلاصقة تُجمع كلمة
+  assert.equal(buildLine([{ x: 200, w: 30, size: 10, str: 'المبلغ' }, { x: 120, w: 15, size: 10, str: '471' }, { x: 135, w: 5, size: 10, str: '9' }]), 'المبلغ 4719');
+  assert.equal(buildLine([{ x: 30, w: 5, size: 10, str: 'ب' }, { x: 35, w: 5, size: 10, str: 'ر' }, { x: 40, w: 5, size: 10, str: 'ع' }]), 'عرب');
+  assert.equal(normArabic('الضریبة الھندسیة'), 'الضريبة الهندسية');
+  const lines = [
+    'برج الأعمال للوحدات الفندقيه برج الأعمال للوحدات الفندقيه',
+    'الرقم الضريبي VAT No. 300955822600003 السجل التجاري CR No. 5851873923',
+    'فاتورة ضريبية Tax Invoice', 'رقم الفاتورة Invoice No 31864',
+    'تاريخ الفاتورة Invoice date 16/04/2026 (28/10/1447)',
+    'الشركة جمعية حماية الأسرة الخيرية Corporate',
+    'الوصف الكمية السعر الإجمالي الفرعي الخصم الإجمالي نسبة الضريبة مبلغ الضريبة الإجمالي الكلي',
+    'Grand Total Tax Amount Tax Rate Total Discount Sub Total Price QTY Description',
+    '207.00 27.00 15.00 180.00 0.00 180.00 180.00 1',
+    'المبالغ الخاضعة للضريبة Total subject to VAT 251.30',
+    'ضريبة القيمة المضافة )15%( VAT (15%) 37.70',
+    'الإجمالي الكلي )شامل ضريبة القيمة المضافة( Grand Total (Including VAT) 289.00',
+  ];
+  assert.deepEqual(parseInvoiceLines(lines), { payee: 'برج الأعمال للوحدات الفندقيه', amount: 289, expense_date: '2026-04-16' });
+  // الإجمالي في السطر التالي للعنوان، والإجمالي قبل الضريبة لا يُؤخذ
+  assert.equal(findTotal(['الإجمالي', '4,043.48', 'الضريبة 15 %', '606.52', 'الإجمالي النهائي', '4,650.00', 'Net Total']), 4650);
+  assert.equal(findTotal(['الإجمالي قبل الضريبة 1,157.37', 'الإجمالي بعد الضريبة 1,330.00']), 1330);
+  // اسم المورد لا يكون الجمعية ولا العنوان
+  assert.equal(findSeller(['التقدم العربية لتقنية المعلومات', 'سجل 5950137261', 'الرقم الضريبي: 312002313700003', 'نجران - حي الضيافة - مجمع تلي مول']), 'التقدم العربية لتقنية المعلومات');
+  assert.equal(findSeller(['العميل جمعية حماية الاسرة الخيرية Customer', 'الرقم الضريبي 310180511300003 VAT Number']), null);
+});
+
+test('النوع: أربعة خيارات، يُستنتج تلقائياً عند رفع أمر الصرف (عهدة/مساعدات/قيود يومية)، ويُعدَّل من التقرير', async () => {
+  const { canonType, inferType } = await import('../src/expenses.js');
+  assert.deepEqual(['مساعدات إجتماعية', 'عهد', 'عهدة', 'المخزون', 'قيود يومية', 'أصول'].map(canonType), ['المساعدات', 'العهد', 'العهد', 'المخزون', 'قيود يومية', 'أصول']);
+  assert.equal(inferType('order', 'صيانة معهد التدريب'), 'قيود يومية', '«معهد» ليست عهدة');
+  assert.equal(inferType('custody', 'مشتريات'), 'العهد');
+  assert.equal(inferType('donation_in', ''), 'المخزون');
+
+  const pdfN = (n) => Buffer.concat([PDF, Buffer.from(`\n%type${n}`)]);
+  const fd = new FormData();
+  fd.append('_csrf', (await admin.get('/upload')).text.match(/name="_csrf" value="([^"]+)"/)[1]);
+  fd.append('branch_id', String(ids.ordersBranch)); fd.append('period', CUR); fd.append('expense_type', '');
+  fd.append('orders_json', JSON.stringify([
+    { expense_reason: 'عهدة دار الرياض', payee: 'سارة محمد', amount: '1500', expense_date: `${YEAR}-03-01` },
+    { expense_reason: 'مساعدة مالية للحالات', payee: 'حالة تجريبية', amount: '900', expense_date: `${YEAR}-03-02` },
+    { expense_reason: 'صيانة معهد التدريب', payee: 'مؤسسة الصيانة', amount: '410', expense_date: `${YEAR}-03-03` },
+  ]));
+  for (let i = 1; i <= 3; i++) fd.append('files', new Blob([pdfN(i)], { type: 'application/pdf' }), `نوع${i}.pdf`);
+  let r = await admin.req('POST', '/upload', { body: fd, accept: 'application/json' });
+  assert.equal(r.status, 200, r.text);
+  const subs = db.prepare('SELECT id, expense_type FROM submissions WHERE id >= ? ORDER BY id').all(JSON.parse(r.text).id);
+  assert.deepEqual(subs.map((s) => s.expense_type), ['العهد', 'المساعدات', 'قيود يومية']);
+
+  // صفحة التقرير: قائمة بالأنواع الأربعة، والنوع التلقائي مختار
+  const entry = db.prepare('SELECT id FROM expense_entries WHERE order_submission_id = ?').get(subs[0].id).id;
+  const page = await admin.get(`/admin/report?year=${YEAR}&q=${encodeURIComponent('سارة محمد')}`);
+  assert.match(page.text, /<select data-cell="type"[^>]*><option value="">تلقائي \(العهد\)<\/option><option value="قيود يومية">قيود يومية<\/option><option value="المساعدات">المساعدات<\/option><option value="العهد" selected>العهد<\/option><option value="المخزون">المخزون<\/option><\/select>/);
+  // التعديل اليدوي ثم الرجوع للتلقائي
+  r = await admin.req('POST', `/admin/report/expense/${entry}/update`, { form: { field: 'type', value: 'المخزون' }, accept: 'application/json' });
+  assert.deepEqual([JSON.parse(r.text).value, JSON.parse(r.text).edited], ['المخزون', true]);
+  r = await admin.req('POST', `/admin/report/expense/${entry}/update`, { form: { field: 'type', value: '' }, accept: 'application/json' });
+  assert.deepEqual([JSON.parse(r.text).value, JSON.parse(r.text).edited], ['العهد', false]);
+
+  // الدار تُكتب تلقائياً من سبب الصرف في أمر الصرف (بلا فاتورة)
+  const { reportRows, cityGuesser } = await import('../src/expenses.js');
+  const row = reportRows({}).find((x) => x.id === entry);
+  assert.deepEqual([row.city, row.cityFromOrder], ['دار الرياض', true]);
+  const g = cityGuesser();
+  assert.equal(g('اعاشة الرياض')?.name, 'دار الرياض');
+  assert.equal(g('عهدة دار الري اض')?.name, 'دار الرياض', 'كلمة مقطوعة من PDF');
+  assert.equal(g('تذكرة سفر الى الرياض'), null);
+  assert.equal(g('بنزين'), null);
 });

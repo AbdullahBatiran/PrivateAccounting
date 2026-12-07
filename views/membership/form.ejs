@@ -1,0 +1,69 @@
+<%- include('../partials/head', { wide: false }) %>
+<div class="page-head">
+  <h1><%- icon(v ? 'edit' : 'plus') %> <%= title %></h1>
+  <a class="btn btn-ghost" href="<%= v ? '/membership/' + v.id : '/membership' %>"><%- icon('right') %> رجوع</a>
+</div>
+
+<% if (error) { %><div class="alert alert-error"><%- icon('alert') %><span><%= error %></span></div><% } %>
+
+<form class="card mv-form" method="post" action="<%= v ? '/membership/' + v.id + '/edit' : '/membership/new' %>" enctype="multipart/form-data" data-mv-form>
+  <input type="hidden" name="_csrf" value="<%= csrf %>">
+  <h2 class="mv-form-title">إيصال استلام اشتراكات الأعضاء</h2>
+
+  <div class="grid-3">
+    <label class="field"><span>رقم الإيصال <b class="req">*</b></span>
+      <input name="number" value="<%= form.number %>" inputmode="numeric" dir="ltr" required></label>
+    <label class="field"><span>التاريخ (الموافق) <b class="req">*</b></span>
+      <input type="date" name="date" value="<%= form.date %>" dir="ltr" required>
+      <% if (form.date) { %><small class="muted">الهجري: <%= hijri(form.date) %></small><% } %></label>
+    <label class="field"><span>المبلغ (ريال) <b class="req">*</b></span>
+      <input name="amount" value="<%= form.amount %>" inputmode="decimal" dir="ltr" required placeholder="300">
+      <% if (Number(form.amount) > 0) { %><small class="muted"><%= amountWords(form.amount) %></small><% } %></label>
+  </div>
+
+  <label class="field"><span>استلمت من المكرم/المكرمة <b class="req">*</b></span>
+    <input name="member_name" value="<%= form.member_name %>" maxlength="150" required></label>
+
+  <fieldset class="field mv-method">
+    <legend>طريقة الدفع</legend>
+    <% Object.keys(METHODS).forEach(function (k) { %>
+      <label class="check"><input type="radio" name="method" value="<%= k %>" <%= form.method === k ? 'checked' : '' %> data-mv-method> <%= METHODS[k] %></label>
+    <% }) %>
+  </fieldset>
+
+  <div class="grid-3" data-mv-bank <%= form.method === 'cash' ? 'hidden' : '' %>>
+    <label class="field"><span>رقم الشيك / التحويل</span>
+      <input name="cheque_no" value="<%= form.cheque_no || '' %>" maxlength="60" dir="ltr" placeholder="اختياري"></label>
+    <label class="field"><span>بتاريخ</span>
+      <input type="date" name="pay_date" value="<%= form.pay_date || '' %>" dir="ltr"></label>
+    <label class="field"><span>على بنك</span>
+      <input name="bank_name" value="<%= form.bank_name || '' %>" maxlength="80" list="mv-banks"></label>
+  </div>
+  <datalist id="mv-banks"><option value="البنك الأهلي"><option value="بنك البلاد"><option value="مصرف الراجحي"><option value="بنك الرياض"></datalist>
+
+  <div class="grid-3">
+    <label class="field"><span>نوع العضوية</span>
+      <input name="membership_type" value="<%= form.membership_type || '' %>" maxlength="60" list="mv-types"></label>
+    <label class="field"><span>لعام</span>
+      <input name="membership_year" value="<%= form.membership_year || '' %>" inputmode="numeric" dir="ltr"></label>
+    <label class="field"><span>وذلك قيمة</span>
+      <input name="purpose" value="<%= form.purpose || '' %>" maxlength="200" placeholder="يُكتب تلقائياً: نوع العضوية لعام …"></label>
+  </div>
+  <datalist id="mv-types"><% TYPES.forEach(function (t) { %><option value="<%= t %>"><% }) %></datalist>
+
+  <div class="grid-2">
+    <label class="field"><span>المحصلة</span><input name="collector" value="<%= form.collector || '' %>" maxlength="100"></label>
+    <label class="field"><span>مدير الجمعية</span><input name="manager" value="<%= form.manager || '' %>" maxlength="100"></label>
+  </div>
+
+  <label class="field"><span>ملاحظات</span><textarea name="notes" rows="2" maxlength="1000"><%= form.notes || '' %></textarea></label>
+
+  <label class="field"><span>صورة السند الموقّع (اختياري — PDF أو صورة)</span>
+    <input type="file" name="file" accept=".pdf,.jpg,.jpeg,.png,.webp">
+    <% if (v && v.file_name) { %><small class="muted">المرفق الحالي: <%= v.file_name %> (اختيار ملف جديد يستبدله)</small><% } %></label>
+
+  <div class="form-actions">
+    <button class="btn" type="submit"><%- icon('check') %> <%= v ? 'حفظ التعديل' : 'إصدار السند' %></button>
+  </div>
+</form>
+<%- include('../partials/foot') %>

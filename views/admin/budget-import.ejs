@@ -1,0 +1,56 @@
+<%- include('../partials/head', { wide: true }) %>
+<div class="page-head">
+  <h1><%- icon('excel') %> استيراد الموازنة التقديرية <%= imp.year %> — معاينة</h1>
+  <a class="btn btn-ghost" href="/admin/budget?year=<%= imp.year %>"><%- icon('right') %> رجوع</a>
+</div>
+<p class="muted">الملف: <b><%= imp.file_name %></b>. راجعي البنود قبل الحفظ؛ يمكن تعديل أي بند أو تصنيفه بعد الحفظ من صفحة الموازنة.</p>
+
+<% if (p.year && p.year !== imp.year) { %><div class="alert alert-warn"><%- icon('alert') %><span>الملف مكتوب فيه عام <b><%= p.year %></b> بينما ستُحفظ البنود في موازنة <b><%= imp.year %></b>. إن كان هذا خطأ ارجعي واختاري السنة <%= p.year %> ثم ارفعي الملف مرة أخرى.</span></div><% } %>
+<% p.warnings.forEach(function (w) { %><div class="alert alert-warn"><%- icon('alert') %><span><%= w %></span></div><% }) %>
+
+<div class="stats">
+  <div class="stat"><div class="stat-n"><%= fmtAmount(p.totals.revenue) %></div><div class="stat-l">الإيرادات المقدّرة</div></div>
+  <div class="stat"><div class="stat-n"><%= fmtAmount(p.totals.expense) %></div><div class="stat-l">المصروفات المقدّرة</div></div>
+  <div class="stat"><div class="stat-n" dir="ltr"><%= fmtAmount(p.totals.surplus) %></div><div class="stat-l">الفائض/العجز</div></div>
+  <div class="stat"><div class="stat-n"><%= p.lines.length %></div><div class="stat-l">بند</div></div>
+</div>
+
+<% if (p.checks.length) { %>
+<div class="card">
+  <h2>مطابقة مجموع كل ورقة بإجماليها المكتوب</h2>
+  <div class="table-scroll"><table class="table">
+    <thead><tr><th>الورقة</th><th>البنود</th><th>مجموع البنود</th><th>الإجمالي في الملف</th><th></th></tr></thead>
+    <tbody><% p.checks.forEach(function (c) { %><tr><td><%= c.sheet %></td><td><%= c.count %></td><td><%= fmtAmount(c.sum) %></td><td><%= c.total == null ? '—' : fmtAmount(c.total) %></td><td><span class="tag <%= c.ok ? 'tag-green' : 'tag-red' %>"><%= c.ok ? 'مطابق' : 'غير مطابق' %></span></td></tr><% }) %></tbody>
+  </table></div>
+  <% if (p.skipped.length) { %><p class="muted small">لم تُستورد: <%= p.skipped.join(' — ') %></p><% } %>
+</div>
+<% } %>
+
+<% p.groups.forEach(function (g) { %>
+<div class="card" data-collapsible>
+  <h2><%- icon(g.section === 'revenue' ? 'inbox' : 'pin') %> <%= g.label %> — <%= fmtAmount(g.total) %></h2>
+  <div class="table-scroll"><table class="table">
+    <thead><tr><th><%= g.section === 'revenue' ? 'المصدر' : 'التصنيف' %></th><th>البند</th><th>المبلغ المقدّر</th></tr></thead>
+    <tbody><% g.lines.forEach(function (l) { %><tr><td class="small"><%= l.category %></td><td><%= l.item %></td><td dir="ltr"><%= fmtAmount(l.amount) %></td></tr><% }) %></tbody>
+  </table></div>
+</div>
+<% }) %>
+
+<% if (imp.applied_at) { %>
+  <div class="alert alert-info"><%- icon('check') %><span>هذا الملف حُفظ في الموازنة.</span></div>
+<% } else { %>
+<form class="card" method="post" action="/admin/budget/import/<%= imp.id %>/apply">
+  <input type="hidden" name="_csrf" value="<%= csrf %>">
+  <h2>الحفظ في موازنة <%= imp.year %></h2>
+  <% if (existing.n) { %>
+    <p>في موازنة <%= imp.year %> حالياً <b><%= existing.n %></b> بند بمجموع <b><%= fmtAmount(existing.s) %></b>.</p>
+    <label class="check"><input type="radio" name="mode" value="replace" checked> استبدال بنود <%= imp.year %> الحالية ببنود الملف (القديمة تبقى في السجل)</label>
+    <label class="check"><input type="radio" name="mode" value="add"> إضافة بنود الملف إلى البنود الحالية</label>
+  <% } else { %>
+    <p class="muted">موازنة <%= imp.year %> فاضية، ستُضاف بنود الملف إليها.</p>
+    <input type="hidden" name="mode" value="add">
+  <% } %>
+  <div class="form-actions"><button class="btn btn-primary" type="submit"><%- icon('check') %> حفظ <%= p.lines.length %> بند في الموازنة</button></div>
+</form>
+<% } %>
+<%- include('../partials/foot') %>

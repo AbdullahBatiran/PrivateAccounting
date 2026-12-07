@@ -1,0 +1,81 @@
+<%- include('../partials/head', { wide: false }) %>
+<div class="page-head no-print">
+  <h1><%- icon('file') %> <%= title %></h1>
+  <div class="head-actions">
+    <button class="btn" type="button" data-print><%- icon('download') %> طباعة</button>
+    <% if (canEdit) { %><a class="btn btn-ghost" href="/membership/<%= v.id %>/edit"><%- icon('edit') %> تعديل</a><% } %>
+    <% if (v.file_stored) { %><a class="btn btn-ghost" href="/membership/<%= v.id %>/file" target="_blank" rel="noopener"><%- icon('eye') %> السند الموقّع</a><% } %>
+    <a class="btn btn-ghost" href="/membership"><%- icon('right') %> رجوع</a>
+  </div>
+</div>
+
+<%
+  const cents = Math.round(v.amount * 100);
+  const riyals = Math.floor(cents / 100);
+  const halalas = String(cents % 100).padStart(2, '0');
+  const slash = (d) => (d ? d.replace(/-/g, '/') : '');
+%>
+<div class="mv-paper">
+  <div class="mv-head">
+    <div class="mv-org">
+      <b>جمعية حماية الأسرة الأهلية</b>
+      <span>مسجلة بوزارة الموارد البشرية والتنمية الاجتماعية برقم 408</span>
+    </div>
+    <div class="mv-title">
+      <b>إيصال استلام اشتراكات الأعضاء</b>
+      <span class="mv-serial"><%= v.number %></span>
+    </div>
+    <div class="mv-org mv-org-en" dir="ltr">
+      <b>Family Protection Association</b>
+      <span>Reg. No. 408</span>
+    </div>
+  </div>
+
+  <div class="mv-row mv-top">
+    <div class="mv-dates">
+      <div><span>التاريخ:</span> <b><%= hijri(v.date) %></b></div>
+      <div><span>الموافق:</span> <b><bdi dir="ltr"><%= slash(v.date) %></bdi> م</b></div>
+    </div>
+    <div class="mv-methods">
+      <span class="mv-box <%= v.method === 'cash' ? 'on' : '' %>"></span> نقداً
+      <span class="mv-box <%= v.method !== 'cash' ? 'on' : '' %>"></span> <%= v.method === 'transfer' ? 'تحويل' : 'شيك' %>
+    </div>
+    <table class="mv-amount">
+      <tr><th>ريال</th><th>هـ</th></tr>
+      <tr><td dir="ltr"><%= riyals.toLocaleString('en-US') %></td><td dir="ltr"><%= halalas %></td></tr>
+    </table>
+  </div>
+
+  <div class="mv-line"><span>استلمت من المكرم/المكرمة:</span><b><%= v.member_name %></b></div>
+  <div class="mv-line"><span>مبلغ وقدره:</span><b><%= amountWords(v.amount) %></b></div>
+  <div class="mv-line">
+    <% if (v.method === 'cash') { %>
+      <span>نقداً</span><b></b>
+    <% } else { %>
+      <span><%= METHODS[v.method] %> رقم:</span><b dir="ltr" class="mv-short"><%= v.cheque_no || '' %></b>
+      <span>بتاريخ:</span><b dir="ltr" class="mv-short"><%= slash(v.pay_date) %></b>
+      <span>على بنك:</span><b><%= v.bank_name || '' %></b>
+    <% } %>
+  </div>
+  <div class="mv-line"><span>وذلك قيمة:</span><b><%= v.purpose || '' %></b></div>
+
+  <div class="mv-sign">
+    <div><span>المحصلة</span><b><%= v.collector || '' %></b><i>التوقيع: ....................</i></div>
+    <div><span>مدير الجمعية</span><b><%= v.manager || '' %></b><i>التوقيع: ....................</i></div>
+  </div>
+
+  <div class="mv-foot" dir="ltr">
+    <span>Tel: 012 6520300</span><span>Mobile: 966 560949189</span><span>info@himayah-jd.org</span><span>www.Himayah-jd.org</span>
+  </div>
+</div>
+
+<% if (v.notes) { %><div class="card no-print"><b>ملاحظات:</b> <%= v.notes %></div><% } %>
+<p class="muted small no-print">صدر بواسطة <%= v.creator || '—' %> في <%= fmtDateTime(v.created_at) %><% if (v.updated_at) { %> — آخر تعديل <%= fmtDateTime(v.updated_at) %><% } %></p>
+
+<% if (user.isAdmin) { %>
+<form method="post" action="/membership/<%= v.id %>/delete" class="no-print">
+  <input type="hidden" name="_csrf" value="<%= csrf %>">
+  <button class="btn btn-danger btn-sm" type="submit" data-confirm="حذف السند رقم <%= v.number %>؟ يبقى محفوظاً في السجل."><%- icon('trash') %> حذف السند</button>
+</form>
+<% } %>
+<%- include('../partials/foot') %>

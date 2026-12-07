@@ -1,22 +1,41 @@
 // الموازنة التقديرية: بنود الموازنة لكل برنامج/قسم (فروع النظام)، ومقارنتها بالفعلي من التقرير المالي
-import { q } from './db.js';
+import { q, db } from './db.js';
 import { reportRows, ordersCityId } from './expenses.js';
 
+// تصنيفات بنود المصروفات (بالترتيب المعتمد)، وتُضاف إليها التصنيفات التي تضيفها المشرفة
 export const EXPENSE_CATEGORIES = [
-  'الرواتب والأجور', 'التأمينات الاجتماعية والطبية', 'الإيجارات', 'الإعاشة والكسوة', 'الصيانة والخدمات',
-  'الكهرباء والمياه والاتصالات', 'المواصلات والتنقلات', 'البرامج والأنشطة', 'المساعدات النقدية والعينية',
-  'الأثاث والأجهزة والتجهيزات (رأسمالية)', 'مصروفات عمومية وإدارية', 'أخرى',
+  'الرواتب والأجور', 'التأمينات الاجتماعية', 'التأمينات الطبية', 'مصاريف حكومية', 'الإيجارات', 'كهرباء وهاتف ومياه',
+  'المواصلات والتنقلات', 'صيانة وإصلاح', 'مصروفات نهاية الخدمة', 'مصروفات اجازات', 'عمولات بنكية', 'استشارات مهنية',
+  'تدريب وتأهيل', 'مستلزمات عامة', 'أخرى', 'مصروفات محملة على النشاط', 'كسوة', 'إعاشة', 'أمن وسلامة',
+  'عاملات وحراسات أمنية', 'انتداب وسفر', 'دعم الايواء', 'جلسات الدعم', 'المساعدات النقدية المقيدة',
+  'المساعدات النقدية غير المقيدة', 'المساعدات العينية', 'مساعدات أثاث وأجهزة (ليست أصول)', 'مساعدات القضايا القانونية للحالات',
 ];
+db.exec('CREATE TABLE IF NOT EXISTS budget_categories (name TEXT PRIMARY KEY, created_by INTEGER, created_at TEXT NOT NULL DEFAULT (strftime(\'%Y-%m-%dT%H:%M:%fZ\',\'now\')))');
+/** كل تصنيفات المصروفات: المعتمدة، ثم المضافة، ثم أي تصنيف قديم مستخدم في البنود */
+export function expenseCategories() {
+  const extra = [
+    ...q.all('SELECT name FROM budget_categories ORDER BY created_at').map((r) => r.name),
+    ...q.all("SELECT DISTINCT category FROM budget_lines WHERE section = 'expense' AND deleted_at IS NULL AND category <> ''").map((r) => r.category),
+  ];
+  return [...new Set([...EXPENSE_CATEGORIES, ...extra])];
+}
+/** يحفظ تصنيفاً جديداً كتبته المشرفة ليظهر في القائمة دائماً */
+export function rememberCategory(name, userId) {
+  if (name && !EXPENSE_CATEGORIES.includes(name)) q.run('INSERT OR IGNORE INTO budget_categories (name, created_by) VALUES (?, ?)', name, userId ?? null);
+}
 export const REVENUE_SOURCES = ['إسناد حكومي (عقد الوزارة)', 'تبرعات', 'منصات التبرع', 'أوقاف واستثمارات', 'اشتراكات', 'أخرى'];
 
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 export const HQ_RE = /المقر الرئيسي/;
-export const SUB_KINDS = ['برنامج', 'نشاط'];
+// تصنيف بنود المقر الرئيسي: كل برنامج/نشاط أو إدارة سطر مستقل بمخصصه
+export const SUB_KINDS = ['برامج وأنشطة', 'إدارة'];
 const quarterOf = (date) => (/^\d{4}-\d{2}/.test(date || '') ? Math.floor((Number(date.slice(5, 7)) - 1) / 3) + 1 : null);
 
-/** البرامج والأقسام = فروع النظام (المدن) ما عدا مجلد أوامر الصرف */
+/** فروع لا تظهر في الموازنة (مصروفاتها الفعلية تبقى في الإجمالي) */
+export const NOT_BUDGETED = /مخزون الجمعي|دور ال[إا]يواء|الخدمات التطوعي/;
+/** البرامج والأقسام = فروع النظام (المدن) ما عدا مجلد أوامر الصرف وما سبق */
 export function programs() {
-  return q.all('SELECT id, name FROM cities WHERE is_active = 1 AND id IS NOT ? ORDER BY id', ordersCityId());
+  return q.all('SELECT id, name FROM cities WHERE is_active = 1 AND id IS NOT ? ORDER BY id', ordersCityId()).filter((c) => !NOT_BUDGETED.test(c.name));
 }
 
 export function budgetLines(year) {
@@ -60,7 +79,7 @@ export function budgetSummary(year) {
     const subs = [];
     if (isHQ) {
       for (const l of ls) {
-        const kind = l.sub ? l.sub_kind || 'برنامج' : ''; const name = l.sub || '';
+        const kind = l.sub ? l.sub_kind || 'برامج وأنشطة' : ''; const name = l.sub || '';
         let g = subs.find((x) => x.kind === kind && x.name === name);
         if (!g) { g = { kind, name, lines: [], budget: 0 }; subs.push(g); }
         g.lines.push(l); g.budget = r2(g.budget + l.amount);

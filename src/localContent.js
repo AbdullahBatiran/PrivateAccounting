@@ -24,15 +24,25 @@ const RENT_RE = /منصة الإيجار|منصة ايجار|ايجار|إيجا
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const guessKind = (text) => (GOODS_RE.test(text || '') ? 'Goods' : SERVICE_RE.test(text || '') ? 'Service' : 'Goods');
 
-/** تعديلات المشرفة على تصنيف سطر (سلعة/خدمة، محلي/أجنبي) */
+/** تعديلات المشرفة على أي خانة في السطر (الفارغ = القيمة التلقائية) */
 export function overrides() {
   return new Map(q.all('SELECT * FROM local_content_overrides').map((o) => [o.key, o]));
 }
-export function setOverride(key, { goodsService, localForeign }, userId) {
-  q.run(`INSERT INTO local_content_overrides (key, goods_service, local_foreign, updated_by, updated_at) VALUES (?,?,?,?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))
-         ON CONFLICT(key) DO UPDATE SET goods_service = excluded.goods_service, local_foreign = excluded.local_foreign, updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
-  key, goodsService || null, localForeign || null, userId);
+/** الخانات القابلة للتعديل: اسم الخانة في السطر ← عمودها في جدول التعديلات */
+export const OV_FIELDS = {
+  sheet: 'sheet', supplier: 'supplier', nationalId: 'national_id', date: 'date', gross: 'gross', amount: 'amount',
+  extra: 'extra', notes: 'notes', kind: 'goods_service', local: 'local_foreign',
+};
+/** يحفظ تعديل سطر؛ values بأسماء خانات السطر، والقيمة null تعيد التلقائي */
+export function setOverride(key, values, userId) {
+  const cols = Object.values(OV_FIELDS);
+  const vals = Object.keys(OV_FIELDS).map((f) => values[f] ?? null);
+  if (vals.every((v) => v == null)) { q.run('DELETE FROM local_content_overrides WHERE key = ?', key); return; }
+  q.run(`INSERT INTO local_content_overrides (key, ${cols.join(', ')}, updated_by, updated_at) VALUES (?, ${cols.map(() => '?').join(', ')}, ?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+         ON CONFLICT(key) DO UPDATE SET ${cols.map((c) => `${c} = excluded.${c}`).join(', ')}, updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
+  key, ...vals, userId);
 }
+export const resetOverride = (key) => q.run('DELETE FROM local_content_overrides WHERE key = ?', key);
 
 /** ضريبة الفواتير الضريبية المقروءة في إرسال (لطرحها من المصروف) */
 function taxReads(subId) {
@@ -49,8 +59,16 @@ export function localContent(year) {
   const ov = overrides();
   const lines = [];
   const push = (l) => {
+    const auto = { local: 'Local', nationalId: '', extra: '', notes: '', ...l };
     const o = ov.get(l.key);
-    lines.push({ local: 'Local', ...l, kind: o?.goods_service || l.kind, local: o?.local_foreign || l.local || 'Local', edited: !!o });
+    const line = { ...auto, auto, edited: false, editedFields: {} };
+    if (o) {
+      for (const [f, c] of Object.entries(OV_FIELDS)) {
+        if (o[c] == null || (f === 'sheet' && !SHEETS.some((x) => x.key === o[c]))) continue;
+        line[f] = o[c]; line.editedFields[f] = true; line.edited = true;
+      }
+    }
+    lines.push(line);
   };
   for (const r of reportRows({ year })) {
     if (!r.amount || !String(r.date || '').startsWith(String(year))) continue;

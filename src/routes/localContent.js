@@ -4,8 +4,8 @@ import { Router } from 'express';
 import { requireLogin, requireAdmin, flash } from '../auth.js';
 import { audit } from '../audit.js';
 import { contentDisposition } from '../files.js';
-import { toInt, str, fmtAmount, currentPeriod } from '../util.js';
-import { localContent, setOverride, SHEETS } from '../localContent.js';
+import { toInt, str, fmtAmount, currentPeriod, parseAmount } from '../util.js';
+import { localContent, setOverride, resetOverride, SHEETS, OV_FIELDS } from '../localContent.js';
 import { S, buildXlsx, newSheet } from '../xlsxWriter.js';
 
 export const router = Router();
@@ -21,16 +21,56 @@ router.get('/admin/local-content', (req, res) => {
   res.render('admin/local-content', { title: 'المحتوى المحلي', year, years: yearsList(year), lc: localContent(year), SHEETS, KIND_AR, fmtAmount });
 });
 
-// تعديل تصنيف سطر: سلعة/خدمة، محلي/أجنبي
-router.post('/admin/local-content/override', (req, res) => {
+// تعديل أي خانة في سطر: الاسم، رقم الهوية، التاريخ، المبلغان، البيان، الملاحظات، سلعة/خدمة، محلي/أجنبي، والورقة
+// القيمة المساوية للتلقائية لا تُحفظ تعديلاً (تبقى تتبع التقرير المالي)
+const KEY_RE = /^(custody|expense|volunteer):[\d:]+$/;
+const FIELD_AR = { sheet: 'الورقة', supplier: 'الاسم', nationalId: 'رقم الهوية', date: 'التاريخ', gross: 'المبلغ الكامل', amount: 'بدون الضريبة', extra: 'البيان', notes: 'الملاحظات', kind: 'سلعة/خدمة', local: 'محلي/أجنبي' };
+router.post('/admin/local-content/line', (req, res) => {
   const year = pickYear(req.body.year);
   const key = str(req.body.key, 80);
-  const goodsService = ['Goods', 'Service'].includes(req.body.goods_service) ? req.body.goods_service : null;
-  const localForeign = ['Local', 'Foreign'].includes(req.body.local_foreign) ? req.body.local_foreign : null;
-  if (!/^(custody|expense|volunteer):[\d:]+$/.test(key)) { flash(req, 'error', 'سطر غير صحيح'); return res.redirect(`/admin/local-content?year=${year}`); }
-  setOverride(key, { goodsService, localForeign }, req.user.id);
-  audit(req, { action: 'local_content_update', entityType: 'local_content', summary: `تصنيف سطر في المحتوى المحلي ${year}: ${KIND_AR[goodsService] || ''} ${localForeign === 'Foreign' ? 'أجنبي' : 'محلي'}` });
-  flash(req, 'success', 'تم حفظ التصنيف');
+  const back = (hash) => res.redirect(`/admin/local-content?year=${year}#${hash || ''}`);
+  const line = KEY_RE.test(key) && localContent(year).lines.find((l) => l.key === key);
+  if (!line) { flash(req, 'error', 'السطر غير موجود'); return back(); }
+  const v = {};
+  const err = [];
+  for (const f of Object.keys(OV_FIELDS)) {
+    if (!(f in req.body) && !(f === 'nationalId' && 'national_id' in req.body)) { v[f] = line.editedFields[f] ? line[f] : null; continue; }
+    let x = str(f === 'nationalId' ? req.body.national_id ?? req.body.nationalId : req.body[f], 300).replace(/\s+/g, ' ');
+    if (f === 'gross' || f === 'amount') {
+      if (x === '') { v[f] = null; continue; }
+      const n = parseAmount(x);
+      if (n === null || !Number.isFinite(n) || n < 0) { err.push(`${FIELD_AR[f]}: اكتب رقماً صحيحاً`); continue; }
+      v[f] = Math.abs(n - Number(line.auto[f] || 0)) < 0.005 ? null : Math.round(n * 100) / 100;
+      continue;
+    }
+    if (f === 'date' && x && (!/^\d{4}-\d{2}-\d{2}$/.test(x) || Number.isNaN(Date.parse(x)))) { err.push('التاريخ غير صحيح'); continue; }
+    if (f === 'sheet' && x && !SHEETS.some((sh) => sh.key === x)) x = '';
+    if (f === 'kind' && x && !['Goods', 'Service'].includes(x)) x = '';
+    if (f === 'local' && x && !['Local', 'Foreign'].includes(x)) x = '';
+    v[f] = !x || x === String(line.auto[f] ?? '') ? null : x;
+  }
+  if (err.length) { flash(req, 'error', err.join('، ')); return back(line.sheet); }
+  const changes = {};
+  for (const f of Object.keys(OV_FIELDS)) {
+    const after = v[f] ?? line.auto[f] ?? '';
+    if (String(line[f] ?? '') !== String(after)) changes[FIELD_AR[f]] = [line[f] ?? '', after];
+  }
+  if (!Object.keys(changes).length) { flash(req, 'success', 'لا تغيير'); return back(line.sheet); }
+  setOverride(key, v, req.user.id);
+  audit(req, { action: 'local_content_update', entityType: 'local_content', summary: `تعديل سطر في المحتوى المحلي ${year}`, details: changes });
+  flash(req, 'success', 'تم حفظ التعديل');
+  back(v.sheet || line.auto.sheet);
+});
+
+// إرجاع السطر لقيمه التلقائية
+router.post('/admin/local-content/reset', (req, res) => {
+  const year = pickYear(req.body.year);
+  const key = str(req.body.key, 80);
+  if (KEY_RE.test(key)) {
+    resetOverride(key);
+    audit(req, { action: 'local_content_update', entityType: 'local_content', summary: `إرجاع سطر في المحتوى المحلي ${year} لقيمه التلقائية` });
+    flash(req, 'success', 'أُرجع السطر لقيمه التلقائية');
+  }
   res.redirect(`/admin/local-content?year=${year}#${str(req.body.sheet, 20)}`);
 });
 

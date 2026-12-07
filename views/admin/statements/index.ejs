@@ -1,0 +1,14 @@
+<%- include('../../partials/head', { wide: true }) %>
+<div class="page-head">
+  <h1><%- icon('file') %> بيان</h1>
+</div>
+<p class="muted">اختاري البيان. كل بيان يُجهَّز للمعاينة أولاً، ثم يُحفظ في مجلد <b>رواتب الشهر</b> على سطح المكتب عند الضغط على "حفظ في سطح المكتب".</p>
+<div class="statement-options">
+  <% options.forEach(function (o) { %>
+  <a class="card statement-option" href="<%= o.href %>">
+    <h2><%- icon(o.icon) %> <%= o.title %></h2>
+    <p class="muted small"><%= o.desc %></p>
+  </a>
+  <% }) %>
+</div>
+<%- include('../../partials/foot') %>

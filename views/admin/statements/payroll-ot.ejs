@@ -1,0 +1,24 @@
+<%- include('../../partials/head', { wide: true }) %>
+<% const rows = p.data.rows; const total = rows.reduce((t, r) => t + r.amount, 0); %>
+<div class="page-head">
+  <h1><%- icon('upload') %> العمل الإضافي — <%= fmtPeriod(period) %></h1>
+  <div class="head-actions"><a class="btn btn-ghost" href="/admin/statements/payroll?period=<%= period %>#ot"><%- icon('right') %> رجوع</a></div>
+</div>
+<p class="muted small"><%= p.data.file %>: <%= rows.length %> اسم بإجمالي <%= fmtAmount(total) %> (عمود «قيمة العمل الاضافى» مقرباً لأقرب ريال). الأسماء قد تختلف عن المسير: تأكدي من الموظفة لكل سطر. عند الحفظ يُمسح خارج الدوام لكل الموظفات ثم يُعبأ من هذا الكشف.</p>
+<form method="post" action="/admin/statements/payroll/ot/<%= p.id %>/apply">
+  <input type="hidden" name="_csrf" value="<%= csrf %>">
+  <div class="table-scroll"><table class="table compact">
+    <thead><tr><th>#</th><th>الاسم في الكشف</th><th>المبلغ</th><th>الموظفة في المسير</th><th></th></tr></thead>
+    <tbody>
+    <% rows.forEach(function (r, i) { %>
+      <tr class="<%= r.sure ? '' : 'row-yellow' %>">
+        <td><%= i + 1 %></td><td><%= r.name %></td><td><%= fmtAmount(r.amount) %></td>
+        <td><select name="emp_<%= i %>" aria-label="الموظفة"><option value="">— لا تُحسب —</option><% lines.forEach(function (l) { %><option value="<%= l.national_id %>" <%= l.national_id === r.nid ? 'selected' : '' %>><%= l.name_ar %> (<%= l.sheet %>)</option><% }) %></select></td>
+        <td><% if (!r.nid) { %><span class="tag tag-red">لم أجدها</span><% } else if (!r.sure) { %><span class="tag tag-yellow">تأكدي</span><% } else { %><span class="tag tag-green">✓</span><% } %></td>
+      </tr>
+    <% }) %>
+    </tbody>
+  </table></div>
+  <p><button class="btn btn-primary" type="submit"><%- icon('check') %> حفظ خارج الدوام</button></p>
+</form>
+<%- include('../../partials/foot') %>

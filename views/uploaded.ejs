@@ -2,6 +2,7 @@
 <div class="card narrow center-card">
   <div class="empty-icon success"><%- icon('check') %></div>
   <h1>تم الرفع بنجاح</h1>
+  <% if (more) { %><p class="alert alert-success"><%- icon('check') %><span>رُفع <b><%= more + 1 %></b> أوامر صرف، كل ملف في إرسال مستقل ببياناته (#<%= sub.id %> إلى #<%= sub.id + more %>).</span></p><% } %>
   <p class="muted">رقم الإرسال المرجعي</p>
   <div class="ref-number">#<%= sub.id %></div>
   <dl class="meta-list">

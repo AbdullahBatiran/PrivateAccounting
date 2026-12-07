@@ -6,9 +6,16 @@ import { custodySheet } from './invoices.js';
 import { citiesForUser, activeCount } from './inventory.js';
 import { currentPeriod, fmtPeriod, fmtAmount, shiftPeriod } from './util.js';
 
-export const DEFAULT_CUSTODY_LIMIT = 5000;
 export const REMIND_DAYS = 5; // يظهر تذكير الجرد في آخر 5 أيام من الشهر
-export const custodyLimit = () => Number(q.get("SELECT value FROM settings WHERE key = 'custody_limit'")?.value) || DEFAULT_CUSTODY_LIMIT;
+
+/** حد العهدة = المبلغ المحوَّل لأمينة العهدة كما في أمر الصرف المربوط بها، وإلا مبلغ العهدة المكتوب عند الرفع */
+export function custodyLimit(sub) {
+  const order = q.get(
+    `SELECT o.amount FROM expense_entries e JOIN submissions o ON o.id = e.order_submission_id AND o.deleted_at IS NULL
+      WHERE e.invoice_submission_id = ? AND e.deleted_at IS NULL`, sub.id,
+  );
+  return Number(order?.amount) || Number(sub.amount) || 0;
+}
 
 /** اليوم وعدد أيام الشهر بتوقيت النظام */
 export function today(now = new Date()) {
@@ -17,8 +24,23 @@ export function today(now = new Date()) {
   return { y, m, d, days: new Date(Date.UTC(y, m, 0)).getUTCDate() };
 }
 
-/** عهد الموظفة التي تجاوزت فواتيرها (قبل الاستبعاد) حد العهدة، في آخر 3 أشهر */
-export function custodyOverLimit(userId, limit = custodyLimit()) {
+/** تجاوز عهدة واحدة (إرسال برقمه): { spent, limit, over } أو null إن لم تتجاوز أو لم تُقرأ فواتيرها أو ليست عهدة */
+export function custodyOver(subId) {
+  const s = q.get(
+    `SELECT s.*, b.name AS branch_name, b.city_id, c.name AS city_name FROM submissions s
+       JOIN branches b ON b.id = s.branch_id JOIN cities c ON c.id = b.city_id
+      WHERE s.id = ? AND s.deleted_at IS NULL
+        AND EXISTS (SELECT 1 FROM invoice_reads r WHERE r.submission_id = s.id AND r.status = 'done')`, subId,
+  );
+  if (!s || branchKind({ id: s.branch_id, name: s.branch_name, city_id: s.city_id, city_name: s.city_name }) !== 'custody') return null;
+  const sm = custodySheet(s).summary;
+  const spent = Math.round((sm.spent + (sm.excludedTotal || 0)) * 100) / 100;
+  const limit = custodyLimit(s);
+  return limit > 0 && spent > limit ? { spent, limit, over: Math.round((spent - limit) * 100) / 100 } : null;
+}
+
+/** عهد الموظفة التي تجاوزت فواتيرها (قبل الاستبعاد) مبلغ عهدتها المحوَّل، في آخر 3 أشهر */
+export function custodyOverLimit(userId) {
   const from = shiftPeriod(currentPeriod(), -3);
   const subs = q.all(
     `SELECT s.*, b.name AS branch_name, b.city_id, c.name AS city_name FROM submissions s
@@ -31,7 +53,8 @@ export function custodyOverLimit(userId, limit = custodyLimit()) {
     if (branchKind({ id: s.branch_id, name: s.branch_name, city_id: s.city_id, city_name: s.city_name }) !== 'custody') continue;
     const sm = custodySheet(s).summary;
     const spent = Math.round((sm.spent + (sm.excludedTotal || 0)) * 100) / 100;
-    if (spent > limit) out.push({ sub: s, spent, over: Math.round((spent - limit) * 100) / 100 });
+    const limit = custodyLimit(s);
+    if (limit > 0 && spent > limit) out.push({ sub: s, spent, limit, over: Math.round((spent - limit) * 100) / 100 });
   }
   return out;
 }
@@ -49,11 +72,11 @@ export function inventoryDue(user, now = new Date()) {
 export function userNotices(user) {
   if (!user) return [];
   const out = [];
-  try {
-    const limit = custodyLimit();
-    for (const o of custodyOverLimit(user.id, limit)) {
+  // المشرفة ترى تجاوز العهدة في خانة الملاحظات بسطر العهدة في التقرير المالي، والموظفة تراه أعلى صفحاتها
+  if (!user.isAdmin) try {
+    for (const o of custodyOverLimit(user.id)) {
       out.push({ type: 'warn', href: `/submissions/${o.sub.id}`,
-        message: `فواتير عهدة ${o.sub.city_name} لشهر ${fmtPeriod(o.sub.period)} بلغت ${fmtAmount(o.spent)} ريال وتجاوزت حد العهدة ${fmtAmount(limit)} ريال بـ ${fmtAmount(o.over)} ريال.` });
+        message: `فواتير عهدة ${o.sub.city_name} لشهر ${fmtPeriod(o.sub.period)} بلغت ${fmtAmount(o.spent)} ريال وتجاوزت مبلغ العهدة المحوَّل ${fmtAmount(o.limit)} ريال بـ ${fmtAmount(o.over)} ريال.` });
     }
   } catch (e) { console.error('notices custody', e); }
   try {

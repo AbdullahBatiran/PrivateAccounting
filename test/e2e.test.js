@@ -74,7 +74,7 @@ function client() {
     async upload(url, fields, files, { withCsrf = true } = {}) {
       const fd = new FormData();
       if (withCsrf) fd.append('_csrf', csrf);
-      for (const [k, v] of Object.entries(fields)) fd.append(k, v);
+      for (const [k, v] of Object.entries({ confirm_dup: '1', ...fields })) fd.append(k, v); // التكرار يُختبر وحده
       for (const f of files) fd.append(f.field || 'files', new Blob([f.data], { type: f.type || 'application/octet-stream' }), f.name);
       return c.req('POST', url, { body: fd, accept: 'application/json' });
     },
@@ -258,6 +258,29 @@ test('المشرف يتصفح ويفلتر حسب الفرع والشهر', asyn
   assert.match(r.text, /1 إرسال/);
   r = await admin.get(`/files/${ids.fileB}/view`);
   assert.equal(r.status, 200);
+});
+
+test('تصفح الملفات: حذف مباشر للمشرف، وسلة المحذوفات أسفل الصفحة تسترجع خلال شهر', async () => {
+  const back = '/admin/browse';
+  let r = await admin.get(back);
+  assert.match(r.text, new RegExp(`action="/submissions/${ids.subA}/delete"`));
+  r = await admin.post(`/submissions/${ids.subA}/delete`, { back });
+  assert.equal(r.status, 302);
+  assert.equal(r.location, back);
+  assert.ok(db.prepare('SELECT deleted_at FROM submissions WHERE id = ?').get(ids.subA).deleted_at);
+  r = await admin.get(back);
+  assert.match(r.text, /1 إرسال/);
+  assert.match(r.text, new RegExp(`action="/submissions/${ids.subA}/restore"`));
+  r = await admin.post(`/submissions/${ids.subA}/restore`, { back: `${back}#trash` });
+  assert.equal(r.location, `${back}#trash`);
+  assert.equal(db.prepare('SELECT deleted_at FROM submissions WHERE id = ?').get(ids.subA).deleted_at, null);
+  // الموظفة لا ترى زر الحذف ولا تستطيع الحذف
+  r = await bob.get('/my');
+  assert.equal(r.status, 200);
+  assert.doesNotMatch(r.text, /\/delete"/);
+  r = await bob.post(`/submissions/${ids.subA}/delete`, { back });
+  assert.notEqual(r.location, back);
+  assert.equal(db.prepare('SELECT deleted_at FROM submissions WHERE id = ?').get(ids.subA).deleted_at, null);
 });
 
 test('المشرف يعدّل ويستبدل ويحذف ويسترجع مع تسجيل كل شيء', async () => {

@@ -87,11 +87,33 @@
       <div class="sub-list">
         <% rows.forEach(function (s) { const g = f.sort.startsWith('period') ? s.period : null; %>
           <% if (g && g !== lastGroup) { lastGroup = g; %><div class="group-head"><%- icon('calendar') %> <%= fmtPeriod(g) %></div><% } %>
-          <%- include('../partials/sub-row', { s, showUploader: true }) %>
+          <%- include('../partials/sub-row', { s, showUploader: true, deleteBack: here }) %>
         <% }) %>
       </div>
       <%- include('../partials/pagination', { pages, base: '/admin/browse', params: Object.assign({}, keep, { city: f.city, branch: f.branch }) }) %>
     <% } %>
+
+    <div class="card recent-trash" id="trash" data-collapsible <%= recentTrash.length ? '' : 'data-collapsed' %>>
+      <h2><%- icon('trash') %> سلة المحذوفات <span class="muted small">(آخر شهر: <%= recentTrash.length %>)</span></h2>
+      <% if (!recentTrash.length) { %>
+        <p class="muted small">لا توجد إرسالات محذوفة خلال الشهر الأخير.</p>
+      <% } else { %>
+        <p class="muted small">الإرسالات المحذوفة خلال آخر 30 يوماً. "استرجاع" يعيد الإرسال بملفاته كما كان. المحذوفات الأقدم في صفحة <a href="/admin/trash">المحذوفات</a>.</p>
+        <% recentTrash.forEach(function (t) { %>
+        <div class="trash-row">
+          <div>
+            <span class="sub-id">#<%= t.id %></span> <b><%= t.city_name %> / <%= t.branch_name %></b>
+            <span class="muted small">— <%= fmtPeriod(t.period) %><% if (t.amount != null) { %> — <span dir="ltr"><%= fmtAmount(t.amount) %></span><% } %> — <%= t.files %> ملف</span>
+            <div class="muted small">حذفه <%= t.deleted_by_name || '' %> <span dir="ltr"><%= fmtDateTime(t.deleted_at) %></span></div>
+          </div>
+          <form method="post" action="/submissions/<%= t.id %>/restore" class="inline">
+            <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="back" value="<%= here %>#trash">
+            <button class="btn btn-sm btn-primary" type="submit"><%- icon('restore') %> استرجاع</button>
+          </form>
+        </div>
+        <% }) %>
+      <% } %>
+    </div>
   </section>
 </div>
 <%- include('../partials/foot') %>

@@ -30,6 +30,16 @@
 </div>
 <% } %>
 
+<div class="card" id="import" data-collapsible <%= sum.revenueLines.length || sum.programs.some((p) => p.lines.length) ? 'data-collapsed' : '' %>>
+  <h2><%- icon('upload') %> استيراد الموازنة من ملف Excel</h2>
+  <p class="muted small">ارفعي ملف الموازنة كما هو (نموذج الجمعية: ورقة لكل باب — مصروفات المشاريع، المصروفات العمومية، المساعدات الاجتماعية، دار الإيواء، والإيرادات). كل ورقة تذهب لبرنامجها: المشاريع والعمومية تحت <b>المقر الرئيسي</b>، والمساعدات تحت <b>مساعدات اجتماعية</b>، ودار الإيواء تحت <b>دور الإيواء</b>. تظهر معاينة قبل الحفظ. يُقبل أيضاً ملف Excel الذي ينزّله النظام من هذه الصفحة بعد تعديله.</p>
+  <form method="post" action="/admin/budget/import" enctype="multipart/form-data" class="row-form">
+    <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="year" value="<%= year %>">
+    <label class="field">ملف الموازنة (Excel) <input type="file" name="file" accept=".xlsx,.xls" required></label>
+    <button class="btn btn-primary" type="submit"><%- icon('upload') %> قراءة الملف ومعاينته</button>
+  </form>
+</div>
+
 <div class="card" id="summary" data-collapsible>
   <h2><%- icon('grid') %> الملخص حسب البرامج والأقسام</h2>
   <p class="muted small">موازنة تقديرية لعام <%= year %>: قدّري بنود كل برنامج مستعينة بعمود <b>فعلي <%= year - 1 %></b>. ومع بداية <%= year %> يمتلئ عمود الفعلي من التقرير المالي حسب تاريخ الصرف ودار الإرسال للمقارنة. <span class="tag tag-green">ضمن المخصص</span> <span class="tag tag-yellow">تجاوز 90%</span> <span class="tag tag-red">تجاوز المخصص</span></p>
@@ -49,40 +59,48 @@
       <tr class="muted small"><td>— <%= g.kind %>: <%= g.name %></td><td><%= fmtAmount(g.budget) %></td><td colspan="8"></td></tr>
       <% }) %>
     <% }) %>
-    <tr class="muted"><td><b>الإجمالي</b><% if (t.unassigned) { %><div class="small">منها <%= fmtAmount(t.unassigned) %> بدون دار</div><% } %></td><td><b><%= fmtAmount(t.expBudget) %></b></td><td><b><%= fmtAmount(t.expActual) %></b></td><td colspan="4"></td><td dir="ltr"><b><%= fmtAmount(t.expBudget - t.expActual) %></b></td><td><%= t.pct != null ? t.pct + '%' : '' %></td><td class="muted"><b><%= fmtAmount(t.prevExp) %></b></td></tr>
+    <tr class="muted"><td><b>الإجمالي</b><% if (t.unassigned) { %><div class="small">منها <%= fmtAmount(t.unassigned) %> خارج البرامج أعلاه (مثل مخزون الجمعية والخدمات التطوعية أو بدون دار)</div><% } %></td><td><b><%= fmtAmount(t.expBudget) %></b></td><td><b><%= fmtAmount(t.expActual) %></b></td><td colspan="4"></td><td dir="ltr"><b><%= fmtAmount(t.expBudget - t.expActual) %></b></td><td><%= t.pct != null ? t.pct + '%' : '' %></td><td class="muted"><b><%= fmtAmount(t.prevExp) %></b></td></tr>
     </tbody>
   </table></div>
 </div>
 
-<datalist id="budget-cats"><% EXPENSE_CATEGORIES.forEach(function (c) { %><option value="<%= c %>"><% }) %></datalist>
 <datalist id="budget-sources"><% REVENUE_SOURCES.forEach(function (c) { %><option value="<%= c %>"><% }) %></datalist>
 
+<% const catSelect = function (formId, value, locked) { const v = value || ''; const known = EXPENSE_CATEGORIES.includes(v); %>
+  <select form="<%= formId %>" name="category" aria-label="التصنيف" data-cat-select <%= locked ? 'disabled' : '' %>>
+    <option value="" <%= v ? '' : 'selected' %>>— التصنيف —</option>
+    <% EXPENSE_CATEGORIES.forEach(function (c) { %><option <%= c === v ? 'selected' : '' %>><%= c %></option><% }) %>
+    <% if (v && !known) { %><option selected><%= v %></option><% } %>
+    <option value="__new">+ إضافة تصنيف…</option>
+  </select>
+<% } %>
 <% const lineRows = function (lines, section, cityId, sub, key) { const fid = `bn${section}${cityId || ''}${key || ''}`; const subInputs = sub && sub.name ? `<input type="hidden" name="sub" value="${sub.name.replace(/"/g, '&quot;')}"><input type="hidden" name="sub_kind" value="${sub.kind}">` : ''; %>
   <div class="table-scroll"><table class="table budget-lines">
     <thead><tr><th><%= section === 'revenue' ? 'المصدر' : 'التصنيف' %></th><th>البند</th><th>المبلغ المقدّر</th><th>ملاحظات</th><th></th></tr></thead>
     <tbody>
     <% lines.forEach(function (l) { %>
-      <tr>
-        <td><input form="bl<%= l.id %>" name="category" value="<%= l.category %>" list="<%= section === 'revenue' ? 'budget-sources' : 'budget-cats' %>"></td>
-        <td><input form="bl<%= l.id %>" name="item" value="<%= l.item %>" required></td>
-        <td><input form="bl<%= l.id %>" name="amount" value="<%= l.amount %>" dir="ltr" inputmode="decimal" size="10" required></td>
-        <td><input form="bl<%= l.id %>" name="notes" value="<%= l.notes || '' %>"></td>
+      <tr class="bl-locked" data-bl-row>
+        <td><% if (section === 'revenue') { %><input form="bl<%= l.id %>" name="category" value="<%= l.category %>" list="budget-sources" readonly><% } else { catSelect('bl' + l.id, l.category, true); } %></td>
+        <td><input form="bl<%= l.id %>" name="item" value="<%= l.item %>" readonly></td>
+        <td><input form="bl<%= l.id %>" name="amount" value="<%= l.amount %>" dir="ltr" inputmode="decimal" size="10" readonly></td>
+        <td><input form="bl<%= l.id %>" name="notes" value="<%= l.notes || '' %>" readonly></td>
         <td class="nowrap">
           <form id="bl<%= l.id %>" method="post" action="/admin/budget/line" class="inline">
             <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="year" value="<%= year %>"><input type="hidden" name="id" value="<%= l.id %>"><input type="hidden" name="section" value="<%= section %>"><input type="hidden" name="city_id" value="<%= cityId || '' %>"><%- subInputs %>
-            <button class="btn btn-sm btn-ghost" type="submit" title="حفظ التعديل"><%- icon('check') %></button>
+            <button class="btn btn-sm btn-primary" type="submit" title="حفظ التعديل" data-bl-save hidden><%- icon('check') %> حفظ</button>
           </form>
           <form method="post" action="/admin/budget/line/<%= l.id %>/delete" class="inline" data-confirm="حذف البند &quot;<%= l.item %>&quot;؟">
             <input type="hidden" name="_csrf" value="<%= csrf %>">
             <button class="btn btn-sm btn-ghost" type="submit" title="حذف"><%- icon('trash') %></button>
           </form>
+          <button class="btn btn-sm btn-ghost" type="button" title="تعديل البند" data-bl-edit><%- icon('edit') %></button>
         </td>
       </tr>
     <% }) %>
       <tr class="budget-new">
-        <td><input form="<%= fid %>" name="category" list="<%= section === 'revenue' ? 'budget-sources' : 'budget-cats' %>" placeholder="<%= section === 'revenue' ? 'المصدر' : 'التصنيف' %>"></td>
-        <td><input form="<%= fid %>" name="item" placeholder="بند جديد" required></td>
-        <td><input form="<%= fid %>" name="amount" placeholder="0.00" dir="ltr" inputmode="decimal" size="10" required></td>
+        <td><% if (section === 'revenue') { %><input form="<%= fid %>" name="category" list="budget-sources" placeholder="المصدر"><% } else { catSelect(fid, ''); } %></td>
+        <td><input form="<%= fid %>" name="item" placeholder="بند جديد"></td>
+        <td><input form="<%= fid %>" name="amount" placeholder="0.00" dir="ltr" inputmode="decimal" size="10"></td>
         <td><input form="<%= fid %>" name="notes" placeholder="اختياري"></td>
         <td>
           <form id="<%= fid %>" method="post" action="/admin/budget/line" class="inline">
@@ -106,23 +124,26 @@
   <h2><%- icon('pin') %> <%= p.name %> — <%= fmtAmount(p.budget) %> <span class="muted small">(الفعلي <%= fmtAmount(p.actual) %><%= p.pct != null ? `، ${p.pct}%` : '' %>)</span></h2>
   <% if (Object.keys(p.byType).length) { %><p class="muted small">الفعلي حسب نوع الصرف: <%= Object.entries(p.byType).map(([k, v]) => `${k} ${fmtAmount(v)}`).join(' — ') %></p><% } %>
   <% if (!p.isHQ) { lineRows(p.lines, 'expense', p.id); } else { %>
-    <p class="muted small">كل برنامج ونشاط في المقر الرئيسي سطر مستقل بمخصصه. أضيفي برنامجاً أو نشاطاً جديداً من الأسفل، ثم بنوده تحته.</p>
+    <p class="muted small">كل برنامج ونشاط وإدارة في المقر الرئيسي سطر مستقل بمخصصه. أضيفي واحداً جديداً من الأسفل، ويمكن إضافة بنود أخرى تحته بعد ذلك.</p>
     <% p.subs.forEach(function (g, gi) { %>
       <h3 class="budget-sub"><%= g.name ? g.kind + ': ' + g.name : 'بنود عامة للمقر' %> — <%= fmtAmount(g.budget) %></h3>
       <% lineRows(g.lines, 'expense', p.id, g, 's' + gi) %>
     <% }) %>
-    <% if (!p.subs.some((g) => !g.name)) { %><h3 class="budget-sub">بنود عامة للمقر</h3><% lineRows([], 'expense', p.id, null, 'g') %><% } %>
-    <h3 class="budget-sub">إضافة برنامج أو نشاط</h3>
-    <form method="post" action="/admin/budget/line" class="row-form">
+    <h3 class="budget-sub">إضافة</h3>
+    <form method="post" action="/admin/budget/line" class="row-form" id="hqadd<%= p.id %>">
       <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="year" value="<%= year %>"><input type="hidden" name="section" value="expense"><input type="hidden" name="city_id" value="<%= p.id %>">
       <select name="sub_kind" aria-label="النوع"><% SUB_KINDS.forEach(function (k) { %><option><%= k %></option><% }) %></select>
-      <input name="sub" placeholder="اسم البرنامج أو النشاط" maxlength="100" required>
-      <input name="category" list="budget-cats" placeholder="التصنيف">
-      <input name="item" placeholder="أول بند" required>
-      <input name="amount" placeholder="0.00" dir="ltr" inputmode="decimal" size="10" required>
+      <input name="sub" placeholder="الاسم (مثل: إدارة الموارد البشرية)" maxlength="100">
+      <% catSelect('hqadd' + p.id, '') %>
+      <input name="amount" placeholder="0.00" dir="ltr" inputmode="decimal" size="10">
       <button class="btn btn-sm btn-primary" type="submit"><%- icon('plus') %> إضافة</button>
     </form>
   <% } %>
+  <div class="budget-total" data-budget-total>
+    <span>إجمالي مصروفات <%= p.name %></span>
+    <b><%= fmtAmount(p.budget) %></b>
+    <span class="muted small">الفعلي <%= fmtAmount(p.actual) %><%= p.budget ? ` — المتبقي ${fmtAmount(p.remaining)}` : '' %></span>
+  </div>
 </div>
 <% }) %>
 <%- include('../partials/foot') %>

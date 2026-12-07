@@ -37,6 +37,8 @@
         <% navItem('/admin/local-content', 'pin', 'المحتوى المحلي', /^\/admin\/local-content/) %>
         <% navItem('/admin/income', 'excel', 'قائمة الدخل', /^\/admin\/income/) %>
         <% navItem('/admin/assets', 'box', 'جرد الأصول', /^\/admin\/assets/) %>
+        <% navItem('/admin/statements', 'file', 'بيان', /^\/admin\/statements/) %>
+        <% navItem('/membership', 'users', 'سندات اشتراك العضوية', /^\/membership/) %>
         <% navItem('/admin/trash', 'trash', 'المحذوفات') %>
         <% navItem('/admin/backups', 'restore', 'النسخ الاحتياطية') %>
         <% navItem('/admin/audit', 'history', 'سجل التغييرات') %>
@@ -46,6 +48,7 @@
         <% navItem('/upload', 'upload', 'رفع ملفات', /^\/(upload|uploaded)/) %>
         <% navItem('/my', 'inbox', 'رفعاتي', /^\/(my|submissions|files)/) %>
         <% navItem('/inventory', 'box', 'جرد المخزون', /^\/inventory/) %>
+        <% if (user.canMembership) navItem('/membership', 'users', 'سندات اشتراك العضوية', /^\/membership/) %>
       <% } %>
     </nav>
     <div class="userbox">

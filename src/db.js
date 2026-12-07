@@ -212,6 +212,8 @@ db.exec(SCHEMA);
   const cols = new Set(db.prepare('PRAGMA table_info(users)').all().map((c) => c.name));
   if (!cols.has('deleted_at')) db.exec('ALTER TABLE users ADD COLUMN deleted_at TEXT');
   if (!cols.has('deleted_by')) db.exec('ALTER TABLE users ADD COLUMN deleted_by INTEGER');
+  // صلاحية إصدار سندات اشتراك العضوية (لموظفة غير مشرفة)
+  if (!cols.has('can_membership')) db.exec('ALTER TABLE users ADD COLUMN can_membership INTEGER NOT NULL DEFAULT 0');
 }
 
 // كيف أُغلق الجرد: reopen (أُعيد فتحه للدار) / edit (عدّله المشرف بنسخة جديدة) / delete (حذفه المشرف، ويُسترجع من السلة)
@@ -417,6 +419,41 @@ CREATE TABLE IF NOT EXISTS qoyod_lines (
   PRIMARY KEY (entry_id, side, idx)
 );
 CREATE INDEX IF NOT EXISTS qoyod_lines_date ON qoyod_lines (date);
+-- ======================= صفحة "بيان" =======================
+-- سجل الموظفات (مفتاحه رقم الهوية) لبيان الرواتب والمسير وملف البنك وبيان التأمينات
+CREATE TABLE IF NOT EXISTS employees (
+  id INTEGER PRIMARY KEY,
+  national_id TEXT NOT NULL UNIQUE,
+  name_ar TEXT,                    -- الاسم كما في بيان الرواتب
+  name_en TEXT,                    -- الاسم بالإنجليزي (ملف البنك)
+  gosi_name TEXT,                  -- الاسم كما في التأمينات
+  job TEXT,
+  section TEXT,                    -- admin / hq_cases / activity / shelter_cases / shelter
+  city TEXT,
+  payroll_sheet TEXT,              -- الجمعية / الدور (ورقة المسير)
+  basic REAL, housing REAL, transport REAL, nature REAL, part_deduct REAL,
+  ins_rate REAL,                   -- نسبة حصة الموظفة في التأمينات (0.09 أو 0.10)
+  iban TEXT, bank_code TEXT,       -- ALBI / NCBK / RJHI / SABB
+  sort INTEGER,
+  active INTEGER NOT NULL DEFAULT 1,
+  start_date TEXT, end_date TEXT,
+  notes TEXT,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at TEXT
+);
+-- تعديل قسم/مدينة موظفة لشهر محدد (موظفة تتنقل بين الأقسام أو الدور)
+CREATE TABLE IF NOT EXISTS employee_month (
+  national_id TEXT NOT NULL,
+  period TEXT NOT NULL,
+  section TEXT, city TEXT, note TEXT,
+  PRIMARY KEY (national_id, period)
+);
+-- الملفات المُنشأة في صفحة "بيان" قبل حفظها في سطح المكتب (للمعاينة والتنزيل)
+CREATE TABLE IF NOT EXISTS statement_outputs (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL, period TEXT NOT NULL, name TEXT NOT NULL, stored TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
 -- الملفات التي حفظها النظام في مجلد الشهر على سطح المكتب (لإزالة ما لم يعد مطلوباً منها فقط)
 CREATE TABLE IF NOT EXISTS desktop_files (
   path TEXT PRIMARY KEY,
@@ -446,6 +483,8 @@ CREATE TABLE IF NOT EXISTS case_templates (
 {
   const cols = new Set(db.prepare('PRAGMA table_info(expense_entries)').all().map((c) => c.name));
   if (!cols.has('is_asset')) db.exec('ALTER TABLE expense_entries ADD COLUMN is_asset INTEGER NOT NULL DEFAULT 0');
+  // لا يحتاج فاتورة: NULL = تلقائي (يوميات دعم الإيواء)، 1 = لا يحتاج، 0 = يحتاج فاتورة
+  if (!cols.has('no_invoice')) db.exec('ALTER TABLE expense_entries ADD COLUMN no_invoice INTEGER');
 }
 db.exec(`CREATE TABLE IF NOT EXISTS asset_counts (
   entry_id INTEGER NOT NULL REFERENCES expense_entries(id),
@@ -474,6 +513,14 @@ db.exec(`CREATE TABLE IF NOT EXISTS asset_counts (
 {
   const cols = new Set(db.prepare('PRAGMA table_info(volunteer_services)').all().map((c) => c.name));
   if (!cols.has('submission_id')) db.exec('ALTER TABLE volunteer_services ADD COLUMN submission_id INTEGER REFERENCES submissions(id)');
+}
+
+// المحتوى المحلي: تعديل المشرفة لأي خانة في السطر (الفارغ = التلقائي)
+{
+  const cols = new Set(db.prepare('PRAGMA table_info(local_content_overrides)').all().map((c) => c.name));
+  for (const [name, type] of [['sheet', 'TEXT'], ['supplier', 'TEXT'], ['national_id', 'TEXT'], ['date', 'TEXT'], ['gross', 'REAL'], ['amount', 'REAL'], ['extra', 'TEXT'], ['notes', 'TEXT']]) {
+    if (!cols.has(name)) db.exec(`ALTER TABLE local_content_overrides ADD COLUMN ${name} ${type}`);
+  }
 }
 
 // حقول الصرف في الإرسالات (تُضاف لقواعد البيانات القديمة)

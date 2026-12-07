@@ -78,7 +78,7 @@ function client() {
     async upload(fields, name, data, type) {
       const fd = new FormData();
       fd.append('_csrf', csrf);
-      for (const [k, v] of Object.entries(fields)) fd.append(k, v);
+      for (const [k, v] of Object.entries({ confirm_dup: '1', ...fields })) fd.append(k, v); // التكرار يُختبر وحده
       fd.append('files', new Blob([data], { type }), name);
       const r = await c.req('POST', '/upload', { body: fd, accept: 'application/json' });
       return { ...r, json: r.text ? JSON.parse(r.text) : null };

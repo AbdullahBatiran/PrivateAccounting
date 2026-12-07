@@ -56,7 +56,15 @@ test('إشعارات الموظفة: عهدة تجاوزت 5,000، وتذكير 
   assert.equal(over.length, 1);
   assert.equal(over[0].over, 46.31); // قبل استبعاد غير الضريبية
   const msgs = nt.userNotices(user).map((n) => n.message);
-  assert.ok(msgs.some((m) => /تجاوزت حد العهدة 5,000\.00 ريال بـ 46\.31/.test(m)));
+  assert.ok(msgs.some((m) => /تجاوزت مبلغ العهدة المحوَّل 5,000\.00 ريال بـ 46\.31/.test(m)));
+  assert.deepEqual(nt.custodyOver(sub), { spent: 5046.31, limit: 5000, over: 46.31 }); // لخانة الملاحظات في التقرير المالي
+  assert.equal(nt.userNotices({ ...user, isAdmin: true }).length, 0); // المشرفة تراه في التقرير المالي لا أعلى الصفحات
+  // حد العهدة = مبلغ أمر الصرف المربوط بها: أمر صرف بـ 10,000 لا يعتبر 5,046.31 تجاوزاً
+  const ord = db.prepare("INSERT INTO submissions (branch_id, period, amount, uploaded_by, expense_type, payee, expense_date) VALUES (?,?,10000,?,'قيود يومية','موظفة',?)")
+    .run(br, currentPeriod(), uid, `${currentPeriod()}-01`).lastInsertRowid;
+  db.prepare('INSERT INTO expense_entries (invoice_submission_id, order_submission_id) VALUES (?, ?)').run(sub, ord);
+  assert.equal(nt.custodyLimit({ id: sub, amount: 5000 }), 10000);
+  assert.equal(nt.custodyOverLimit(user.id).length, 0);
   // الجرد: يوم 20 لا تذكير، يوم 27 من شهر 30 يوماً تذكير
   const at = (iso) => new Date(`${iso}T09:00:00Z`);
   assert.equal(nt.inventoryDue(user, at('2026-11-20')).length, 0);

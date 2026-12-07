@@ -1,0 +1,249 @@
+<%- include('../../partials/head', { wide: true }) %>
+<% const M = model; const B = '/admin/statements/insurance'; %>
+<div class="page-head">
+  <h1><%- icon('file') %> بيان تأمينات الموظفات — <%= fmtPeriod(period) %></h1>
+  <div class="head-actions">
+    <form method="get" action="<%= B %>" class="inline period-pick">
+      <select name="month" data-autosubmit aria-label="الشهر">
+        <% monthNames.forEach(function (n, i) { const mm = String(i + 1).padStart(2, '0'); %><option value="<%= mm %>" <%= mm === period.slice(5) ? 'selected' : '' %>><%= n %></option><% }) %>
+      </select>
+      <select name="year" data-autosubmit aria-label="السنة">
+        <% years.forEach(function (y) { %><option value="<%= y %>" <%= String(y) === period.slice(0, 4) ? 'selected' : '' %>><%= y %></option><% }) %>
+      </select>
+      <noscript><button class="btn btn-sm btn-ghost">عرض</button></noscript>
+    </form>
+    <a class="btn btn-ghost" href="/admin/statements"><%- icon('file') %> بيان</a>
+  </div>
+</div>
+<p class="muted small">الشهر هنا هو <b>شهر البيان</b> (الشهر الذي تُدفع فيه الفاتورة): فاتورة فترة أكتوبر تظهر في بيان نوفمبر. المبالغ تؤخذ كما هي من الفاتورة التفصيلية (المبلغ الإجمالي لكل مشتركة + التسويات المدينة)، ولا شيء يُحسب من النسب.</p>
+
+<div class="card" id="invoice">
+  <h2><%- icon('upload') %> الفاتورة التفصيلية للتأمينات</h2>
+  <% if (M) { const I = M.invoice; %>
+    <p>المعتمدة: <a href="<%= B %>/invoice/<%= I.id %>"><%= I.name %></a> <span class="muted small">— رُفعت في <span dir="ltr"><%= fmtDateTime(I.created_at) %></span></span></p>
+    <p class="small">فترة الفاتورة: <b><%= I.periodText || (I.invoicePeriod ? fmtPeriod(I.invoicePeriod) : 'غير معروفة') %></b>
+      <% if (I.dueText) { %> — الموعد النهائي للسداد: <b><%= I.dueText %></b><% } %>
+      — <%= I.subsCount %> صف اشتراك (<%= fmtAmount(I.subsTotal) %>)<% if (I.adjsCount) { %> و<%= I.adjsCount %> تسوية مدينة (<%= fmtAmount(I.adjsTotal) %>)<% } %></p>
+    <% if (I.invoicePeriod && shiftPeriod(I.invoicePeriod, 1) !== period) { %>
+      <div class="alert alert-warn"><%- icon('alert') %><span>الفاتورة عن <b><%= fmtPeriod(I.invoicePeriod) %></b>، والمعتاد أن تكون في بيان <b><%= fmtPeriod(shiftPeriod(I.invoicePeriod, 1)) %></b> (شهر السداد). إذا كان هذا صحيحاً فلا تغيري شيئاً.</span></div>
+    <% } %>
+    <form method="post" action="<%= B %>/move" class="row-form">
+      <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="period" value="<%= period %>"><input type="hidden" name="id" value="<%= I.id %>">
+      <label class="small muted" for="move-to">نقل الفاتورة إلى بيان شهر:</label>
+      <select name="to" id="move-to">
+        <% for (let k = -3; k <= 3; k++) { const p2 = shiftPeriod(period, k); %><option value="<%= p2 %>" <%= k === 0 ? 'selected' : '' %>><%= fmtPeriod(p2) %></option><% } %>
+      </select>
+      <button class="btn btn-sm btn-ghost" type="submit">نقل</button>
+    </form>
+  <% } else { %>
+    <p class="muted">نزّلي «الفاتورة التفصيلية» من موقع التأمينات الاجتماعية (Excel) وارفعيها هنا. النظام يقرأ ورقة الاشتراكات والتسويات المدينة ومستحقات الشهر الحالي.</p>
+    <% if (error) { %><div class="alert alert-error"><%- icon('alert') %><span><%= error %></span></div><% } %>
+  <% } %>
+  <form method="post" action="<%= B %>/upload" enctype="multipart/form-data" class="row-form">
+    <input type="hidden" name="_csrf" value="<%= csrf %>">
+    <input type="hidden" name="period" value="<%= period %>">
+    <input type="file" name="file" accept=".xlsx,.xls" required>
+    <select name="target" aria-label="شهر البيان">
+      <option value="auto">شهر البيان: شهر الفاتورة + 1 (تلقائي)</option>
+      <option value="page">شهر البيان: <%= fmtPeriod(period) %></option>
+    </select>
+    <button class="btn btn-primary" type="submit"><%- icon('upload') %> <%= M ? 'رفع فاتورة أحدث' : 'رفع الفاتورة' %></button>
+  </form>
+</div>
+
+<% if (M) { %>
+<div class="stats">
+  <div class="stat"><div class="stat-n"><%= M.target == null ? '—' : fmtAmount(M.target) %></div><div class="stat-l">مستحقات الشهر الحالي (المدفوع)</div></div>
+  <div class="stat"><div class="stat-n"><%= fmtAmount(M.total) %></div><div class="stat-l">إجمالي البيان</div></div>
+  <div class="stat <%= M.ok ? 'ok' : 'warn' %>"><div class="stat-n" dir="ltr"><%= M.ok ? '✓ 0.00' : (M.diff == null ? '—' : fmtAmount(M.diff)) %></div><div class="stat-l"><%= M.ok ? 'مطابق بالهللة' : 'الفرق — غير مطابق' %></div></div>
+  <div class="stat"><div class="stat-n"><%= M.rows.length %></div><div class="stat-l">موظفات في الفاتورة</div></div>
+  <div class="stat <%= M.newNames.length ? 'warn' : '' %>"><div class="stat-n"><a href="#decisions"><%= M.hasPrev ? M.newNames.length : '—' %></a></div><div class="stat-l">أسماء جديدة</div></div>
+  <div class="stat <%= M.unknownCities.length ? 'warn' : '' %>"><div class="stat-n"><a href="#decisions"><%= M.unknownCities.length %></a></div><div class="stat-l">مدن غير معروفة</div></div>
+</div>
+
+<% if (M.ok) { %>
+  <div class="alert alert-info"><%- icon('check') %><span>الإجمالي <b><%= fmtAmount(M.total) %></b> مطابق لمستحقات الشهر الحالي في الفاتورة بالهللة.</span></div>
+<% } else { %>
+  <div class="alert alert-error"><%- icon('alert') %><span>الإجمالي <b><%= fmtAmount(M.total) %></b> لا يطابق مستحقات الشهر الحالي <b><%= M.target == null ? '—' : fmtAmount(M.target) %></b><% if (M.diff != null) { %> — الفرق <b dir="ltr"><%= fmtAmount(M.diff) %></b><% } %>. لا يمكن الحفظ حتى يتطابق.</span></div>
+<% } %>
+<% M.warnings.forEach(function (w) { %><div class="alert alert-warn"><%- icon('alert') %><span><%= w %></span></div><% }) %>
+
+<div class="card">
+  <h2><%- icon('excel') %> <%= fileName %></h2>
+  <p class="muted small">
+    قالب الأقسام والترتيب والمدن: <%= M.prevFile ? M.prevFile + ' (الشهر السابق)' : 'لا يوجد بيان للشهر السابق' %>.
+    مدن الجديدات: <%= M.salFile || 'لا يوجد بيان رواتب لهذا الشهر بعد' %> وسجل الموظفات.
+    <% if (desktopOn) { %>يُحفظ في: <span dir="ltr"><%= salaryDir %></span><% } %>
+  </p>
+  <div class="row-form">
+    <a class="btn btn-ghost" href="<%= B %>/excel?period=<%= period %>"><%- icon('download') %> تنزيل Excel</a>
+    <form method="post" action="<%= B %>/save" class="inline" data-confirm="حفظ <%= fileName %> في مجلد رواتب الشهر على سطح المكتب؟">
+      <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="period" value="<%= period %>">
+      <button class="btn btn-primary" type="submit" <%= M.ok && desktopOn ? '' : 'disabled' %>><%- icon('folder') %> حفظ في سطح المكتب</button>
+    </form>
+  </div>
+  <% if (!desktopOn) { %><p class="muted small">مجلد سطح المكتب غير محدد في إعدادات النظام.</p><% } %>
+</div>
+
+<div class="card" id="decisions" data-collapsible>
+  <h2><%- icon('users') %> أسماء تحتاج قرارك</h2>
+  <% if (!M.hasPrev) { %><p class="muted small">لا يوجد بيان تأمينات للشهر السابق، فكل الأسماء تُعامل كجديدة: أقسامها ومدنها من سجل الموظفات وبيان الرواتب.</p><% } %>
+
+  <h3>أسماء جديدة (في الفاتورة وغير موجودة في بيان الشهر السابق) — <%= M.hasPrev ? M.newNames.length : 0 %></h3>
+  <% if (M.hasPrev && M.newNames.length) { %>
+  <p class="muted small">تُضاف في آخر قسمها (الافتراضي: قسم موظفات دور الايواء). إذا كان الاسم موجوداً في البيان السابق بكتابة مختلفة اربطيه به.</p>
+  <div class="table-scroll"><table class="table compact">
+    <thead><tr><th>الاسم في التأمينات</th><th>رقم الهوية</th><th>المبلغ</th><th>القسم والمدينة</th><th>ربط باسم في البيان السابق</th></tr></thead>
+    <tbody>
+    <% M.newNames.forEach(function (r) { %>
+      <tr>
+        <td><b><%= r.name %></b><% if (r.salName) { %><div class="muted small">في بيان الرواتب: <%= r.salName %></div><% } %></td>
+        <td class="nowrap" dir="ltr"><%= r.nid %></td>
+        <td class="nowrap"><%= fmtAmount(r.amount) %></td>
+        <td>
+          <form method="post" action="<%= B %>/city" class="row-form">
+            <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="period" value="<%= period %>"><input type="hidden" name="nid" value="<%= r.nid %>">
+            <select name="section" aria-label="القسم"><% sections.forEach(function (s) { %><option value="<%= s.key %>" <%= s.key === r.section ? 'selected' : '' %>><%= s.label %></option><% }) %></select>
+            <input name="city" list="ins-cities" value="<%= r.city %>" placeholder="المدينة" aria-label="المدينة">
+            <button class="btn btn-sm btn-ghost" type="submit">حفظ</button>
+          </form>
+          <% if (r.cityUnknown) { %><span class="tag tag-yellow">المدينة غير معروفة</span><% } %>
+        </td>
+        <td>
+          <% if (M.missing.length) { %>
+          <form method="post" action="<%= B %>/link" class="row-form">
+            <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="period" value="<%= period %>"><input type="hidden" name="nid" value="<%= r.nid %>">
+            <select name="prev_name" aria-label="الاسم في البيان السابق">
+              <option value="">— جديدة فعلاً —</option>
+              <% M.missing.forEach(function (m) { %><option value="<%= m.name %>" <%= m.idx === r.suggest ? 'selected' : '' %>><%= m.name %> (<%= SECTION_LABEL[m.key] %><%= m.city ? '، ' + m.city : '' %>)</option><% }) %>
+            </select>
+            <button class="btn btn-sm btn-ghost" type="submit">ربط</button>
+          </form>
+          <% } else { %><span class="muted small">—</span><% } %>
+        </td>
+      </tr>
+    <% }) %>
+    </tbody>
+  </table></div>
+  <% } else if (M.hasPrev) { %><p class="muted small">لا توجد أسماء جديدة.</p><% } %>
+
+  <h3>في بيان الشهر السابق وغير موجودة في الفاتورة (تُحذف من البيان) — <%= M.missing.length %></h3>
+  <% if (M.missing.length) { %>
+  <div class="table-scroll"><table class="table compact">
+    <thead><tr><th>الاسم في البيان السابق</th><th>القسم</th><th>المدينة</th><th>مبلغ الشهر السابق</th><th>إذا كانت موجودة باسم آخر في الفاتورة</th></tr></thead>
+    <tbody>
+    <% M.missing.forEach(function (m) { %>
+      <tr>
+        <td><b><%= m.name %></b></td><td class="small"><%= SECTION_LABEL[m.key] %></td><td><%= m.city || '—' %></td><td><%= m.amount == null ? '' : fmtAmount(m.amount) %></td>
+        <td>
+          <% if (M.newNames.length) { %>
+          <form method="post" action="<%= B %>/link" class="row-form">
+            <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="period" value="<%= period %>"><input type="hidden" name="prev_name" value="<%= m.name %>">
+            <select name="nid" aria-label="الاسم في الفاتورة">
+              <option value="">— انتهى عقدها / غير موجودة —</option>
+              <% M.newNames.forEach(function (r) { %><option value="<%= r.nid %>" <%= r.nid === m.suggest ? 'selected' : '' %>><%= r.name %> (<%= fmtAmount(r.amount) %>)</option><% }) %>
+            </select>
+            <button class="btn btn-sm btn-ghost" type="submit">ربط</button>
+          </form>
+          <% } else { %><span class="muted small">—</span><% } %>
+        </td>
+      </tr>
+    <% }) %>
+    </tbody>
+  </table></div>
+  <% } else { %><p class="muted small">لا يوجد.</p><% } %>
+
+  <h3>في بيان رواتب الشهر وغير موجودة في الفاتورة (مستبعدة من بيان التأمينات) — <%= M.excluded.length %></h3>
+  <% if (M.excluded.length) { %>
+  <ul class="small"><% M.excluded.forEach(function (x) { %><li><b><%= x.name %></b> — <%= SECTION_LABEL[x.key] %><%= x.city ? '، ' + x.city : '' %></li><% }) %></ul>
+  <% } else { %><p class="muted small"><%= M.salFile ? 'لا يوجد.' : 'لا يوجد بيان رواتب لهذا الشهر في مجلد الرواتب بعد.' %></p><% } %>
+
+  <% const unk = M.unknownCities.filter(function (r) { return !r.isNew || !M.hasPrev; }); %>
+  <% if (unk.length) { %>
+  <h3>مدن غير معروفة — <%= unk.length %></h3>
+  <div class="table-scroll"><table class="table compact">
+    <thead><tr><th>الاسم</th><th>القسم</th><th>المدينة</th></tr></thead>
+    <tbody>
+    <% unk.forEach(function (r) { %>
+      <tr><td><b><%= r.name %></b></td><td class="small"><%= SECTION_LABEL[r.section] %></td>
+        <td><form method="post" action="<%= B %>/city" class="row-form">
+          <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="period" value="<%= period %>"><input type="hidden" name="nid" value="<%= r.nid %>">
+          <input name="city" list="ins-cities" placeholder="المدينة" aria-label="المدينة" required>
+          <button class="btn btn-sm btn-ghost" type="submit">حفظ</button>
+        </form></td></tr>
+    <% }) %>
+    </tbody>
+  </table></div>
+  <% } %>
+  <datalist id="ins-cities"><% cities.forEach(function (c) { %><option value="<%= c %>"><% }) %></datalist>
+</div>
+
+<div class="card" id="placement" data-collapsible>
+  <h2><%- icon('calendar') %> تغيير قسم موظفة لهذا الشهر فقط</h2>
+  <p class="muted small">للموظفات اللاتي يتنقلن بين الأقسام: التغيير يخص بيان <%= fmtPeriod(period) %> فقط، وفي الشهر التالي يؤخذ القسم من هذا البيان.</p>
+  <form method="post" action="<%= B %>/placement" class="row-form">
+    <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="period" value="<%= period %>">
+    <select name="nid" aria-label="الموظفة" required>
+      <option value="">— الموظفة —</option>
+      <% M.sections.forEach(function (s) { s.rows.forEach(function (r) { %><option value="<%= r.nid %>"><%= r.name %> (<%= s.label %>)</option><% }) }) %>
+    </select>
+    <select name="section" aria-label="القسم" required><% sections.forEach(function (s) { %><option value="<%= s.key %>"><%= s.label %></option><% }) %></select>
+    <button class="btn btn-sm btn-primary" type="submit">تغيير</button>
+  </form>
+  <% const ov = M.rows.filter(function (r) { return r.overridden; }); %>
+  <% if (ov.length) { %>
+  <ul class="small">
+    <% ov.forEach(function (r) { %>
+      <li><b><%= r.name %></b> في «<%= SECTION_LABEL[r.section] %>» هذا الشهر<%= r.prevSection && r.prevSection !== r.section ? ' (في الشهر السابق: ' + SECTION_LABEL[r.prevSection] + ')' : '' %>
+        <form method="post" action="<%= B %>/placement" class="inline">
+          <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="period" value="<%= period %>"><input type="hidden" name="nid" value="<%= r.nid %>"><input type="hidden" name="section" value="">
+          <button class="btn btn-sm btn-ghost" type="submit"><%- icon('x') %> إلغاء</button>
+        </form>
+      </li>
+    <% }) %>
+  </ul>
+  <% } %>
+</div>
+
+<div class="card" id="preview" data-collapsible>
+  <h2><%- icon('grid') %> معاينة البيان</h2>
+  <div class="table-scroll"><table class="table compact">
+    <thead><tr><th>م</th><th>الإسم (كما في التأمينات)</th><th>المبلغ</th><th>المدينة</th><th>ملاحظات</th></tr></thead>
+    <tbody>
+    <% M.sections.forEach(function (s) { %>
+      <tr class="row-total"><td colspan="5"><b><%= s.label %></b></td></tr>
+      <% s.rows.forEach(function (r) { %>
+        <tr>
+          <td><%= r.no %></td>
+          <td><%= r.name %><% if (r.prevName && r.prevName !== r.name) { %><div class="muted small">في البيان السابق: <%= r.prevName %></div><% } %></td>
+          <td class="nowrap"><b><%= fmtAmount(r.amount) %></b><% if (r.adjs.length && r.subs.length) { %><div class="muted small" dir="ltr"><%= fmtAmount(r.base) %> + <%= fmtAmount(r.adj) %></div><% } %></td>
+          <td><% if (s.city) { %><% if (r.cityUnknown) { %><span class="tag tag-yellow"><%= UNKNOWN_CITY %> غير معروفة</span><% } else { %><%= r.city %><% } %><% } %></td>
+          <td class="small">
+            <% if (M.hasPrev && r.isNew) { %><span class="tag tag-yellow">جديدة</span><% } %>
+            <% if (r.overridden) { %><span class="tag tag-green">قسم هذا الشهر</span><% } %>
+            <% if (r.how === 'auto' && r.prevName !== r.name) { %><span class="muted">مطابقة تلقائية بالاسم</span><% } %>
+            <% if (r.comment) { %><div class="muted"><%= r.comment %></div><% } %>
+          </td>
+        </tr>
+      <% }) %>
+      <tr><td></td><td><b>الإجمالي</b></td><td class="nowrap"><b><%= fmtAmount(s.total) %></b></td><td></td><td></td></tr>
+    <% }) %>
+      <tr class="row-total"><td></td><td><b>إجمالي الرواتب</b></td><td class="nowrap"><b><%= fmtAmount(M.total) %></b></td><td></td><td class="small"><%= M.ok ? 'مطابق لمستحقات الشهر' : 'غير مطابق' %></td></tr>
+    </tbody>
+  </table></div>
+</div>
+
+<div class="card" id="cities" data-collapsible>
+  <h2><%- icon('grid') %> إجمالي التأمينات حسب المدينة</h2>
+  <p class="muted small">جلسات الحالات لدور الإيواء تُجمع مع مدنها. المدن بالترتيب الثابت دائماً.</p>
+  <div class="table-scroll"><table class="table compact">
+    <thead><tr><th>م</th><th>المدينة / القسم</th><th>الإجمالي</th></tr></thead>
+    <tbody>
+    <% let cn = 0; M.cities.forEach(function (c) { %><tr><td><%= ++cn %></td><td><%= c.city === UNKNOWN_CITY ? '؟ (غير معروفة)' : c.city %></td><td><%= fmtAmount(c.total) %></td></tr><% }) %>
+    <% M.depts.forEach(function (d) { %><tr><td><%= ++cn %></td><td><%= d.label %></td><td><%= fmtAmount(d.total) %></td></tr><% }) %>
+      <tr class="row-total"><td></td><td><b>الإجمالي</b></td><td><b><%= fmtAmount(M.cityTableTotal) %></b></td></tr>
+    </tbody>
+  </table></div>
+</div>
+<% } %>
+<%- include('../../partials/foot') %>

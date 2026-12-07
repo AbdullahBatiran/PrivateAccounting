@@ -4,7 +4,9 @@ import { MONTHS_AR } from './util.js';
 
 export const ORDERS_SETTING = 'payment_orders_city_id';
 export const ORDERS_NAME = 'أوامر الصرف';
-export const DEFAULT_TYPES = ['قيود يومية', 'مساعدات إجتماعية', 'أصول'];
+// أنواع المصروف في التقرير المالي (العمود «النوع»)
+export const EXPENSE_TYPES = ['قيود يومية', 'المساعدات', 'العهد', 'المخزون'];
+export const DEFAULT_TYPES = EXPENSE_TYPES;
 
 /** رقم "مدينة" مجلد أوامر الصرف، أو null إن لم يُنشأ بعد */
 export function ordersCityId() {
@@ -18,6 +20,31 @@ export function isOrderBranch(branchId) {
   const cityId = ordersCityId();
   if (!cityId) return false;
   return !!q.get('SELECT 1 FROM branches WHERE id = ? AND city_id = ?', branchId, cityId);
+}
+
+const CUSTODY_TXT = /(^|\s)(ال)?عهد(ه|ات)?(\s|$)/; // «عهدة» كلمة مستقلة (لا «معهد»)
+const AID_TXT = /مساعدات|مساعده (اجتماعي|مالي|نقدي|عيني|ايجار|سكن)/;
+/** يوحّد النوع القديم أو المكتوب يدوياً مع الأنواع الأربعة («مساعدات إجتماعية» ← «المساعدات»، «عهد» ← «العهد») */
+export function canonType(t) {
+  const s = String(t ?? '').trim();
+  if (!s) return '';
+  const n = norm(s);
+  if (/مساعد/.test(n)) return 'المساعدات';
+  if (CUSTODY_TXT.test(n)) return 'العهد';
+  if (/مخزون/.test(n)) return 'المخزون';
+  if (/^قيود? يومي/.test(n)) return 'قيود يومية';
+  return s;
+}
+/** النوع التلقائي من نوع الفرع ونص سبب الصرف والجهة: عهدة، مساعدات، مخزون (تبرع عيني)، وإلا قيود يومية */
+export function inferType(kind, text) {
+  if (/^donation_/.test(kind || '')) return 'المخزون';
+  if (kind === 'custody') return 'العهد';
+  if (kind === 'aid') return 'المساعدات';
+  const n = norm(text);
+  if (CUSTODY_TXT.test(n)) return 'العهد';
+  if (AID_TXT.test(n)) return 'المساعدات';
+  if (/مخزون/.test(n)) return 'المخزون';
+  return 'قيود يومية';
 }
 
 /** "إعاشة دار الرياض (شركة نودا للتجارة)" */
@@ -113,6 +140,12 @@ export function unlinkExpense(subId) {
 /** حالة سطر التبرع العيني: الاستلام مكان الفاتورة والتسليم مكان أمر الصرف */
 const DONATION_STATUS = { no_order: 'بانتظار محضر التسليم', no_invoice: 'بانتظار محضر الاستلام' };
 
+/** مصروفات لا فواتير لها بطبيعتها: يوميات دعم الإيواء */
+export function invoiceNotNeeded(type, name) {
+  const t = String(`${type || ''} ${name || ''}`).replace(/[إأآ]/g, 'ا');
+  return /يوميات/.test(t) && /ايواء|الايواء/.test(t);
+}
+
 export const STATUS = {
   complete: 'مكتمل (مقيّد)',
   ready: 'بانتظار التقييد',
@@ -135,12 +168,43 @@ export function parseReportFilters(query, toInt, str) {
 }
 
 /**
+ * يستنتج الدار من نص أمر الصرف: الاسم كاملاً («دار الرياض») أولاً، ثم بدون «دار» («الأحساء»)، والأطول أولاً.
+ * لا يُرجع شيئاً إن طابق النص أكثر من دار بنفس الدرجة.
+ */
+// مدن تُكتب في أوامر الصرف باسم غير اسم الدار
+const CITY_ALIASES = { 'عسير': ['ابها', 'خميس مشيط'] };
+export function cityGuesser(ordersId = ordersCityId()) {
+  const cities = q.all('SELECT id, name FROM cities WHERE id IS NOT ?', ordersId).map((c) => {
+    const full = norm(c.name);
+    const short = full.replace(/^دار /, '');
+    const words = [...new Set([full, ...(short !== full && short.length >= 3 ? [short, ...(CITY_ALIASES[short] || [])] : [])])];
+    return { ...c, full, words };
+  });
+  // «سفر ... الى الرياض» ليست دار الرياض
+  const has = (text, w) => ` ${text} `.includes(` ${w} `) && !` ${text} `.includes(` الي ${w} `);
+  const pick = (test) => {
+    const hits = cities.map((c) => ({ c, len: Math.max(0, ...c.words.filter((w) => test(w)).map((w) => w.length)) })).filter((h) => h.len).sort((a, b) => b.len - a.len);
+    if (!hits.length) return undefined;
+    return hits.length > 1 && hits[0].len === hits[1].len ? null : hits[0].c;
+  };
+  return (text) => {
+    const t = norm(String(text || '').replace(/[()،,\-–—/]/g, ' '));
+    if (!t) return null;
+    const exact = pick((w) => has(t, w));
+    if (exact !== undefined) return exact;
+    // نص PDF يقطع الكلمة أحياناً («الباح ه»، «الا حساء»): مقارنة بلا مسافات
+    const joined = t.replace(/ /g, '');
+    return pick((w) => { const j = w.replace(/ /g, ''); return j.length >= 5 && joined.includes(j) && !joined.includes(`الي${j}`); }) || null;
+  };
+}
+
+/**
  * سطور التقرير. الفاتورة أو أمر الصرف المحذوف (في السلة) لا يظهر، والسطر الذي حُذف طرفاه لا يظهر.
  * التاريخ والمبلغ والسبب من الفاتورة، وإن لم توجد فمن أمر الصرف.
  */
 export function reportRows(f = {}) {
   const rows = q.all(`
-    SELECT e.id, e.bank, e.receipt, e.notes AS manual_notes, e.posted_at, e.posted_ref, e.manual, e.qoyod_entry_id, e.is_asset,
+    SELECT e.id, e.bank, e.receipt, e.notes AS manual_notes, e.posted_at, e.posted_ref, e.manual, e.qoyod_entry_id, e.is_asset, e.no_invoice,
            e.m_type, e.m_name, e.m_amount, e.m_date, e.m_month, e.m_city,
            i.id AS inv_id, i.expense_type AS inv_type, i.expense_reason AS inv_reason, i.payee AS inv_payee,
            i.amount AS inv_amount, i.expense_date AS inv_date, i.notes AS inv_notes,
@@ -163,12 +227,30 @@ export function reportRows(f = {}) {
       files.get(file.submission_id).push(file);
     }
   }
+  const ordersId = ordersCityId();
+  const guessCity = cityGuesser(ordersId);
+  const kinds = new Map();
+  const kindOf = (r) => {
+    if (!r.city_id) return null;
+    const k = `${r.city_id}|${r.branch_name}`;
+    if (!kinds.has(k)) kinds.set(k, r.city_id === ordersId ? 'order' : branchKind({ name: r.branch_name || '', city_id: r.city_id, city_name: r.city_name }));
+    return kinds.get(k);
+  };
   const out = rows.map((r) => {
     // القيم التلقائية من الملفات المرفوعة
     const reason = r.ord_reason ?? r.inv_reason; // سبب الصرف الرسمي من أمر الصرف إن وُجد
     const payee = r.inv_payee ?? r.ord_payee;
+    // الدار: من فرع الفاتورة، وإن لم تُرفع فاتورة فمن سبب الصرف في أمر الصرف («عهدة دار الرياض»)
+    if (!r.city_id && r.ord_id) {
+      const c = guessCity(r.ord_reason); // سبب الصرف فقط: أسماء الجهات قد تحمل اسم مدينة («مؤسسة الرياض…»)
+      if (c) { r.city_id = c.id; r.city_name = c.name; r.city_guessed = true; }
+    }
+    // النوع: المحفوظ عند الرفع، وإن كان «قيود يومية» أو فارغاً يُستنتج من الفرع وسبب الصرف (عهدة/مساعدات/مخزون)
+    const savedType = canonType(r.inv_type || r.ord_type);
+    const autoType = savedType && savedType !== 'قيود يومية' ? savedType
+      : (r.inv_id || r.ord_id) ? inferType(kindOf(r), `${r.ord_reason || ''} ${r.inv_reason || ''}`) : savedType;
     const auto = {
-      type: r.inv_type || r.ord_type || '',
+      type: autoType,
       name: expenseName(reason, payee),
       amount: r.inv_amount ?? r.ord_amount ?? null,
       date: r.inv_date ?? r.ord_date ?? '',
@@ -177,7 +259,11 @@ export function reportRows(f = {}) {
     // ما يكتبه المشرف في أي عمود يحل محل القيمة التلقائية (ويبقى الأصل محفوظاً في الملف المرفوع)
     const date = r.m_date ?? auto.date;
     const attachments = attachmentsFor('expense', r.id);
-    const hasInvoice = !!(r.inv_id || attachments.invoice?.length);
+    const invoiceAttached = !!(r.inv_id || attachments.invoice?.length);
+    // لا يحتاج فاتورة: باختيار المشرفة، أو تلقائياً ليوميات دعم الإيواء
+    const noInvoiceAuto = invoiceNotNeeded(r.m_type ?? auto.type, r.m_name ?? auto.name);
+    const noInvoice = !invoiceAttached && (r.no_invoice === 1 || (r.no_invoice == null && noInvoiceAuto));
+    const hasInvoice = invoiceAttached || noInvoice;
     const hasOrder = !!(r.ord_id || attachments.order?.length);
     // لا تكتمل العملية إلا بعد تقييدها في برنامج قيود
     const status = r.posted_at ? 'complete' : hasInvoice && hasOrder ? 'ready' : hasInvoice ? 'no_order' : hasOrder ? 'no_invoice' : 'no_docs';
@@ -186,17 +272,18 @@ export function reportRows(f = {}) {
       manual: !!r.manual,
       auto,
       edited: { type: r.m_type != null, name: r.m_name != null, amount: r.m_amount != null, date: r.m_date != null, month: r.m_month != null, city: r.m_city != null },
-      type: r.m_type ?? auto.type,
+      type: r.m_type != null ? canonType(r.m_type) : auto.type,
       reason, payee, name: r.m_name ?? auto.name,
       amount: r.m_amount ?? auto.amount,
       date: date || '',
       month: r.m_month ?? monthName(date),
-      cityId: r.city_id, city: r.m_city ?? auto.city, branch: r.branch_name || '',
+      cityId: r.city_id, city: r.m_city ?? auto.city, cityFromOrder: !!r.city_guessed, branch: r.branch_name || '',
       invoiceId: r.inv_id, invoiceFiles: r.inv_id ? files.get(r.inv_id) || [] : [],
       orderId: r.ord_id, orderFiles: r.ord_id ? files.get(r.ord_id) || [] : [],
       status, statusLabel: (auto.type === 'المخزون' && DONATION_STATUS[status]) || STATUS[status],
       bank: r.bank || '', receipt: r.receipt || '', notes: r.manual_notes || '',
       postedAt: r.posted_at, postedRef: r.posted_ref || '', qoyodId: r.qoyod_entry_id || null, isAsset: !!r.is_asset,
+      invoiceAttached, noInvoice, noInvoiceAuto,
       uploadNotes: r.inv_notes || '',
       attachments,
     };
@@ -224,8 +311,7 @@ export function suggestions(user) {
   const payees = user.isAdmin
     ? q.all(`SELECT DISTINCT payee AS v FROM submissions WHERE payee IS NOT NULL AND deleted_at IS NULL ORDER BY v LIMIT 500`).map((r) => r.v)
     : q.all(`SELECT DISTINCT payee AS v FROM submissions WHERE payee IS NOT NULL AND deleted_at IS NULL AND uploaded_by = ? ORDER BY v LIMIT 300`, user.id).map((r) => r.v);
-  const types = [...new Set([...DEFAULT_TYPES, ...q.all(`SELECT DISTINCT expense_type AS v FROM submissions WHERE expense_type IS NOT NULL`).map((r) => r.v)])];
-  return { reasons, payees, types };
+  return { reasons, payees, types: EXPENSE_TYPES };
 }
 
 /** مرفقات سطر في التقرير المالي (غير المحذوفة)، مجمّعة حسب الحقل: { receipt: [...], extra: [...] } */

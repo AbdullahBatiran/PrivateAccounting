@@ -1,0 +1,246 @@
+<%- include('../../partials/head', { wide: true }) %>
+<% const hid = `<input type="hidden" name="_csrf" value="${csrf}"><input type="hidden" name="period" value="${period}">`; const M = monthName(period); %>
+<div class="page-head">
+  <h1><%- icon('users') %> بيان ومسير الرواتب — <%= fmtPeriod(period) %></h1>
+  <div class="head-actions">
+    <form method="get" action="/admin/statements/payroll" class="inline period-pick">
+      <select name="month" data-autosubmit aria-label="الشهر">
+        <% monthNames.forEach(function (n, i) { const mm = String(i + 1).padStart(2, '0'); %><option value="<%= mm %>" <%= mm === period.slice(5) ? 'selected' : '' %>><%= n %></option><% }) %>
+      </select>
+      <select name="year" data-autosubmit aria-label="السنة">
+        <% years.forEach(function (y) { %><option value="<%= y %>" <%= String(y) === period.slice(0, 4) ? 'selected' : '' %>><%= y %></option><% }) %>
+      </select>
+      <noscript><button class="btn btn-sm btn-ghost">عرض</button></noscript>
+    </form>
+    <a class="btn btn-ghost" href="/admin/statements"><%- icon('file') %> بيان</a>
+  </div>
+</div>
+
+<p class="muted small">كل شهر: «إنشاء مسير الشهر» ينقل الموظفات من مسير الشهر السابق (بدون من انتهى عقدها، ومع الجديدات في آخر ورقة الدور) بثلاثين يوماً لكل موظفة. بعدها ارفعي كشف العمل الإضافي وملف الموظفات الجديدات، عدّلي الأيام والحسميات، ثم «إنشاء الملفات» وراجعيها قبل «حفظ في سطح المكتب» في مجلد <b>رواتب <%= M %></b>.</p>
+
+<% if (totals) { %>
+<div class="stats">
+  <div class="stat"><div class="stat-n"><%= totals.count %></div><div class="stat-l">موظفة (الجمعية <%= totals.jam %>، الدور <%= totals.dor %>)</div></div>
+  <div class="stat"><div class="stat-n"><%= fmtAmount(totals.total) %></div><div class="stat-l">المستحق</div></div>
+  <div class="stat"><div class="stat-n"><%= fmtAmount(totals.ded) %></div><div class="stat-l">الحسميات</div></div>
+  <div class="stat"><div class="stat-n"><%= fmtAmount(totals.net) %></div><div class="stat-l">صافي المسير (الجمعية <%= fmtAmount(totals.jamNet) %> + الدور <%= fmtAmount(totals.dorNet) %>)</div></div>
+  <div class="stat <%= Math.abs(totals.bank - totals.net) >= 1 ? 'warn' : '' %>"><div class="stat-n"><%= fmtAmount(totals.bank) %></div><div class="stat-l">ملف البنك (فرق التقريب <span dir="ltr"><%= fmtAmount(totals.bank - totals.net) %></span>)</div></div>
+  <div class="stat"><div class="stat-n"><%= fmtAmount(totals.ot) %></div><div class="stat-l">خارج الدوام</div></div>
+</div>
+<% } %>
+
+<% if (!run) { %>
+<div class="card" id="create">
+  <h2><%- icon('plus') %> مسير <%= fmtPeriod(period) %></h2>
+  <% if (prev) { %>
+    <p>يُنشأ من مسير <b><%= fmtPeriod(prev.period) %></b>: نفس الموظفات بنفس الترتيب، بدون من انتهى عقدها (الصفوف الصفراء)، ومع الموظفات الجديدات النشطات في السجل في آخر ورقتهن. الإضافي والحسميات لمرة واحدة تبدأ فارغة.</p>
+  <% } else if (emps.length) { %>
+    <p>لا يوجد مسير لشهر سابق في النظام، فيُنشأ من سجل الموظفات النشطات (<%= emps.filter((e) => e.active).length %>).</p>
+  <% } else { %>
+    <p class="muted">سجل الموظفات فارغ. ابدئي بـ «استيراد من ملفات الشهر السابق» بالأسفل، ثم ارجعي لهذا الشهر.</p>
+  <% } %>
+  <form method="post" action="/admin/statements/payroll/run/create" class="inline"><%- hid %>
+    <button class="btn btn-primary" type="submit" <%= emps.length ? '' : 'disabled' %>><%- icon('plus') %> إنشاء مسير <%= M %></button>
+  </form>
+</div>
+<% } %>
+
+<div class="card" id="import" data-collapsible>
+  <h2><%- icon('upload') %> استيراد من ملفات الشهر السابق</h2>
+  <p class="muted small">يقرأ مسير الرواتب (ورقتا الجمعية والدور) وملف البنك (الآيبان، الاسم بالإنجليزي، البنك، الهوية) وبيان الرواتب (القسم والمدينة)، ويملأ سجل الموظفات ومسير ذلك الشهر في النظام كما هو، لتبدئي منه الشهر التالي. ستظهر لك المطابقة لتأكيدها قبل الحفظ.</p>
+  <form method="post" action="/admin/statements/payroll/import" enctype="multipart/form-data" class="row-form"><%- hid %>
+    <label class="field"><span>شهر الملفات</span>
+      <select name="src">
+        <% for (let i = 1; i <= 12; i++) { const [yy, mm] = period.split('-').map(Number); const k = yy * 12 + mm - 1 - i; const pp = `${Math.floor(k / 12)}-${String((k % 12) + 1).padStart(2, '0')}`; %>
+          <option value="<%= pp %>" <%= pp === srcPeriod ? 'selected' : '' %>><%= fmtPeriod(pp) %></option>
+        <% } %>
+      </select>
+    </label>
+    <label class="field"><span>أو ارفعي الملفات الثلاثة (اختياري)</span><input type="file" name="files" multiple accept=".xlsx,.xls"></label>
+    <button class="btn btn-primary" type="submit"><%- icon('upload') %> قراءة الملفات</button>
+  </form>
+  <% if (desktopOn) { %>
+  <p class="small">في مجلد رواتب <%= monthName(srcPeriod) %> على سطح المكتب:
+    <%= srcFiles.msir ? '✓ المسير' : '✗ المسير' %> · <%= srcFiles.bank ? '✓ ملف البنك' : '✗ ملف البنك' %> · <%= srcFiles.bayan ? '✓ بيان الرواتب' : '✗ بيان الرواتب' %>
+    <span class="muted">(إن لم تُرفع ملفات تُقرأ من سطح المكتب لشهر الملفات المختار)</span></p>
+  <% } %>
+</div>
+
+<% if (run) { %>
+<div class="card" id="run" data-collapsible>
+  <h2><%- icon('grid') %> مسير <%= fmtPeriod(period) %> <span class="muted small"><%= run.source === 'import' ? '(مستورد من الملفات)' : '' %></span></h2>
+  <p class="muted small">الأيام 30 إلا لمن بدأت أو انتهى عقدها خلال الشهر (الأساسي والسكن والمواصلات تُحسب بالأيام). <b>طبيعة العمل</b> و<b>دوام جزئي</b> و<b>التأمينات/ساند الثابتة</b> تتكرر كل شهر حتى تغيّريها (تُحفظ في سجل الموظفة)، أما <b>خارج دوام</b> و<b>حسم لمرة</b> والملاحظة فلهذا الشهر فقط. خانة التأمينات الفارغة = المعادلة (الأساسي + السكن) × نسبتها. «تأمينات بالأيام» لمن بدأت أثناء الشهر.</p>
+  <form method="post" action="/admin/statements/payroll/run/save" id="runform"><%- hid %></form>
+  <div class="table-scroll"><table class="table compact payroll-run">
+    <thead><tr>
+      <th>م</th><th>الاسم</th><th>الأساسي</th><th>الأيام</th><th>طبيعة عمل</th><th>خارج دوام</th><th>دوام جزئي</th><th>حسم لمرة</th>
+      <th>تأمينات ثابتة</th><th>ساند ثابت</th><th>تأمينات بالأيام</th><th>المستحق</th><th>الحسميات</th><th>الصافي</th><th>البنك</th>
+      <th>القسم</th><th>المدينة</th><th>ترتيب البنك</th><th>ينتهي عقدها</th><th>ملاحظة</th><th></th>
+    </tr></thead>
+    <tbody>
+    <% [SHEET_JAM, SHEET_DOR].forEach(function (sheet) { const ls = lines.filter((l) => (sheet === SHEET_JAM ? l.sheet === SHEET_JAM : l.sheet !== SHEET_JAM)); %>
+      <tr class="row-total"><td colspan="21"><b>ورقة <%= sheet %></b> <span class="muted small">(<%= ls.length %> موظفة، الصافي <%= fmtAmount(ls.reduce((t, l) => t + l.calc.net, 0)) %>)</span></td></tr>
+      <% ls.forEach(function (l, i) { const c = l.calc; const id = l.national_id; const f = (n) => `${n}_${id}`; %>
+      <tr class="<%= l.leaving ? 'row-yellow' : '' %>">
+        <td><%= i + 1 %></td>
+        <td class="nowrap"><%= l.name_ar %>
+          <% if (l.leaving) { %> <span class="tag tag-yellow">ينتهي عقدها</span><% } %>
+          <% if (c.partial && !l.leaving) { %> <span class="tag tag-green"><%= c.days %> يوم</span><% } %>
+          <% if (!l.iban || !l.name_en) { %> <span class="tag tag-red">بيانات بنك ناقصة</span><% } %>
+          <div class="muted small"><%= l.job || '' %></div></td>
+        <td><%= fmtAmount(l.basic) %></td>
+        <td><input form="runform" class="num tiny" name="<%= f('days') %>" value="<%= c.days %>" inputmode="decimal" aria-label="الأيام"></td>
+        <td><input form="runform" class="num tiny" name="<%= f('nature') %>" value="<%= l.nature || '' %>" inputmode="decimal" aria-label="طبيعة عمل"></td>
+        <td><input form="runform" class="num tiny" name="<%= f('ot') %>" value="<%= l.ot || '' %>" inputmode="decimal" aria-label="خارج دوام"></td>
+        <td><input form="runform" class="num tiny" name="<%= f('part') %>" value="<%= l.part_deduct || '' %>" inputmode="decimal" aria-label="دوام جزئي"></td>
+        <td><input form="runform" class="num tiny" name="<%= f('extra') %>" value="<%= l.extra_deduct || '' %>" inputmode="decimal" aria-label="حسم لمرة"></td>
+        <td><input form="runform" class="num tiny" name="<%= f('ins') %>" value="<%= l.ins_override ?? '' %>" placeholder="<%= c.insMode === 'override' ? '' : (Math.round(c.ins * 100) / 100) %>" inputmode="decimal" aria-label="تأمينات ثابتة"></td>
+        <td><input form="runform" class="num tiny" name="<%= f('saned') %>" value="<%= l.saned_override ?? '' %>" placeholder="<%= c.sanedMode === 'override' ? '' : (Math.round(c.saned * 100) / 100) %>" inputmode="decimal" aria-label="ساند ثابت"></td>
+        <td><input form="runform" type="checkbox" name="<%= f('prorate') %>" value="1" <%= l.prorate_ins ? 'checked' : '' %> aria-label="تأمينات بالأيام"></td>
+        <td><%= fmtAmount(c.total) %></td>
+        <td><%= fmtAmount(c.ded) %></td>
+        <td><b><%= fmtAmount(c.net) %></b></td>
+        <td><%= c.bank.A %><% if (Math.abs(c.gap) >= 1) { %> <span class="tag tag-yellow" title="فرق التقريب عن صافي المسير"><%= c.gap > 0 ? '+' : '' %><%= c.gap %></span><% } %></td>
+        <td><select form="runform" name="<%= f('section') %>" aria-label="القسم"><option value="">—</option><% sections.forEach(function (s) { %><option value="<%= s.key %>" <%= l.placement.section === s.key ? 'selected' : '' %>><%= s.label %></option><% }) %></select></td>
+        <td><input form="runform" name="<%= f('city') %>" value="<%= l.placement.city || '' %>" list="cities" class="tiny-city" aria-label="المدينة"></td>
+        <td><input form="runform" class="num tiny" name="<%= f('bank') %>" value="<%= l.bank_sort %>" inputmode="numeric" aria-label="ترتيب البنك"></td>
+        <td><input form="runform" type="checkbox" name="<%= f('leaving') %>" value="1" <%= l.leaving ? 'checked' : '' %> aria-label="ينتهي عقدها هذا الشهر"></td>
+        <td><input form="runform" name="<%= f('note') %>" value="<%= l.note || '' %>" aria-label="ملاحظة"></td>
+        <td class="nowrap">
+          <a class="btn btn-sm btn-ghost" href="/admin/statements/payroll/employee?period=<%= period %>&nid=<%= id %>" title="بيانات الموظفة"><%- icon('edit') %></a>
+          <button class="btn btn-sm btn-ghost" form="rm-<%= id %>" title="إزالة من مسير هذا الشهر"><%- icon('x') %></button>
+        </td>
+      </tr>
+      <% }) %>
+    <% }) %>
+    </tbody>
+  </table></div>
+  <datalist id="cities"><% cityOrder.forEach(function (c) { %><option value="<%= c %>"><% }) %></datalist>
+  <% lines.forEach(function (l) { %><form method="post" action="/admin/statements/payroll/line/remove" id="rm-<%= l.national_id %>" data-confirm="إزالة «<%= l.name_ar %>» من مسير هذا الشهر فقط؟"><%- hid %><input type="hidden" name="nid" value="<%= l.national_id %>"></form><% }) %>
+  <div class="row-form">
+    <button class="btn btn-primary" form="runform" type="submit"><%- icon('check') %> حفظ مدخلات الشهر</button>
+    <form method="post" action="/admin/statements/payroll/run/refresh" class="inline" data-confirm="تحديث الرواتب والبدلات وبيانات البنك لكل موظفات الشهر من السجل؟"><%- hid %><button class="btn btn-ghost" type="submit"><%- icon('restore') %> تحديث من سجل الموظفات</button></form>
+    <form method="post" action="/admin/statements/payroll/run/delete" class="inline" data-confirm="حذف مسير هذا الشهر من النظام؟ (ملفات سطح المكتب لا تتغير)"><%- hid %><button class="btn btn-ghost" type="submit"><%- icon('trash') %> حذف مسير الشهر</button></form>
+  </div>
+  <% if (notInRun.length) { %>
+  <p class="small">موظفات نشطات في السجل لسن في مسير هذا الشهر:</p>
+  <div class="row-form">
+    <% notInRun.forEach(function (e) { %>
+      <form method="post" action="/admin/statements/payroll/line/add" class="inline"><%- hid %><input type="hidden" name="nid" value="<%= e.national_id %>"><button class="btn btn-sm btn-ghost" type="submit"><%- icon('plus') %> <%= e.name_ar %></button></form>
+    <% }) %>
+  </div>
+  <% } %>
+</div>
+
+<div class="card" id="ot" data-collapsible>
+  <h2><%- icon('upload') %> كشف العمل الإضافي</h2>
+  <p class="muted small">ارفعي «بيان كشف ساعات العمل الاضافية لشهر <%= M %>». يُؤخذ عمود «قيمة العمل الاضافى» فقط مقرباً لأقرب ريال، وتُطابق الأسماء مع الموظفات لتأكيدها. عند الحفظ يُمسح خارج الدوام لكل الموظفات ثم يُعبأ من الكشف؛ المبالغ اليدوية تُكتب بعدها في الجدول.</p>
+  <form method="post" action="/admin/statements/payroll/ot" enctype="multipart/form-data" class="row-form"><%- hid %>
+    <input type="file" name="files" accept=".xlsx,.xls" required>
+    <button class="btn btn-primary" type="submit"><%- icon('upload') %> قراءة الكشف</button>
+  </form>
+</div>
+
+<div class="card" id="hires" data-collapsible>
+  <h2><%- icon('users') %> موظفات جديدات</h2>
+  <p class="muted small">ارفعي «بيانات الموظفات <%= M %> <%= period.slice(0, 4) %>» (ورقة1). تُراجع الهوية والآيبان (24 خانة يبدأ بـ SA)، وتختارين من تُضاف. الجديدة تُضاف في آخر ورقة الدور وأيامها من تاريخ بداية العقد.</p>
+  <form method="post" action="/admin/statements/payroll/hires" enctype="multipart/form-data" class="row-form"><%- hid %>
+    <input type="file" name="files" accept=".xlsx,.xls" required>
+    <button class="btn btn-primary" type="submit"><%- icon('upload') %> قراءة الملف</button>
+    <a class="btn btn-ghost" href="/admin/statements/payroll/employee?period=<%= period %>"><%- icon('plus') %> إضافة موظفة يدوياً</a>
+  </form>
+</div>
+
+<div class="card" id="gaps" data-collapsible>
+  <h2><%- icon('alert') %> تنبيهات قبل إنشاء الملفات</h2>
+  <% if (!bankIssues.length && !gaps.length && !model.warnings.length) { %><p class="muted">لا توجد تنبيهات.</p><% } %>
+  <% if (bankIssues.length) { %>
+  <div class="alert alert-error"><%- icon('alert') %><span>ملف البنك لن يكون صالحاً للرفع: <% bankIssues.forEach(function (b, i) { %><%= i ? '، ' : '' %><a href="/admin/statements/payroll/employee?period=<%= period %>&nid=<%= b.nid %>"><%= b.name %></a> (<%= b.missing.join('، ') %>)<% }) %></span></div>
+  <% } %>
+  <% model.warnings.forEach(function (w) { %><div class="alert alert-warn"><%- icon('alert') %><span><%= w.msg %></span></div><% }) %>
+  <% if (gaps.length) { %>
+  <p class="small">فرق تقريب ريال أو أكثر بين ملف البنك (أساسي + سكن + بدلات − حسميات، كل منها مقرب) وصافي المسير. اختاري لكل موظفة: يبقى كما هو، أو يُجعل صافي البنك = صافي المسير مقرباً (الفرق يدخل في عمود الحسميات):</p>
+  <div class="table-scroll"><table class="table compact">
+    <thead><tr><th>الاسم</th><th>صافي المسير</th><th>ملف البنك</th><th>الفرق</th><th></th></tr></thead>
+    <tbody><% gaps.forEach(function (l) { %>
+      <tr><td><%= l.name_ar %></td><td><%= fmtAmount(l.calc.net) %></td><td><%= l.calc.bank.A %></td><td dir="ltr"><%= l.calc.gap %></td>
+        <td><form method="post" action="/admin/statements/payroll/run/exact" class="inline"><%- hid %><input type="hidden" name="nid" value="<%= l.national_id %>"><button class="btn btn-sm btn-ghost" type="submit">مطابقة صافي المسير</button></form></td></tr>
+    <% }) %></tbody>
+  </table></div>
+  <% } %>
+  <% const exact = lines.filter((l) => l.bank_exact); if (exact.length) { %>
+  <p class="small">مطابَقة لصافي المسير: <% exact.forEach(function (l, i) { %><%= i ? '، ' : '' %><%= l.name_ar %> <form method="post" action="/admin/statements/payroll/run/exact" class="inline"><%- hid %><input type="hidden" name="nid" value="<%= l.national_id %>"><button class="btn btn-sm btn-ghost" type="submit">تراجع</button></form><% }) %></p>
+  <% } %>
+</div>
+
+<div class="card" id="outputs">
+  <h2><%- icon('excel') %> الملفات</h2>
+  <form method="post" action="/admin/statements/payroll/build" class="inline"><%- hid %>
+    <button class="btn btn-primary" type="submit"><%- icon('excel') %> <%= outs.length ? 'إعادة إنشاء الملفات' : 'إنشاء الملفات' %></button>
+  </form>
+  <% if (outs.length) { %>
+  <p class="small muted">أُنشئت <span dir="ltr"><%= new Date(run.built_at).toLocaleString('en-GB', { timeZone: 'Asia/Riyadh' }) %></span><%= run.updated_at && run.updated_at > run.built_at ? ' — عُدّلت المدخلات بعدها، أعيدي الإنشاء' : '' %><%= run.saved_at ? ` — آخر حفظ في سطح المكتب ${new Date(run.saved_at).toLocaleString('en-GB', { timeZone: 'Asia/Riyadh' })}` : '' %></p>
+  <ul>
+    <% outs.forEach(function (o) { %><li><a href="/admin/statements/payroll/out/<%= o.id %>"><%- icon('download') %> <%= o.name %></a></li><% }) %>
+  </ul>
+  <% if (desktopOn) { %>
+  <form method="post" action="/admin/statements/payroll/save-desktop" class="inline" data-confirm="حفظ الملفات الثلاثة في مجلد رواتب <%= M %>؟ الملف الموجود بنفس الاسم تُحفظ نسخة منه في النظام قبل استبداله."><%- hid %>
+    <button class="btn btn-primary" type="submit"><%- icon('folder') %> حفظ في سطح المكتب</button>
+  </form>
+  <p class="small muted" dir="ltr"><%= folder %></p>
+  <% } %>
+  <p class="small muted">ملف «Payslips» في المسير القديم لا يُنشأ (كان فيه أخطاء #REF!). مسير وملف بنك المنتهية عقودهن تُعدّينها بنفسك.</p>
+  <% } %>
+
+  <h3>معاينة بيان الرواتب</h3>
+  <div class="table-scroll"><table class="table compact">
+    <thead><tr><th>القسم</th><th>عدد</th><th>الإجمالي</th></tr></thead>
+    <tbody>
+    <% model.sections.forEach(function (s) { %><tr><td><%= s.label %></td><td><%= s.rows.length %></td><td><%= fmtAmount(s.total) %></td></tr><% }) %>
+    <tr class="row-total"><td><b>إجمالي الرواتب</b></td><td><%= lines.length %></td><td><b><%= fmtAmount(model.grand) %></b></td></tr>
+    </tbody>
+  </table></div>
+  <h3>إجمالي الرواتب حسب المدينة</h3>
+  <div class="table-scroll"><table class="table compact">
+    <thead><tr><th>م</th><th>المدينة / القسم</th><th>الإجمالي</th></tr></thead>
+    <tbody>
+    <% model.table.forEach(function (t, i) { %><tr><td><%= i + 1 %></td><td><%= t.label %></td><td><%= fmtAmount(t.amount) %></td></tr><% }) %>
+    <tr class="row-total"><td></td><td><b>الإجمالي</b> <%- model.tableTotal === model.grand ? '<span class="tag tag-green">يساوي إجمالي الرواتب</span>' : '<span class="tag tag-red">لا يساوي إجمالي الرواتب</span>' %></td><td><b><%= fmtAmount(model.tableTotal) %></b></td></tr>
+    </tbody>
+  </table></div>
+</div>
+<% } %>
+
+<div class="card" id="employees" data-collapsible>
+  <h2><%- icon('users') %> سجل الموظفات (<%= emps.filter((e) => e.active).length %> نشطة)</h2>
+  <p class="muted small">الصفوف الصفراء ناقصة البيانات (الاسم بالإنجليزي أو الآيبان أو البنك أو القسم). تعديل بيانات موظفة يحدّث سطرها في مسير <%= fmtPeriod(period) %> إن وُجد.</p>
+  <p><a class="btn btn-sm btn-ghost" href="/admin/statements/payroll/employee?period=<%= period %>"><%- icon('plus') %> إضافة موظفة</a></p>
+  <% if (emps.length) { %>
+  <div class="table-scroll"><table class="table compact">
+    <thead><tr><th>الاسم</th><th>الورقة</th><th>الوظيفة</th><th>القسم</th><th>المدينة</th><th>الأساسي</th><th>السكن</th><th>المواصلات</th><th>طبيعة عمل</th><th>دوام جزئي</th><th>التأمينات</th><th>البنك</th><th>الحالة</th><th></th></tr></thead>
+    <tbody>
+    <% emps.forEach(function (e) { const sec = sections.find((s) => s.key === e.section); %>
+      <tr class="<%= e.miss.length ? 'row-yellow' : '' %>">
+        <td><%= e.name_ar %><div class="muted small" dir="ltr"><%= e.name_en || '' %></div></td>
+        <td><%= e.payroll_sheet || '' %></td>
+        <td class="small"><%= e.job || '' %></td>
+        <td class="small"><%= sec ? sec.label : '' %><%= e.ext.aid ? ' (ضمن المساعدات)' : '' %></td>
+        <td><%= e.city || '' %><%= e.ext.rotation ? ` ↻ ${e.ext.rotation}` : '' %></td>
+        <td><%= fmtAmount(e.basic) %></td><td><%= fmtAmount(e.housing) %></td><td><%= fmtAmount(e.transport) %></td>
+        <td><%= e.nature ? fmtAmount(e.nature) : '' %></td><td><%= e.part_deduct ? fmtAmount(e.part_deduct) : '' %></td>
+        <td><%= e.ext.ins_override != null ? `${fmtAmount(e.ext.ins_override)} ثابتة` : `${Math.round((e.ins_rate ?? 0.09) * 10000) / 100}%` %></td>
+        <td class="small"><%= e.bank_code || '' %> <span dir="ltr"><%= e.iban ? `…${String(e.iban).slice(-4)}` : '' %></span></td>
+        <td><% if (!e.active) { %><span class="tag tag-grey">منتهية</span><% } else if (e.miss.length) { %><span class="tag tag-yellow">ناقص: <%= e.miss.join('، ') %></span><% } else { %><span class="tag tag-green">نشطة</span><% } %>
+          <% if (e.end_date) { %><div class="small muted">حتى <%= e.end_date %></div><% } %></td>
+        <td><a class="btn btn-sm btn-ghost" href="/admin/statements/payroll/employee?period=<%= period %>&nid=<%= e.national_id %>"><%- icon('edit') %> تعديل</a></td>
+      </tr>
+    <% }) %>
+    </tbody>
+  </table></div>
+  <% } %>
+</div>
+
+<% if (runsList.length) { %>
+<p class="small muted">المسيرات في النظام: <% runsList.forEach(function (r, i) { %><%= i ? ' · ' : '' %><a href="/admin/statements/payroll?period=<%= r.period %>"><%= fmtPeriod(r.period) %></a> (<%= r.n %>)<% }) %></p>
+<% } %>
+<%- include('../../partials/foot') %>

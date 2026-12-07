@@ -1,4 +1,4 @@
-<article class="sub-row">
+<article class="sub-row<%= typeof deleteBack !== 'undefined' && deleteBack ? ' has-actions' : '' %>">
   <a class="sub-main" href="/submissions/<%= s.id %>">
     <div class="sub-period"><span class="m"><%= MONTHS_AR[Number(s.period.slice(5)) - 1] %></span><span class="y"><%= s.period.slice(0, 4) %></span></div>
     <div class="sub-info">
@@ -16,6 +16,12 @@
       </div>
     </div>
   </a>
+  <% if (typeof deleteBack !== 'undefined' && deleteBack && user && user.isAdmin) { %>
+  <form method="post" action="/submissions/<%= s.id %>/delete" class="sub-actions" data-confirm="حذف الإرسال #<%= s.id %> (<%= s.city_name %> / <%= s.branch_name %>)؟ يُنقل لسلة المحذوفات ويمكن استرجاعه خلال شهر من أسفل الصفحة.">
+    <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="back" value="<%= deleteBack %>">
+    <button class="btn btn-sm btn-ghost btn-danger-ghost" type="submit" title="حذف الإرسال"><%- icon('trash') %> حذف</button>
+  </form>
+  <% } %>
   <div class="sub-files">
     <% s.files.forEach(function (file) { %><%- include('file-chip', { file }) %><% }) %>
     <% if (!s.files.length) { %><span class="muted small">لا توجد ملفات</span><% } %>

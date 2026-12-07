@@ -39,7 +39,8 @@
       setTimeout(() => input.classList.remove('saved'), 900);
       if (tr.dataset.entity === 'expense' && input.type !== 'checkbox') {
         // القيمة المعروضة: ما كُتب يدوياً، أو القيمة التلقائية إن مُسحت الخانة
-        input.value = data.value == null ? '' : String(data.value);
+        // القائمة (النوع) تبقى على الاختيار نفسه، و«تلقائي» يبقى «تلقائي»
+        if (input.tagName !== 'SELECT') input.value = data.value == null ? '' : String(data.value);
         if (OVERRIDABLE.includes(field)) input.closest('td').classList.toggle('edited', !!data.edited);
       } else if (input.type !== 'checkbox' && input.type !== 'date' && data.value != null && String(data.value) !== input.value && !/amount|return|hours/.test(field)) {
         input.value = data.value;

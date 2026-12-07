@@ -206,7 +206,7 @@ admin.post('/submissions/:id/restore', requireAdmin, (req, res) => {
     audit(req, { action: 'submission_restore', entityType: 'submission', entityId: id, submissionId: id, summary: `استرجاع الإرسال #${id} من سلة المحذوفات` });
   });
   flash(req, 'success', `تم استرجاع الإرسال #${id}`);
-  res.redirect(`/submissions/${id}`);
+  res.redirect(str(req.body.back, 300).startsWith('/admin') ? req.body.back : `/submissions/${id}`);
 });
 
 admin.post('/submissions/:id/purge', requireAdmin, (req, res) => {

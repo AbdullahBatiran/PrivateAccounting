@@ -62,9 +62,9 @@ export function getMap() {
 }
 export const setMap = (m) => setSetting(KEYS.map, m);
 
-/** قالب السطر: العهد حسب الفرع، والباقي حسب نوع المصروف */
+/** قالب السطر: العهد حسب الفرع أو النوع «العهد»، والباقي حسب نوع المصروف */
 export function templateKey(row) {
-  if (/عهد/.test(row.branch || '')) return 'custody';
+  if (/عهد/.test(row.branch || '') || row.type === 'العهد') return 'custody';
   if (/مساعد/.test(row.type || '') || /مساعدات/.test(row.city || '')) return 'aid';
   if (/أصول|اصول/.test(row.type || '')) return 'asset';
   return 'purchase';

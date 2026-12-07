@@ -86,21 +86,134 @@ test('الموازنة: برامج وأنشطة المقر الرئيسي كل �
   await req('POST', '/admin/cities', { name: 'المقر الرئيسي' });
   const hq = db.prepare("SELECT id FROM cities WHERE name = 'المقر الرئيسي'").get().id;
   let r = await req('GET', `/admin/budget?year=${YEAR}`);
-  assert.match(r.text, /إضافة برنامج أو نشاط/);
-  await req('POST', '/admin/budget/line', { year: String(YEAR), section: 'expense', city_id: String(hq), sub_kind: 'برنامج', sub: 'برنامج التوعية', item: 'مطبوعات', amount: '2000' });
+  assert.match(r.text, /<h3 class="budget-sub">إضافة<\/h3>/);
+  assert.ok(r.text.includes('<option>برامج وأنشطة</option>') && r.text.includes('<option>إدارة</option>'));
+  assert.doesNotMatch(r.text, /بنود عامة للمقر|أول بند/);
+  assert.match(r.text, new RegExp(`<select form="hqadd${hq}" name="category"`)); // خانة التصنيف في نموذج الإضافة
+  // الإضافة بدون "أول بند": سطر باسم البرنامج أو الإدارة وتصنيفها
+  await req('POST', '/admin/budget/line', { year: String(YEAR), section: 'expense', city_id: String(hq), sub_kind: 'برامج وأنشطة', sub: 'برنامج التوعية', amount: '2000' });
+  const first = db.prepare("SELECT item, category FROM budget_lines WHERE sub = 'برنامج التوعية'").get();
+  assert.deepEqual([first.item, first.category], ['برنامج التوعية', '']);
   await req('GET', `/admin/budget?year=${YEAR}`);
-  await req('POST', '/admin/budget/line', { year: String(YEAR), section: 'expense', city_id: String(hq), sub_kind: 'نشاط', sub: 'اليوم العالمي للطفل', item: 'ضيافة', amount: '500' });
+  await req('POST', '/admin/budget/line', { year: String(YEAR), section: 'expense', city_id: String(hq), sub_kind: 'إدارة', sub: 'إدارة الموارد البشرية', category: 'الرواتب والأجور', amount: '500' });
+  assert.ok(db.prepare("SELECT 1 FROM budget_lines WHERE sub = 'إدارة الموارد البشرية' AND sub_kind = 'إدارة' AND category = 'الرواتب والأجور'").get());
   await req('GET', `/admin/budget?year=${YEAR}`);
-  await req('POST', '/admin/budget/line', { year: String(YEAR), section: 'expense', city_id: String(hq), sub_kind: 'برنامج', sub: 'برنامج التوعية', item: 'إعلانات', amount: '1000' });
+  await req('POST', '/admin/budget/line', { year: String(YEAR), section: 'expense', city_id: String(hq), sub_kind: 'برامج وأنشطة', sub: 'برنامج التوعية', item: 'إعلانات', amount: '1000' });
   await req('GET', `/admin/budget?year=${YEAR}`);
   await req('POST', '/admin/budget/line', { year: String(YEAR), section: 'expense', city_id: String(hq), item: 'قرطاسية المقر', amount: '300' });
   const p = budgetSummary(YEAR).programs.find((x) => x.id === hq);
   assert.equal(p.budget, 3800);
-  assert.deepEqual(p.subs.map((g) => [g.kind, g.name, g.budget]), [['', '', 300], ['برنامج', 'برنامج التوعية', 3000], ['نشاط', 'اليوم العالمي للطفل', 500]]);
+  assert.deepEqual(p.subs.map((g) => [g.kind, g.name, g.budget]), [['', '', 300], ['برامج وأنشطة', 'برنامج التوعية', 3000], ['إدارة', 'إدارة الموارد البشرية', 500]]);
   r = await req('GET', `/admin/budget?year=${YEAR}`);
-  assert.match(r.text, /— برنامج: برنامج التوعية<\/td><td>3,000\.00/);
+  assert.match(r.text, /— برامج وأنشطة: برنامج التوعية<\/td><td>3,000\.00/);
+  assert.match(r.text, /إجمالي مصروفات المقر الرئيسي<\/span>\s*<b>3,800\.00<\/b>/);
   r = await req('GET', `/admin/budget/excel?year=${YEAR}`);
   const ls = XLSX.read(r.buf, { type: 'buffer' }).Sheets['البنود'];
   const progCol = Object.keys(ls).filter((k) => /^C\d+$/.test(k)).map((k) => ls[k].v);
-  assert.ok(progCol.includes('المقر الرئيسي — نشاط: اليوم العالمي للطفل'));
+  assert.ok(progCol.includes('المقر الرئيسي — إدارة: إدارة الموارد البشرية'));
+});
+
+test('الموازنة: استيراد ملف Excel (نموذج الجمعية) بمعاينة ثم حفظ، واستبدال البنود، وقراءة ملف النظام نفسه', async () => {
+  await req('GET', '/admin/settings');
+  await req('POST', '/admin/cities', { name: 'مساعدات اجتماعية' });
+  await req('GET', '/admin/settings');
+  await req('POST', '/admin/cities', { name: 'دور الإيواء' });
+  const id = (n) => db.prepare('SELECT id FROM cities WHERE name = ?').get(n).id;
+  const Y = YEAR + 2;
+  // ملف تجريبي بنفس شكل نموذج الجمعية: عنوان، ثم البيان والإجمالي، ثم البنود، ثم الإجمالي
+  const sheet = (title, rows, total) => XLSX.utils.aoa_to_sheet([
+    [], ['', title], ['', `مــــوازنــــة عام ${Y}م`, '', '', 'البيــــــــان', '', 'الإجمالي'], ['', 'التقدير ', 'الفعلي'], ['', Y, Y],
+    ...rows.map(([l, a]) => ['', 0, 0, '', l, '', a]), ['', 'الإجمـــــالي', '', '', '', '', total],
+  ]);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, sheet(`نموذج مصروفات المشاريع التقديرية للعام المالي ${Y}م`, [['رواتب قسم الانشطه', 1000], ['برنامج تجريبي', 500.255]], 1500.255), 'مصروفات المشاريع');
+  XLSX.utils.book_append_sheet(wb, sheet('نموذج المصروفات العمومية', [['الايجار ', 300], ['هاتف وكهرباء ومياه', 200]], 500), 'المصروفات العمومية');
+  XLSX.utils.book_append_sheet(wb, sheet('نموذج مصروفات الخدمة الإجتماعية', [['المساعدات النقديه', 700], ['مساعدات الايجارات', 100]], 800), 'مصروفات المساعدات الإجتماعية ');
+  XLSX.utils.book_append_sheet(wb, sheet('نموذج مصروفات دار الايواء', [['رواتب قسم الدار ', 4000], ['كسوة ', 600]], 4600), 'مصروفات دار الايواء');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([[], ['', 'البيـــان', '', 'الإجمالي'], [], [], ['', 'مصروفات المشاريع', '', 1500]]), 'جدول التدفق النقدي');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([[], ['البيـــان', '', 'الإجمالي'], [], [], ['تبرعات افراد ', '', 6000], ['إيرادات عضويات ', '', 400], ['إيرادات اسناد حكومي ', '', 9000], ['الإجمالي ', '', 15400]]), 'الايرادات ');
+  const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+
+  const upload = async (data, name) => {
+    await req('GET', `/admin/budget?year=${Y}`);
+    const fd = new FormData(); fd.append('_csrf', csrf); fd.append('year', String(Y)); fd.append('file', new Blob([data]), name);
+    const res = await fetch(`${base}/admin/budget/import`, { method: 'POST', headers: { cookie }, body: fd, redirect: 'manual' });
+    return res.headers.get('location');
+  };
+  let loc = await upload(buf, `الموازنة التقديرية لعام ${Y}.xlsx`);
+  assert.match(loc, /^\/admin\/budget\/import\/\d+$/);
+  let r = await req('GET', loc);
+  assert.equal(r.status, 200);
+  assert.match(r.text, /مطابق/);
+  assert.match(r.text, /المقر الرئيسي — برامج وأنشطة: المشاريع/);
+  assert.match(r.text, /المقر الرئيسي — إدارة: المصروفات العمومية/);
+  assert.match(r.text, /جدول التدفق النقدي/); // لم يُستورد
+  assert.match(r.text, /مصروفات دار الايواء/); // تنبيه: لا برنامج مقابل لها
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM budget_lines WHERE year = ? AND deleted_at IS NULL').get(Y).n, 0, 'لا يُحفظ شيء قبل التأكيد');
+  r = await req('POST', `${loc}/apply`, { mode: 'add' });
+  assert.equal(r.status, 302);
+  let sum = budgetSummary(Y);
+  assert.equal(sum.totals.revBudget, 15400);
+  assert.equal(sum.totals.expBudget, 2800.26); // ورقة دار الإيواء لا تُستورد: "دور الإيواء" ليست في الموازنة
+  assert.ok(!sum.programs.some((x) => /الإيواء|مخزون الجمعية|الخدمات التطوعية/.test(x.name)));
+  const hq = sum.programs.find((x) => x.id === id('المقر الرئيسي'));
+  assert.deepEqual(hq.subs.map((g) => [g.kind, g.name, g.budget]), [['برامج وأنشطة', 'المشاريع', 1500.26], ['إدارة', 'المصروفات العمومية', 500]]);
+  assert.equal(sum.programs.find((x) => x.id === id('مساعدات اجتماعية')).budget, 800);
+  const cat = (item) => db.prepare('SELECT category FROM budget_lines WHERE year = ? AND item = ? AND deleted_at IS NULL').get(Y, item).category;
+  assert.equal(cat('مساعدات الايجارات'), 'المساعدات النقدية غير المقيدة');
+  assert.equal(cat('برنامج تجريبي'), 'مصروفات محملة على النشاط');
+  assert.equal(cat('هاتف وكهرباء ومياه'), 'كهرباء وهاتف ومياه');
+  assert.equal(cat('إيرادات اسناد حكومي'), 'إسناد حكومي (عقد الوزارة)');
+  assert.equal(cat('إيرادات عضويات'), 'اشتراكات');
+  // نفس المعاينة لا تُحفظ مرتين
+  await req('GET', loc);
+  await req('POST', `${loc}/apply`, { mode: 'add' });
+  assert.equal(budgetSummary(Y).totals.revBudget, 15400);
+
+  // ملف النظام نفسه (بعد التنزيل) يُستورد باستبدال البنود: نفس المجاميع
+  r = await req('GET', `/admin/budget/excel?year=${Y}`);
+  loc = await upload(r.buf, `الموازنة التقديرية ${Y}.xlsx`);
+  r = await req('GET', loc);
+  assert.match(r.text, /استبدال بنود/);
+  await req('POST', `${loc}/apply`, { mode: 'replace' });
+  sum = budgetSummary(Y);
+  assert.equal(sum.totals.revBudget, 15400);
+  assert.equal(sum.totals.expBudget, 2800.26);
+  assert.ok(db.prepare("SELECT 1 FROM audit_log WHERE summary LIKE 'استيراد الموازنة التقديرية%استُبدلت%'").get());
+
+  // ملف ليس Excel يُرفض
+  loc = await upload(Buffer.from('x'), 'موازنة.pdf');
+  assert.match(loc, /#import$/);
+});
+
+test('الموازنة: قائمة التصنيفات المعتمدة، وإضافة تصنيف جديد يبقى في القائمة', async () => {
+  const cityId = db.prepare("SELECT id FROM cities WHERE name = 'دار جدة'").get().id;
+  const Y = YEAR + 3;
+  let r = await req('GET', `/admin/budget?year=${Y}`);
+  for (const c of ['الرواتب والأجور', 'التأمينات الطبية', 'عاملات وحراسات أمنية', 'دعم الايواء', 'مساعدات أثاث وأجهزة (ليست أصول)', 'مساعدات القضايا القانونية للحالات']) assert.ok(r.text.includes(`<option >${c}</option>`) || r.text.includes(`<option>${c}</option>`), c);
+  assert.match(r.text, /<option value="__new">\+ إضافة تصنيف…<\/option>/);
+  assert.match(r.text, /data-cat-select/);
+  // تصنيف جديد تكتبه المشرفة يُحفظ ويظهر في كل القوائم
+  r = await req('POST', '/admin/budget/line', { year: String(Y), section: 'expense', city_id: String(cityId), category: 'تصنيف تجريبي جديد', item: 'بند', amount: '10' });
+  r = await req('GET', `/admin/budget?year=${Y}`);
+  assert.ok((r.text.match(/>تصنيف تجريبي جديد</g) || []).length >= 2, 'يظهر في قائمة كل بند');
+  assert.ok(db.prepare("SELECT 1 FROM budget_categories WHERE name = 'تصنيف تجريبي جديد'").get());
+  // "+ إضافة تصنيف…" نفسه لا يُحفظ تصنيفاً
+  r = await req('POST', '/admin/budget/line', { year: String(Y), section: 'expense', city_id: String(cityId), category: '__new', item: 'بند ثان', amount: '5' });
+  assert.equal(db.prepare("SELECT category FROM budget_lines WHERE item = 'بند ثان'").get().category, '');
+
+  // البنود تُعرض للقراءة مع زر تعديل بجانب الحذف، والخانات غير إلزامية
+  r = await req('GET', `/admin/budget?year=${Y}`);
+  assert.match(r.text, /data-bl-edit/);
+  assert.match(r.text, /data-bl-save hidden/);
+  assert.doesNotMatch(r.text, /name="item"[^>]*required|name="amount"[^>]*required|name="sub"[^>]*required/);
+  const before = db.prepare('SELECT COUNT(*) n FROM budget_lines WHERE year = ?').get(Y).n;
+  r = await req('POST', '/admin/budget/line', { year: String(Y), section: 'expense', city_id: String(cityId), item: 'بند بلا مبلغ' });
+  assert.equal(db.prepare("SELECT amount FROM budget_lines WHERE item = 'بند بلا مبلغ'").get().amount, 0);
+  await req('GET', `/admin/budget?year=${Y}`);
+  r = await req('POST', '/admin/budget/line', { year: String(Y), section: 'expense', city_id: String(cityId), amount: '75' });
+  assert.ok(db.prepare("SELECT 1 FROM budget_lines WHERE year = ? AND item = '' AND amount = 75").get(Y), 'بند بمبلغ فقط');
+  await req('GET', `/admin/budget?year=${Y}`);
+  await req('POST', '/admin/budget/line', { year: String(Y), section: 'expense', city_id: String(cityId) }); // صف فارغ تماماً لا يُضاف
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM budget_lines WHERE year = ?').get(Y).n, before + 2);
 });

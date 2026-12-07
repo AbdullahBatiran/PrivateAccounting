@@ -102,7 +102,7 @@ export function loadSession(req, res, next) {
     const th = sha(token);
     const row = q.get(
       `SELECT s.token_hash, s.csrf, s.flash, s.expires_at, u.id, u.username, u.full_name, u.role,
-              u.is_active, u.must_change_password
+              u.is_active, u.must_change_password, u.can_membership
          FROM sessions s JOIN users u ON u.id = s.user_id
         WHERE s.token_hash = ?`, th,
     );
@@ -111,6 +111,7 @@ export function loadSession(req, res, next) {
       req.user = {
         id: row.id, username: row.username, full_name: row.full_name, role: row.role,
         isAdmin: row.role === 'admin', mustChangePassword: !!row.must_change_password,
+        canMembership: row.role === 'admin' || !!row.can_membership,
       };
       if (row.flash) {
         try { res.locals.flash = JSON.parse(row.flash); } catch { /* ignore */ }

@@ -1,0 +1,64 @@
+<%- include('../partials/head', { wide: true }) %>
+<div class="page-head">
+  <h1><%- icon('file') %> سندات اشتراك العضوية</h1>
+  <div class="head-actions">
+    <a class="btn" href="/membership/new"><%- icon('plus') %> سند جديد</a>
+    <a class="btn btn-ghost" href="<%= buildUrl('/membership/export.xlsx', { year: f.year, month: f.month || '', method: f.method, q: f.q }) %>"><%- icon('excel') %> تصدير Excel</a>
+  </div>
+</div>
+<p class="muted">كل سند هنا يُطابَق تلقائياً مع إيداعات كشف <b>البنك الأهلي</b> في صفحة التسويات البنكية (نفس المبلغ، وتاريخ قريب حتى 10 أيام)، ويُحسب إيراد اشتراكات عضوية بدل التبرعات العامة.</p>
+
+<form class="filters card" method="get" action="/membership">
+  <label class="field"><span>السنة</span>
+    <select name="year" data-autosubmit><% years.forEach(function (y) { %><option value="<%= y %>" <%= y === f.year ? 'selected' : '' %>><%= y %></option><% }) %></select></label>
+  <label class="field"><span>الشهر</span>
+    <select name="month" data-autosubmit><option value="">كل الشهور</option>
+      <% MONTHS_AR.forEach(function (m, i) { %><option value="<%= i + 1 %>" <%= f.month === i + 1 ? 'selected' : '' %>><%= m %></option><% }) %></select></label>
+  <label class="field"><span>طريقة الدفع</span>
+    <select name="method" data-autosubmit><option value="">الكل</option>
+      <% Object.keys(METHODS).forEach(function (k) { %><option value="<%= k %>" <%= f.method === k ? 'selected' : '' %>><%= METHODS[k] %></option><% }) %></select></label>
+  <label class="field"><span>بحث</span><input name="q" value="<%= f.q %>" placeholder="اسم العضو أو رقم الإيصال"></label>
+  <div class="filter-actions"><button class="btn" type="submit"><%- icon('filter') %> عرض</button></div>
+</form>
+
+<div class="card">
+  <div class="result-count muted"><%= rows.length %> سند — الإجمالي <b><%= fmtAmount(total) %></b> ريال</div>
+  <% if (!rows.length) { %>
+    <p class="muted center">لا توجد سندات بهذه الفلاتر.</p>
+  <% } else { %>
+  <div class="table-scroll">
+    <table class="table">
+      <thead><tr><th>رقم الإيصال</th><th>التاريخ</th><th>العضو</th><th>المبلغ</th><th>الطريقة</th><th>وذلك قيمة</th><th>صدر بواسطة</th><th></th></tr></thead>
+      <tbody>
+        <% rows.forEach(function (v) { %>
+        <tr>
+          <td><b class="mv-no"><%= v.number %></b></td>
+          <td dir="ltr"><%= v.date %></td>
+          <td><%= v.member_name %></td>
+          <td dir="ltr"><%= fmtAmount(v.amount) %></td>
+          <td><%= METHODS[v.method] %><% if (v.method !== 'cash' && v.bank_name) { %> <span class="muted small">— <%= v.bank_name %></span><% } %></td>
+          <td><%= v.purpose %></td>
+          <td class="small muted"><%= v.creator || '' %></td>
+          <td class="nowrap"><a class="btn btn-sm btn-ghost" href="/membership/<%= v.id %>"><%- icon('eye') %> عرض وطباعة</a></td>
+        </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+  <% } %>
+</div>
+
+<% if (user.isAdmin) { %>
+<details class="card">
+  <summary><b><%- icon('settings') %> إعدادات السندات (للمشرف)</b></summary>
+  <form method="post" action="/membership/settings" class="grid-3 mt">
+    <input type="hidden" name="_csrf" value="<%= csrf %>">
+    <label class="field"><span>يبدأ ترقيم السندات من</span><input name="start_number" value="<%= settings.start_number %>" inputmode="numeric" dir="ltr">
+      <small class="muted">لمتابعة ترقيم دفتر السندات الورقي (الرقم التالي = الأكبر من هذا الرقم وآخر سند).</small></label>
+    <label class="field"><span>اسم المحصلة الافتراضي</span><input name="collector" value="<%= settings.collector %>" maxlength="100"></label>
+    <label class="field"><span>اسم مدير الجمعية</span><input name="manager" value="<%= settings.manager %>" maxlength="100"></label>
+    <div><button class="btn" type="submit"><%- icon('check') %> حفظ الإعدادات</button></div>
+  </form>
+</details>
+<% } %>
+<%- include('../partials/foot') %>

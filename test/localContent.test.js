@@ -76,10 +76,24 @@ test('المحتوى المحلي: فرز المصروفات وطرح الضري
   let r = await req('GET', `/admin/local-content?year=${YEAR}`);
   assert.equal(r.status, 200);
   assert.match(r.text, /المحتوى المحلي — \d{4}/);
-  r = await req('POST', '/admin/local-content/override', { year: String(YEAR), key: lc.bySheet.other[1].key, sheet: 'other', goods_service: 'Service', local_foreign: 'Foreign' });
+  r = await req('POST', '/admin/local-content/line', { year: String(YEAR), key: lc.bySheet.other[1].key, kind: 'Service', local: 'Foreign' });
   assert.equal(r.status, 302);
   const after2 = localContent(YEAR).bySheet.other[1];
   assert.deepEqual([after2.kind, after2.local, after2.edited], ['Service', 'Foreign', true]);
+
+  // تعديل أي خانة: الاسم والمبلغ والملاحظات ونقل السطر لورقة أخرى، ثم الإرجاع للتلقائي
+  const govKey = lc.bySheet.gov[0].key;
+  r = await req('POST', '/admin/local-content/line', { year: String(YEAR), key: govKey, supplier: 'رسوم رخصة البلدية', date: `${YEAR}-05-02`, gross: '300', amount: '250', extra: '', notes: 'معدّل', kind: 'Service', local: 'Local', sheet: 'other' });
+  assert.equal(r.status, 302);
+  let moved = localContent(YEAR).lines.find((l) => l.key === govKey);
+  assert.deepEqual([moved.sheet, moved.supplier, moved.date, moved.gross, moved.amount, moved.notes], ['other', 'رسوم رخصة البلدية', `${YEAR}-05-02`, 300, 250, 'معدّل']);
+  assert.ok(moved.editedFields.amount && !moved.editedFields.gross, 'القيمة المساوية للتلقائي لا تُحفظ تعديلاً');
+  assert.equal(localContent(YEAR).totals.gov, 0);
+  r = await req('POST', '/admin/local-content/line', { year: String(YEAR), key: govKey, amount: 'abc' });
+  assert.equal(localContent(YEAR).lines.find((l) => l.key === govKey).amount, 250, 'رقم غير صحيح لا يُحفظ');
+  r = await req('POST', '/admin/local-content/reset', { year: String(YEAR), key: govKey, sheet: 'other' });
+  moved = localContent(YEAR).lines.find((l) => l.key === govKey);
+  assert.deepEqual([moved.sheet, moved.amount, moved.edited], ['gov', 300, false]);
 
   r = await req('GET', `/admin/local-content/excel?year=${YEAR}`);
   const wb = XLSX.read(r.buf, { type: 'buffer' });

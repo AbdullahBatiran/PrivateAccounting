@@ -1,0 +1,35 @@
+<%- include('../../partials/head', { wide: true }) %>
+<% const rows = p.data.rows; %>
+<div class="page-head">
+  <h1><%- icon('users') %> موظفات جديدات — <%= fmtPeriod(period) %></h1>
+  <div class="head-actions"><a class="btn btn-ghost" href="/admin/statements/payroll?period=<%= period %>#hires"><%- icon('right') %> رجوع</a></div>
+</div>
+<p class="muted small"><%= p.data.file %>: <%= rows.length %> موظفة. ألغي اختيار من لا تُضاف. الأيام تُحسب من تاريخ بداية العقد، والسكن 15% والمواصلات 650 تُحسب بالأيام، والتأمينات بالأيام في شهرها الأول.<%= hasRun ? ' تُضاف إلى السجل وإلى آخر ورقتها في مسير الشهر.' : ' مسير الشهر لم يُنشأ بعد: تُضاف إلى السجل وتدخل المسير عند إنشائه.' %></p>
+<form method="post" action="/admin/statements/payroll/hires/<%= p.id %>/apply">
+  <input type="hidden" name="_csrf" value="<%= csrf %>">
+  <div class="table-scroll"><table class="table compact">
+    <thead><tr><th>إضافة</th><th>الاسم</th><th>بالإنجليزي</th><th>الهوية</th><th>الآيبان</th><th>البنك</th><th>الأساسي</th><th>السكن</th><th>المواصلات</th><th>بداية العقد</th><th>الوظيفة</th><th>الورقة</th><th>القسم</th><th>المدينة</th><th>التأمينات</th></tr></thead>
+    <tbody>
+    <% rows.forEach(function (h, i) { const bad = h.problems.length; %>
+      <tr class="<%= bad ? 'row-yellow' : '' %>">
+        <td><input type="checkbox" name="inc_<%= i %>" value="1" <%= !/^\d{10}$/.test(h.national_id) ? 'disabled' : bad ? '' : 'checked' %> aria-label="إضافة"></td>
+        <td><%= h.name_ar %><% if (h.exists) { %> <span class="tag tag-yellow">موجودة في السجل (تُحدّث)</span><% } %>
+          <% if (bad) { %><div class="small neg"><%= h.problems.join('، ') %></div><% } %></td>
+        <td dir="ltr"><%= h.name_en %></td>
+        <td dir="ltr"><%= h.national_id %></td>
+        <td dir="ltr" class="small"><%= h.iban %></td>
+        <td><%= h.bank_code || h.bank_name %></td>
+        <td><%= fmtAmount(h.basic) %></td><td><%= fmtAmount(h.housing) %></td><td><%= fmtAmount(h.transport) %></td>
+        <td><%= h.start_date %></td>
+        <td><input name="job_<%= i %>" value="<%= h.job %>" aria-label="الوظيفة"></td>
+        <td><select name="sheet_<%= i %>" aria-label="الورقة"><option value="<%= SHEET_DOR %>"><%= SHEET_DOR %></option><option value="<%= SHEET_JAM %>"><%= SHEET_JAM %></option></select></td>
+        <td><select name="section_<%= i %>" aria-label="القسم"><% sections.forEach(function (s) { %><option value="<%= s.key %>" <%= s.key === 'shelter' ? 'selected' : '' %>><%= s.label %></option><% }) %></select></td>
+        <td><input name="city_<%= i %>" value="<%= h.city %>" aria-label="المدينة"></td>
+        <td><select name="rate_<%= i %>" aria-label="نسبة التأمينات"><option value="0.1" selected>10%</option><option value="0.09">9% (قديم)</option></select></td>
+      </tr>
+    <% }) %>
+    </tbody>
+  </table></div>
+  <p><button class="btn btn-primary" type="submit"><%- icon('check') %> إضافة المختارات</button></p>
+</form>
+<%- include('../../partials/foot') %>

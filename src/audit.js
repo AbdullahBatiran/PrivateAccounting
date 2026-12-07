@@ -67,9 +67,17 @@ export const ACTION_LABELS = {
   local_content_update: 'تعديل تصنيف المحتوى المحلي',
   income_sync: 'قراءة مصروفات الدور من قيود',
   asset_count: 'جرد الأصول',
+  statement_bank: 'التسويات البنكية',
+  statement_payroll: 'بيان ومسير الرواتب',
+  statement_insurance: 'بيان التأمينات',
+  statement_guards: 'بيان العاملات والحراسات الأمنية',
   invoice_read: 'قراءة فواتير بالذكاء الاصطناعي',
   invoice_edit: 'تصحيح قراءة فواتير',
   invoice_settings: 'إعدادات قراءة الفواتير',
+  membership_create: 'إصدار سند اشتراك عضوية',
+  membership_update: 'تعديل سند اشتراك عضوية',
+  membership_delete: 'حذف سند اشتراك عضوية',
+  membership_settings: 'إعدادات سندات العضوية',
 };
 
 /** الإجراءات التي تُعد "تغييراً" (تُستخدم في فلتر سجل التغييرات) */

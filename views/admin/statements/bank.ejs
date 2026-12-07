@@ -1,0 +1,304 @@
+<%- include('../../partials/head', { wide: true }) %>
+<%
+  const A = (n) => (n == null ? '—' : fmtAmount(n));
+  const R = report;
+  const sgn = (n) => (n > 0 ? 'tag-yellow' : n < 0 ? 'tag-red' : 'tag-green');
+  const BK = BANKS[bankKey]; const isAhli = bankKey === 'ahli';
+  const bq = isAhli ? '&bank=ahli' : '';
+  const BIG = (typeof profile !== 'undefined' && profile ? profile.big : 5000).toLocaleString('en-US');
+%>
+<div class="page-head">
+  <h1><%- icon('excel') %> التسويات البنكية — <%= BK.label %> — <%= fmtPeriod(period) %></h1>
+  <form method="get" action="/admin/statements/bank" class="inline period-pick">
+    <select name="month" data-autosubmit aria-label="الشهر">
+      <% monthNames.forEach(function (n, i) { const mm = String(i + 1).padStart(2, '0'); %><option value="<%= mm %>" <%= mm === period.slice(5) ? 'selected' : '' %>><%= n %></option><% }) %>
+    </select>
+    <select name="year" data-autosubmit aria-label="السنة">
+      <% years.forEach(function (y) { %><option value="<%= y %>" <%= String(y) === period.slice(0, 4) ? 'selected' : '' %>><%= y %></option><% }) %>
+    </select>
+    <input type="hidden" name="bank" value="<%= bankKey %>">
+    <noscript><button class="btn btn-sm btn-ghost">عرض</button></noscript>
+  </form>
+</div>
+<nav class="bank-tabs" aria-label="الحساب البنكي">
+  <% Object.keys(BANKS).forEach(function (k) { %><a class="btn btn-sm <%= k === bankKey ? 'btn-primary' : 'btn-ghost' %>" href="/admin/statements/bank?period=<%= period %><%= k === 'albilad' ? '' : '&bank=' + k %>"><%= BANKS[k].label %></a><% }) %>
+</nav>
+<% if (isAhli) { %><p class="muted small">الأهلي الرئيسي: المصروفات تُطابق مع كشف الحساب من قيود. الإيرادات: تُستثنى <b>حوالات وزارة المالية</b> (لمشروع ضحايا العنف الأسري) في بند مستقل، و<b>اشتراكات العضوية</b> تُطابق مع <a href="/membership">سندات اشتراك العضوية</a>، والباقي تبرعات عامة، وكل تبرع يبلغ 10,000 فأكثر يُفصل في سطر مستقل ببياناته.</p><% } %>
+<p class="muted small"><a href="/admin/statements">بيان</a> ← التسويات البنكية. يُقرأ كشف قيود للاطلاع فقط ولا يُرسل أي شيء إلى قيود.</p>
+
+<div class="card">
+  <h2><%- icon('upload') %> ملفات شهر <%= fmtPeriod(period) %></h2>
+  <div class="table-scroll"><table class="table">
+    <thead><tr><th>الملف</th><th>المعتمد</th><th>نسخ سابقة</th></tr></thead>
+    <tbody>
+      <% [['bank', isAhli ? 'كشف البنك الأهلي (PDF) — الحسابات الجارية' : 'كشف بنك البلاد (PDF) — كشف عمليات البلاد نت للأعمال', bankV], ['qoyod', 'كشف حساب ' + (isAhli ? 'البنك الأهلي' : 'البنك') + ' من قيود (Excel) — Account statement', qoyodV]].forEach(function (x) { const list = x[2] || []; %>
+      <tr>
+        <td><b><%= x[1] %></b></td>
+        <td><% if (list[0]) { %>
+          <a href="/admin/statements/bank/source/<%= list[0].id %>" target="_blank" rel="noopener"><%= list[0].original_name %></a>
+          <span class="muted small">— <%= list[0].uploader || '' %> <span dir="ltr"><%= fmtDateTime(list[0].created_at) %></span></span>
+          <form method="post" action="/admin/statements/bank/upload/<%= list[0].id %>/delete" class="inline" data-confirm="حذف <%= list[0].original_name %> من تسوية الشهر؟">
+            <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="period" value="<%= period %>"><input type="hidden" name="bank" value="<%= bankKey %>">
+            <button class="btn btn-sm btn-ghost" type="submit" title="حذف"><%- icon('trash') %></button>
+          </form>
+        <% } else { %><span class="tag">لم يُرفع</span><% } %></td>
+        <td class="small"><% list.slice(1, 6).forEach(function (v) { %><div><a href="/admin/statements/bank/source/<%= v.id %>"><%= v.original_name %></a> <span class="muted" dir="ltr"><%= fmtDateTime(v.created_at) %></span></div><% }) %><%= list.length > 1 ? '' : '—' %></td>
+      </tr>
+      <% }) %>
+    </tbody>
+  </table></div>
+  <form method="post" action="/admin/statements/bank/upload" enctype="multipart/form-data" class="row-form">
+    <input type="hidden" name="_csrf" value="<%= csrf %>">
+    <input type="hidden" name="period" value="<%= period %>">
+    <input type="hidden" name="bank" value="<%= bankKey %>">
+    <label class="field">كشف البنك (PDF) <input type="file" name="bank" accept=".pdf"></label>
+    <label class="field">كشف الحساب من قيود (Excel) <input type="file" name="qoyod" accept=".xlsx,.xls"></label>
+    <button class="btn btn-primary" type="submit"><%- icon('upload') %> رفع</button>
+  </form>
+  <p class="muted small">يُعرف البنك من ملف PDF نفسه (البلاد أو الأهلي) ويُحفظ في تبويبه. كشف قيود المرفوع هنا يُحفظ لتبويب <b><%= BK.label %></b>. رفع نسخة أحدث من كشف قيود لنفس الشهر يقارنها بالنسخة السابقة ويعرض ما تم تصحيحه وما بقي. إذا كانت فترة الملف لشهر آخر يُحفظ لذلك الشهر.</p>
+</div>
+
+<% if (loadError) { %><div class="alert alert-error"><%- icon('alert') %><span><%= loadError %></span></div><% } %>
+
+<% if (typeof bank !== 'undefined' && bank) { const M = bank.meta, C = bank.checks; %>
+<div class="card" data-collapsible>
+  <h2><%- icon('file') %> كشف البنك — من <%= M.from %> إلى <%= M.to %></h2>
+  <p class="small">الحساب <span dir="ltr"><%= M.account %></span> — <%= M.currency %> — الرصيد الافتتاحي <b><%= A(M.opening) %></b> — رصيد الإغلاق <b><%= A(M.closing) %></b></p>
+  <p class="small"><%= C.count %> عملية: <%= C.creditCount %> دائن بمجموع <%= A(C.credits) %>، و<%= C.debitCount %> مدين بمجموع <%= A(C.debits) %>.
+    <% if (C.sumOk && !C.balanceMismatches) { %><span class="tag tag-green">الافتتاحي + الدائن − المدين = الإغلاق، والرصيد الجاري مطابق</span><% } else { %><span class="tag tag-red">الأرصدة غير مطابقة</span><% } %></p>
+  <% (bank.warnings || []).forEach(function (w) { %><div class="alert alert-warn"><%- icon('alert') %><span><%= w %></span></div><% }) %>
+</div>
+<% } %>
+<% if (typeof qoyod !== 'undefined' && qoyod) { const QC = qoyod.checks; %>
+<div class="card" data-collapsible>
+  <h2><%- icon('file') %> كشف قيود — <%= qoyod.accountCode %> <%= qoyod.account %> (من <%= qoyod.from %> إلى <%= qoyod.to %>)</h2>
+  <p class="small">الرصيد الافتتاحي <b><%= A(qoyod.opening) %></b> — الرصيد الختامي <b><%= A(qoyod.closing) %></b> — <%= QC.count %> سطراً: مدين <%= A(QC.debit) %>، دائن <%= A(QC.credit) %>.
+    <% if (!QC.balanceMismatches && QC.closingOk) { %><span class="tag tag-green">الرصيد الجاري مطابق</span><% } else { %><span class="tag tag-red">الرصيد الجاري غير مطابق</span><% } %></p>
+  <% (qoyod.warnings || []).forEach(function (w) { %><div class="alert alert-warn"><%- icon('alert') %><span><%= w %></span></div><% }) %>
+</div>
+<% } %>
+
+<% if (!R) { %>
+  <div class="alert alert-info"><%- icon('alert') %><span>ارفعي كشف <%= isAhli ? 'البنك الأهلي — الحسابات الجارية' : 'بنك البلاد' %> (PDF) وكشف حساب <%= isAhli ? 'الأهلي' : 'البنك' %> من قيود (Excel) لنفس الشهر لعرض التسوية.</span></div>
+<% } else { const X = R.expenses, E = R.errors, N = R.nonTotal; %>
+
+<div class="stats">
+  <div class="stat <%= X.diff ? 'warn' : 'ok' %>"><div class="stat-n"><%= A(X.diff) %></div><div class="stat-l">الفرق في المصروفات</div></div>
+  <div class="stat"><div class="stat-n"><%= A(X.bankTotal) %></div><div class="stat-l">مصروفات البنك</div></div>
+  <div class="stat"><div class="stat-n"><%= A(X.qoyodTotal) %></div><div class="stat-l">مصروفات قيود</div></div>
+  <div class="stat"><div class="stat-n"><%= A(R.revenue.total.amount) %></div><div class="stat-l">إجمالي الإيرادات (<%= R.revenue.total.count %> عملية)</div></div>
+  <div class="stat <%= R.comparison[2].diff ? 'warn' : 'ok' %>"><div class="stat-n"><%= A(R.comparison[2].diff) %></div><div class="stat-l">فرق الرصيد الختامي</div></div>
+</div>
+
+<div class="card">
+  <h2><%- icon('download') %> الملف</h2>
+  <p class="small"><b><%= fileName %></b> — أوراق: الإيرادات، المطابقة، الاختلافات، كشف البنك، قيود.</p>
+  <div class="row-form">
+    <a class="btn btn-ghost" href="/admin/statements/bank/excel?period=<%= period %><%= bq %>"><%- icon('excel') %> تنزيل Excel</a>
+    <% if (desktopPath) { %>
+    <form method="post" action="/admin/statements/bank/save" class="inline" data-confirm="حفظ ملف التسوية في مجلد الشهر على سطح المكتب؟">
+      <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="period" value="<%= period %>"><input type="hidden" name="bank" value="<%= bankKey %>">
+      <button class="btn btn-primary" type="submit"><%- icon('folder') %> حفظ في سطح المكتب</button>
+    </form>
+    <span class="muted small">في مجلد الشهر: <span dir="ltr"><%= desktopPath %></span></span>
+    <% } %>
+  </div>
+</div>
+
+<% if (compare) { %>
+<div class="card" id="rerun">
+  <h2><%- icon('history') %> مقارنة بالنسخة السابقة من قيود</h2>
+  <div class="table-scroll"><table class="table">
+    <thead><tr><th>البند</th><th>البنك</th><th>قيود</th><th>الفرق</th><th>الفرق في النسخة السابقة</th></tr></thead>
+    <tbody><% R.comparison.forEach(function (c, i) { %><tr><td><b><%= c.label %></b></td><td><%= A(c.bank) %></td><td><%= A(c.qoyod) %></td><td><span class="tag <%= sgn(c.diff) %>"><%= A(c.diff) %></span></td><td class="muted"><%= A(compare.prevComparison[i].diff) %></td></tr><% }) %></tbody>
+  </table></div>
+  <h3>ما بقي تصحيحه (<%= compare.remaining.length %>)</h3>
+  <% if (!compare.remaining.length) { %><p class="muted">لا يوجد.</p><% } else { %><ul class="small"><% compare.remaining.forEach(function (i) { %><li><%= i.text %><% if (i.isNew) { %> <span class="tag tag-yellow">جديد</span><% } %></li><% }) %></ul><% } %>
+  <h3>ما تم تصحيحه (<%= compare.fixed.length %>)</h3>
+  <% if (!compare.fixed.length) { %><p class="muted">لا يوجد.</p><% } else { %><ul class="small"><% compare.fixed.forEach(function (i) { %><li><span class="tag tag-green"><%- icon('check') %></span> <%= i.text %></li><% }) %></ul><% } %>
+  <h3>التغييرات عن النسخة السابقة</h3>
+  <% if (!diff.added.length && !diff.removed.length) { %><p class="muted">لا توجد سطور مضافة أو محذوفة.</p><% } else { %>
+  <div class="table-scroll"><table class="table">
+    <thead><tr><th>التغيير</th><th>التاريخ</th><th>المرجع</th><th>النوع</th><th>الوصف</th><th>مدين</th><th>دائن</th></tr></thead>
+    <tbody>
+      <% diff.removed.forEach(function (l) { %><tr><td><span class="tag tag-red">حُذف</span></td><td class="nowrap"><%= l.date %></td><td><%= l.ref %></td><td><%= l.type %></td><td><%= l.short %></td><td><%= l.debit ? A(l.debit) : '' %></td><td><%= l.credit ? A(l.credit) : '' %></td></tr><% }) %>
+      <% diff.added.forEach(function (l) { %><tr><td><span class="tag tag-green">أُضيف</span></td><td class="nowrap"><%= l.date %></td><td><%= l.ref %></td><td><%= l.type %></td><td><%= l.short %></td><td><%= l.debit ? A(l.debit) : '' %></td><td><%= l.credit ? A(l.credit) : '' %></td></tr><% }) %>
+    </tbody>
+  </table></div>
+  <% } %>
+</div>
+<% } else { %>
+<div class="card">
+  <h2>البنك وقيود</h2>
+  <div class="table-scroll"><table class="table">
+    <thead><tr><th>البند</th><th>البنك</th><th>قيود</th><th>الفرق</th></tr></thead>
+    <tbody><% R.comparison.forEach(function (c) { %><tr><td><b><%= c.label %></b></td><td><%= A(c.bank) %></td><td><%= A(c.qoyod) %></td><td><span class="tag <%= sgn(c.diff) %>"><%= A(c.diff) %></span></td></tr><% }) %></tbody>
+  </table></div>
+</div>
+<% } %>
+
+<div class="card" id="revenue" data-collapsible>
+  <h2><%- icon('excel') %> الإيرادات — <%= A(R.revenue.total.amount) %></h2>
+  <p class="muted small">من دائن كشف البنك. البنود بالترتيب، ثم كل إيراد يبلغ <%= BIG %> فأكثر في سطر مستقل ببياناته، ثم بقية الإيرادات تحت "تبرعات عامة".</p>
+  <div class="table-scroll"><table class="table">
+    <thead><tr><th>البند</th><th>عدد العمليات</th><th>إجمالي الإيرادات (ريال)</th><th>تاريخ آخر إيراد</th></tr></thead>
+    <tbody>
+      <% R.revenue.rows.forEach(function (x) { %>
+      <tr><td><%= x.label %><% if (x.kind === 'big') { const br = x.rows[0]; %> <span class="tag"><%= BIG %> فأكثر</span>
+          <div class="muted small">بتاريخ <span dir="ltr"><%= br.date %></span><% if (br.ref) { %> — المرجع <span dir="ltr"><%= br.ref %></span><% } %> — <%= String(br.details || '').split('#').join(' — ') %></div><% } %></td>
+        <td><%= x.count ? x.count : 'لا يوجد' %></td><td><%= x.amount == null ? 'لا يوجد' : A(x.amount) %></td><td class="nowrap"><%= x.last || '—' %></td></tr>
+      <% }) %>
+      <tr><td><b>الإجمالي</b></td><td><b><%= R.revenue.total.count %></b></td><td><b><%= A(R.revenue.total.amount) %></b></td><td class="nowrap"><b><%= R.revenue.total.last || '—' %></b></td></tr>
+      <% if (R.revenue.custody.count) { %><tr class="muted"><td>إرجاع عهد (مستبعد من الإيرادات)</td><td><%= R.revenue.custody.count %></td><td><%= A(R.revenue.custody.amount) %></td><td></td></tr><% } %>
+    </tbody>
+  </table></div>
+  <% const Q = R.equation; %>
+  <p class="small">الرصيد الافتتاحي <b><%= A(Q.opening) %></b> + الإيرادات <b><%= A(Q.revenue) %></b><% if (Q.custody) { %> + إرجاع عهد <b><%= A(Q.custody) %></b><% } %> − المصروفات <b><%= A(Q.expenses) %></b> = <b><%= A(Q.computed) %></b>
+    <% if (Q.ok) { %><span class="tag tag-green">يساوي رصيد الإغلاق</span><% } else { %><span class="tag tag-red">رصيد الإغلاق <%= A(Q.closing) %></span><% } %></p>
+  <% if (R.revenue.flags.length) { %>
+  <h3>إيداعات من أشخاص صُرف لهم في نفس الشهر (قد تكون إرجاع عهدة)</h3>
+  <p class="muted small">تُحسب تبرعات ما لم تختاري غير ذلك.</p>
+  <div class="table-scroll"><table class="table">
+    <thead><tr><th>التاريخ</th><th>من</th><th>المبلغ</th><th>صُرف له</th><th>التصنيف</th></tr></thead>
+    <tbody><% R.revenue.flags.forEach(function (f) { %>
+      <tr><td class="nowrap"><%= f.row.date %></td><td><%= f.row.label %></td><td><%= A(f.row.credit) %></td>
+        <td class="small"><%= f.paid.length %> تحويل بمجموع <%= A(f.paid.reduce(function (s, p) { return s - p.debit; }, 0)) %></td>
+        <td><form method="post" action="/admin/statements/bank/decision" class="inline">
+          <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="period" value="<%= period %>"><input type="hidden" name="bank" value="<%= bankKey %>"><input type="hidden" name="key" value="<%= f.row.key %>">
+          <select name="decision" data-autosubmit aria-label="التصنيف"><option value="donation" <%= f.decision === 'custody' ? '' : 'selected' %>>تبرعات</option><option value="custody" <%= f.decision === 'custody' ? 'selected' : '' %>>إرجاع عهدة</option></select>
+          <noscript><button class="btn btn-sm btn-ghost">حفظ</button></noscript>
+        </form></td></tr>
+    <% }) %></tbody>
+  </table></div>
+  <% } %>
+</div>
+
+<% if (R.membership) { const MS = R.membership; %>
+<div class="card" id="membership" data-collapsible>
+  <h2><%- icon('file') %> اشتراكات العضوية — مطابقة السندات بكشف البنك (<%= A(MS.total) %>)</h2>
+  <p class="muted small">السند يُطابق الإيداع إذا تساوى المبلغ وكان الفرق في التاريخ 10 أيام أو أقل. السندات من صفحة <a href="/membership">سندات اشتراك العضوية</a>.</p>
+  <h3>مطابَقة (<%= MS.matched.length %>)</h3>
+  <% if (!MS.matched.length) { %><p class="muted">لا يوجد.</p><% } else { %>
+  <div class="table-scroll"><table class="table">
+    <thead><tr><th>رقم السند</th><th>العضو</th><th>تاريخ السند</th><th>تاريخ الإيداع</th><th>المبلغ</th><th>في كشف البنك</th></tr></thead>
+    <tbody><% MS.matched.forEach(function (m) { %><tr><td><a href="/membership/<%= m.v.id %>"><%= m.v.number %></a></td><td><%= m.v.member_name %></td><td class="nowrap"><%= m.v.pay_date || m.v.date %></td><td class="nowrap"><%= m.b.date %></td><td><%= A(m.b.credit) %></td><td class="small"><%= m.b.label %></td></tr><% }) %></tbody>
+  </table></div>
+  <% } %>
+  <h3>سندات بلا إيداع في الكشف (<%= MS.voucherOnly.length %>)</h3>
+  <% if (!MS.voucherOnly.length) { %><p class="muted">لا يوجد.</p><% } else { %>
+  <div class="table-scroll"><table class="table">
+    <thead><tr><th>رقم السند</th><th>العضو</th><th>التاريخ</th><th>المبلغ</th><th>الطريقة</th></tr></thead>
+    <tbody><% MS.voucherOnly.forEach(function (v) { %><tr><td><a href="/membership/<%= v.id %>"><%= v.number %></a></td><td><%= v.member_name %></td><td class="nowrap"><%= v.pay_date || v.date %></td><td><%= A(v.amount) %></td><td><%= v.method === 'cheque' ? 'شيك' : 'تحويل' %></td></tr><% }) %></tbody>
+  </table></div>
+  <% } %>
+  <h3>إيداعات تذكر العضوية بلا سند (<%= MS.bankOnly.length %>)</h3>
+  <p class="muted small">تُحسب ضمن اشتراكات العضوية من وصف البنك، وتحتاج سنداً من الموظفة.</p>
+  <% if (!MS.bankOnly.length) { %><p class="muted">لا يوجد.</p><% } else { %>
+  <div class="table-scroll"><table class="table">
+    <thead><tr><th>التاريخ</th><th>من</th><th>المبلغ</th></tr></thead>
+    <tbody><% MS.bankOnly.forEach(function (b) { %><tr><td class="nowrap"><%= b.date %></td><td><%= b.label %></td><td><%= A(b.credit) %></td></tr><% }) %></tbody>
+  </table></div>
+  <% } %>
+</div>
+<% } %>
+
+<div class="card" id="expenses">
+  <h2><%- icon('excel') %> الفرق في المصروفات — <%= A(X.diff) %></h2>
+  <div class="table-scroll"><table class="table">
+    <tbody><% X.bridge.forEach(function (b) { %>
+      <tr><td><%= b.sign ? b.sign + ' ' : '' %><% if (b.base || b.total) { %><b><%= b.label %></b><% } else { %><%= b.label %><% } %></td><td><% if (b.base || b.total) { %><b><%= A(b.amount) %></b><% } else { %><%= A(b.amount) %><% } %></td></tr>
+    <% }) %></tbody>
+  </table></div>
+  <% if (X.unexplained) { %><div class="alert alert-warn"><%- icon('alert') %><span>فرق غير مفسر: <%= A(X.unexplained) %></span></div><% } %>
+  <p class="muted small">طوبقت <%= X.pairs.length %> عملية: <%= X.counts.name %> بالاسم، و<%= X.counts.nameless %> بالمبلغ والتاريخ (بدون اسم في البنك)، و<%= X.counts.other %> بالمبلغ مع اختلاف المستفيد.</p>
+</div>
+
+<div class="card">
+  <h2>عمليات في البنك وغير موجودة في قيود (<%= R.bankOnly.length + R.fees.length %>)</h2>
+  <% if (!R.bankOnly.length && !R.fees.length) { %><p class="muted">لا يوجد.</p><% } else { %>
+  <div class="table-scroll"><table class="table">
+    <thead><tr><th>التاريخ</th><th>المستفيد / الوصف</th><th>المبلغ</th><th></th></tr></thead>
+    <tbody>
+      <% R.bankOnly.forEach(function (b) { %><tr><td class="nowrap"><%= b.date %></td><td><%= b.label %> <span class="muted small">— <%= b.desc %></span></td><td><%= A(-b.debit) %></td><td><span class="tag">تحويل</span></td></tr><% }) %>
+      <% R.fees.forEach(function (b) { %><tr><td class="nowrap"><%= b.date %></td><td><%= b.desc || b.label %> <span class="muted small">— <%= b.label %></span></td><td><%= A(-b.debit) %></td><td><span class="tag tag-yellow">رسوم بنكية</span></td></tr><% }) %>
+    </tbody>
+  </table></div>
+  <% } %>
+</div>
+
+<div class="card">
+  <h2>أخطاء في قيود (<%= E.duplicates.length + E.qoyodOnly.length + E.amountDiffs.length + E.noDeposit.length %>)</h2>
+  <% if (!E.duplicates.length && !E.qoyodOnly.length && !E.amountDiffs.length && !E.noDeposit.length) { %><p class="muted">لا يوجد.</p><% } else { %>
+  <div class="table-scroll"><table class="table">
+    <thead><tr><th>الملاحظة</th><th>البيان</th><th>التاريخ</th><th>قيود</th><th>البنك</th><th>رقم القيد</th></tr></thead>
+    <tbody>
+      <% E.duplicates.forEach(function (d) { %><tr><td><span class="tag tag-red">قيد مكرر</span></td><td><%= d.line.short %> <span class="muted small">(مكرر مع قيد <%= d.of.ref %>)</span></td><td class="nowrap"><%= d.line.date %></td><td><%= A(d.line.credit) %></td><td>—</td><td><%= d.line.ref %></td></tr><% }) %>
+      <% E.amountDiffs.forEach(function (a) { %><tr><td><span class="tag tag-red">مبلغ السند مختلف</span></td><td><%= a.q.short %> <span class="muted small">— البنك: <%= a.b.label %></span></td><td class="nowrap"><%= a.q.date %></td><td><%= A(a.q.credit) %></td><td><%= A(-a.b.debit) %></td><td><%= a.q.ref %></td></tr><% }) %>
+      <% E.qoyodOnly.forEach(function (l) { %><tr><td><span class="tag tag-red">غير موجود في البنك</span></td><td><%= l.short %></td><td class="nowrap"><%= l.date %></td><td><%= A(l.credit) %></td><td>—</td><td><%= l.ref %></td></tr><% }) %>
+      <% E.noDeposit.forEach(function (n) { %><tr><td><span class="tag tag-red">إيداع في قيود بلا إيداع مطابق في البنك</span></td><td><%= n.line.short %> <span class="muted small">(<%= n.cat %>)</span></td><td class="nowrap"><%= n.line.date %></td><td><%= A(n.line.debit) %></td><td>—</td><td><%= n.line.ref %></td></tr><% }) %>
+    </tbody>
+  </table></div>
+  <% } %>
+</div>
+
+<div class="card" data-collapsible>
+  <h2>اختلافات لا تغيّر الإجمالي</h2>
+  <h3>المستفيد مختلف (<%= N.beneficiary.length %>)</h3>
+  <% if (!N.beneficiary.length) { %><p class="muted">لا يوجد.</p><% } else { %>
+  <div class="table-scroll"><table class="table">
+    <thead><tr><th>البيان في قيود</th><th>المستفيد في البنك</th><th>المبلغ</th><th>تاريخ البنك</th></tr></thead>
+    <tbody><% N.beneficiary.forEach(function (b) { %><tr><td><%= b.q.short %></td><td><%= b.bankName %></td><td><%= A(b.amount) %></td><td class="nowrap"><%= b.date %></td></tr><% }) %></tbody>
+  </table></div>
+  <% } %>
+  <h3>التاريخ (<%= N.dates.length %>)</h3>
+  <% if (!N.dates.length) { %><p class="muted">لا يوجد.</p><% } else { %>
+  <div class="table-scroll"><table class="table">
+    <thead><tr><th>البيان</th><th>المبلغ</th><th>تاريخ البنك</th><th>تاريخ قيود</th></tr></thead>
+    <tbody><% N.dates.forEach(function (d) { %><tr><td><%= d.text %></td><td><%= A(d.amount) %></td><td class="nowrap"><%= d.bankDate %></td><td class="nowrap"><%= d.qoyodDate %></td></tr><% }) %></tbody>
+  </table></div>
+  <% } %>
+  <h3>قيود مجمعة</h3>
+  <% if (!N.batches.length && !N.feeBatches.length && !N.crossCat.length) { %><p class="muted">لا يوجد.</p><% } else { %><ul class="small">
+    <% N.batches.forEach(function (b) { %><li><%= b.label %>: <%= b.bankCount %> عملية في البنك سُجلت في <%= b.qoyodCount %> قيد بمبلغ <%= A(b.amount) %>.</li><% }) %>
+    <% N.feeBatches.forEach(function (f) { %><li>رسوم بنكية (<%= f.rows.length %> عمليات) سُجلت في قيد واحد: <%= f.q.short %> — <%= A(f.amount) %>.</li><% }) %>
+    <% N.crossCat.forEach(function (c) { %><li><%= c.text %> (<%= A(c.amount) %>): في البنك ضمن "<%= c.bankLabel %>".</li><% }) %>
+  </ul><% } %>
+  <h3>مقارنة الإيرادات حسب البند</h3>
+  <div class="table-scroll"><table class="table">
+    <thead><tr><th>البند</th><th>البنك</th><th>قيود</th><th>الفرق</th></tr></thead>
+    <tbody><% R.revCompare.forEach(function (c) { %><tr><td><%= c.label %></td><td><%= A(c.bank) %> <span class="muted small">(<%= c.bankCount %>)</span></td><td><%= A(c.qoyod) %> <span class="muted small">(<%= c.qoyodCount %>)</span></td><td><span class="tag <%= sgn(c.diff) %>"><%= A(c.diff) %></span></td></tr><% }) %></tbody>
+  </table></div>
+</div>
+
+<div class="card">
+  <h2>ملاحظات إضافية</h2>
+  <ul class="small"><% R.notes.forEach(function (n) { %><li><%= n %></li><% }) %></ul>
+</div>
+
+<div class="card" data-collapsible>
+  <h2>ملخص التسوية بالشكل المعتاد (إضافي)</h2>
+  <p class="muted small">عرض إضافي بالصيغة المحاسبية المعتادة (رصيد البنك / رصيد الدفاتر / بنود التسوية) — لم يُطلب في التسوية الشهرية، للاطلاع.</p>
+  <% const S = R.standard; %>
+  <div class="table-scroll"><table class="table">
+    <tbody>
+      <% S.bank.forEach(function (x) { %><tr><td><%= x.label %></td><td><%= A(x.amount) %></td></tr><% }) %>
+      <tr><td><b>الرصيد المعدل حسب البنك</b></td><td><b><%= A(S.adjBank) %></b></td></tr>
+      <% S.books.forEach(function (x) { %><tr><td><%= x.label %></td><td><%= A(x.amount) %></td></tr><% }) %>
+      <tr><td><b>الرصيد المعدل حسب الدفاتر</b></td><td><b><%= A(S.adjBooks) %></b></td></tr>
+    </tbody>
+  </table></div>
+  <% if (S.diff) { %><div class="alert alert-warn"><%- icon('alert') %><span>فرق غير مفسر: <%= A(S.diff) %></span></div><% } else { %><p class="small"><span class="tag tag-green">الرصيدان المعدلان متساويان</span></p><% } %>
+</div>
+
+<div class="card" data-collapsible>
+  <h2>المطابقة (<%= X.pairs.length %> عملية)</h2>
+  <div class="table-scroll"><table class="table">
+    <thead><tr><th>تاريخ البنك</th><th>المستفيد في البنك</th><th>البيان في قيود</th><th>المبلغ</th><th>المطابقة</th></tr></thead>
+    <tbody><% X.pairs.slice().sort(function (a, b) { return a.b.date.localeCompare(b.b.date); }).forEach(function (p) { %>
+      <tr><td class="nowrap"><%= p.b.date %></td><td><%= p.b.label %></td><td><%= p.q.short %></td><td><%= A(p.q.credit) %></td>
+        <td><span class="tag <%= p.kind === 'name' ? 'tag-green' : p.kind === 'other' ? 'tag-yellow' : '' %>"><%= p.kind === 'name' ? 'بالاسم' : p.kind === 'other' ? 'المستفيد مختلف' : 'بالمبلغ والتاريخ' %></span></td></tr>
+    <% }) %></tbody>
+  </table></div>
+</div>
+<% } %>
+<%- include('../../partials/foot') %>

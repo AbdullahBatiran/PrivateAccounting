@@ -46,7 +46,7 @@
     <% if (totals.no_docs) { %><span class="st no_invoice"><%= STATUS.no_docs %>: <%= totals.no_docs %></span><% } %>
   </div>
   <div class="sheet-scroll">
-  <table class="xl">
+  <table class="xl" data-filterable>
     <thead><tr>
       <th class="asset-col" title="الأصل لا يدخل المحتوى المحلي، ويُجرد سنوياً في صفحة جرد الأصول">أصل</th><th class="rn">#</th><th>النوع</th><th class="w-name">اسم الصرف</th><th>المبلغ</th><th>التاريخ</th><th>فاتورة</th><th>أمر صرف</th>
       <th>البنك</th><th>إيصال</th><th>التقييد في قيود</th><th>الحالة</th><th>مرفقات إضافية</th><th>الشهر</th><th>الدار</th><th class="w-notes">ملاحظات</th><th></th>
@@ -58,11 +58,11 @@
       <tr id="expense-<%= r.id %>" data-entity="expense" data-id="<%= r.id %>" class="<%= r.manual ? 'manual-row' : '' %>">
         <td class="asset-col"><input type="checkbox" data-cell="is_asset" <%= r.isAsset ? 'checked' : '' %> aria-label="هذا المصروف أصل" title="أصل (يُجرد سنوياً ولا يدخل المحتوى المحلي)"></td>
         <td class="rn" title="<%= r.manual ? 'سطر أضافه المشرف' : 'من الملفات المرفوعة' %>"><%= pg.offset + i + 1 %><%= r.manual ? '✎' : '' %></td>
-        <td class="<%= r.edited.type ? 'edited' : '' %>"><input data-cell="type" value="<%= r.type %>" placeholder="<%= auto('type') %>" list="exp-types"></td>
+        <td class="<%= r.edited.type ? 'edited' : '' %>"><select data-cell="type" class="type-select" title="<%= r.edited.type ? 'معدّل يدوياً — التلقائي: ' + (r.auto.type || '-') : 'تلقائي' %>"><option value="">تلقائي<%= r.auto.type ? ' (' + r.auto.type + ')' : '' %></option><% typeOptions.concat(typeOptions.includes(r.type) || !r.type ? [] : [r.type]).forEach(function (t) { %><option value="<%= t %>"<%= r.type === t ? ' selected' : '' %>><%= t %></option><% }) %></select></td>
         <td class="w-name <%= r.edited.name ? 'edited' : '' %>" title="<%= r.uploadNotes %>"><input data-cell="name" value="<%= r.name %>" placeholder="<%= auto('name') %>" class="w-name"></td>
         <td class="<%= r.edited.amount ? 'edited' : '' %>"><input data-cell="amount" value="<%= r.amount ?? '' %>" placeholder="<%= auto('amount') %>" inputmode="decimal" dir="ltr" class="num"></td>
         <td class="<%= r.edited.date ? 'edited' : '' %>"><input data-cell="date" type="date" value="<%= r.date %>" dir="ltr"></td>
-        <td><% if (r.invoiceId) { %><a class="doc-link" href="/submissions/<%= r.invoiceId %>" target="_blank" rel="noopener"><%- icon('file') %> فاتورة<%= r.invoiceFiles.length > 1 ? ' (' + r.invoiceFiles.length + ')' : '' %></a><% } %><%- include('partials/report-files', { files: r.attachments.invoice, field: 'invoice' }) %></td>
+        <td><% if (r.invoiceId) { %><a class="doc-link" href="/submissions/<%= r.invoiceId %>" target="_blank" rel="noopener"><%- icon('file') %> فاتورة<%= r.invoiceFiles.length > 1 ? ' (' + r.invoiceFiles.length + ')' : '' %></a><% } %><%- include('partials/report-files', { files: r.attachments.invoice, field: 'invoice' }) %><% if (!r.invoiceAttached) { %><label class="noinv-toggle" title="<%= r.noInvoiceAuto ? 'يوميات دعم الإيواء لا تحتاج فاتورة (تلقائياً) — أزيلي العلامة إن احتاجت' : 'علّميها إن كان هذا المصروف لا يحتاج فاتورة' %>"><input type="checkbox" data-cell="no_invoice" <%= r.noInvoice ? 'checked' : '' %>> لا يحتاج فاتورة</label><% } %></td>
         <td><% if (r.orderId) { %><a class="doc-link" href="/submissions/<%= r.orderId %>" target="_blank" rel="noopener"><%- icon('pdf') %> أمر صرف</a><% } %><%- include('partials/report-files', { files: r.attachments.order, field: 'order' }) %></td>
         <td><input data-cell="bank" value="<%= r.bank %>" list="banks"></td>
         <td><input data-cell="receipt" value="<%= r.receipt %>" placeholder="مثال: شيك رقم…"><%- include('partials/report-files', { files: r.attachments.receipt, field: 'receipt' }) %></td>
@@ -71,7 +71,7 @@
         <td><%- include('partials/report-files', { files: r.attachments.extra, field: 'extra' }) %></td>
         <td class="<%= r.edited.month ? 'edited' : '' %>"><input data-cell="month" value="<%= r.month %>" list="months" data-month></td>
         <td class="<%= r.edited.city ? 'edited' : '' %>"><input data-cell="city" value="<%= r.city %>" placeholder="<%= auto('city') %>" list="dars"></td>
-        <td><input data-cell="notes" value="<%= r.notes %>" class="w-notes"></td>
+        <td><input data-cell="notes" value="<%= r.notes %>" class="w-notes"><% if (r.custodyOver) { %><div class="cell-alert" title="تجاوزت فواتير العهدة المبلغ المحوَّل لأمينة العهدة"><%- icon('alert') %> فواتير العهدة <%= fmtAmount(r.custodyOver.spent) %> تجاوزت المبلغ المحوَّل <%= fmtAmount(r.custodyOver.limit) %> بـ <b><%= fmtAmount(r.custodyOver.over) %></b> <a href="/admin/invoices/submission/<%= r.invoiceId %>" target="_blank" rel="noopener">عرض</a></div><% } %></td>
         <td><button type="button" class="x" data-del-row title="حذف السطر">×</button></td>
       </tr>
     <% }) %>
@@ -85,7 +85,7 @@
 <% } else if (f.tab === 'revenues') { %>
   <div class="sheet-stats"><span>إجمالي الإيرادات: <b dir="ltr"><%= fmtAmount(revenueTotal) %></b></span></div>
   <div class="sheet-scroll">
-  <table class="xl">
+  <table class="xl" data-filterable>
     <thead><tr><th class="rn">#</th><th class="w-name">اسم الإيراد</th><th>المبلغ</th><th>التاريخ</th><th>البنك</th><th>إيصال</th><th>الحالة</th><th>الشهر</th><th class="w-notes">ملاحظات</th><th>مرفقات إضافية</th><th></th></tr></thead>
     <tbody>
     <% pageRows.forEach(function (r, i) { %>
@@ -112,7 +112,7 @@
 <% } else { %>
   <div class="sheet-stats"><span>إجمالي العائد المالي: <b dir="ltr"><%= fmtAmount(volunteerTotal) %></b></span></div>
   <div class="sheet-scroll">
-  <table class="xl">
+  <table class="xl" data-filterable>
     <thead><tr><th class="rn">#</th><th class="w-name">المتطوع</th><th>رقم الهوية</th><th>العائد المالي</th><th>الساعات</th><th>التاريخ</th><th>قسم التطوع</th><th>العقد</th><th>محضر التسعير</th><th>الحالة</th><th>الشهر</th><th class="w-notes">ملاحظات</th><th></th></tr></thead>
     <tbody>
     <% pageRows.forEach(function (r, i) { %>
@@ -209,7 +209,6 @@
 </dialog>
 <% } %>
 <datalist id="banks"><option value="البلاد"><option value="الأهلي"><option value="الراجحي"><option value="الإنماء"><option value="الرياض"></datalist>
-<datalist id="exp-types"><option value="قيود يومية"><option value="مساعدات إجتماعية"><option value="أصول"></datalist>
 <datalist id="months"><% MONTHS_AR.forEach(function (m) { %><option value="<%= m %>"><% }) %></datalist>
 <datalist id="dars"><% cities.forEach(function (c) { %><option value="<%= c.name %>"><% }) %></datalist>
 <datalist id="row-statuses"><% ROW_STATUSES.forEach(function (s) { %><option value="<%= s %>"><% }) %></datalist>
@@ -217,4 +216,5 @@
 <% if (qoyodSync) { %><input type="hidden" data-qoyod-sync><% } %>
 <% if (qoyodOn) { %><script src="/static/js/qoyod-accounts.js?v=<%= assetV %>" defer></script><% } %>
 <script src="/static/js/report.js?v=<%= assetV %>" defer></script>
+<script src="/static/js/xl-filter.js?v=<%= assetV %>" defer></script>
 <%- include('partials/foot') %>
