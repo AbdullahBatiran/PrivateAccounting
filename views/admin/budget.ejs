@@ -32,7 +32,7 @@
 
 <div class="card" id="import" data-collapsible <%= sum.revenueLines.length || sum.programs.some((p) => p.lines.length) ? 'data-collapsed' : '' %>>
   <h2><%- icon('upload') %> استيراد الموازنة من ملف Excel</h2>
-  <p class="muted small">ارفعي ملف الموازنة كما هو (نموذج الجمعية: ورقة لكل باب — مصروفات المشاريع، المصروفات العمومية، المساعدات الاجتماعية، دار الإيواء، والإيرادات). كل ورقة تذهب لبرنامجها: المشاريع والعمومية تحت <b>المقر الرئيسي</b>، والمساعدات تحت <b>مساعدات اجتماعية</b>، ودار الإيواء تحت <b>دور الإيواء</b>. تظهر معاينة قبل الحفظ. يُقبل أيضاً ملف Excel الذي ينزّله النظام من هذه الصفحة بعد تعديله.</p>
+  <p class="muted small">ارفعي ملف الموازنة كما هو (نموذج الجمعية: ورقة لكل باب — مصروفات المشاريع، المصروفات العمومية، المساعدات الاجتماعية، دار الإيواء، والإيرادات). كل ورقة تذهب لبرنامجها: المشاريع والعمومية تحت <b>المقر الرئيسي</b>، والمساعدات تحت <b>مساعدات اجتماعية</b>، ودار الإيواء <%= year === 2026 ? 'تحت المقر الرئيسي كمجموعة «دور الإيواء»' : 'لا تُستورد' %>. تظهر معاينة قبل الحفظ. يُقبل أيضاً ملف Excel الذي ينزّله النظام من هذه الصفحة بعد تعديله.</p>
   <form method="post" action="/admin/budget/import" enctype="multipart/form-data" class="row-form">
     <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="year" value="<%= year %>">
     <label class="field">ملف الموازنة (Excel) <input type="file" name="file" accept=".xlsx,.xls" required></label>

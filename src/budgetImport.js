@@ -58,14 +58,19 @@ export function guessSource(item) {
 }
 
 /** وجهة ورقة من نموذج الجمعية حسب اسمها: إيرادات، أو برنامج (مع برنامج/إدارة داخل المقر الرئيسي) */
-function targetOfSheet(name, title, progs) {
+// موازنة 2026 فقط: ورقة دور الإيواء تُوضع داخل المقر الرئيسي كمجموعة «دور الإيواء» (بطلب المشرفة)
+const SHELTER_UNDER_HQ_YEARS = [2026];
+function targetOfSheet(name, title, progs, year) {
   const t = normB(`${name} ${title}`);
   const n = normB(name);
   const hq = progs.find((p) => HQ_RE.test(p.name));
   const find = (re) => progs.find((p) => re.test(normB(p.name)));
   if (/تدفق/.test(n)) return { skip: 'جدول التدفق النقدي (ملخص للمراجعة فقط)' };
   if (/ايراد/.test(n)) return { section: 'revenue' };
-  if (/ايواء/.test(t)) { const p = find(/ايواء/); return p ? { section: 'expense', prog: p } : { missing: 'دور الإيواء' }; }
+  if (/ايواء/.test(t)) {
+    if (SHELTER_UNDER_HQ_YEARS.includes(year)) return hq ? { section: 'expense', prog: hq, sub: 'دور الإيواء', subKind: 'برامج وأنشطة', fallback: 'أخرى' } : { missing: 'المقر الرئيسي' };
+    const p = find(/ايواء/); return p ? { section: 'expense', prog: p } : { missing: 'دور الإيواء' };
+  }
   if (/مساعدات|الخدمه الاجتماعيه/.test(t)) { const p = find(/مساعدات/); return p ? { section: 'expense', prog: p } : { missing: 'مساعدات اجتماعية' }; }
   if (/مشاريع/.test(t)) return hq ? { section: 'expense', prog: hq, sub: 'المشاريع', subKind: 'برامج وأنشطة', fallback: 'مصروفات محملة على النشاط' } : { missing: 'المقر الرئيسي' };
   if (/عموميه|اداريه/.test(t)) return hq ? { section: 'expense', prog: hq, sub: 'المصروفات العمومية', subKind: 'إدارة', fallback: 'أخرى' } : { missing: 'المقر الرئيسي' };
@@ -120,10 +125,10 @@ function readSystemSheet(aoa, progs) {
 }
 
 /**
- * يقرأ ملف الموازنة ويُرجع { lines, groups, checks, warnings, skipped, year }
+ * يقرأ ملف الموازنة ويُرجع { lines, groups, checks, warnings, skipped, year }؛ opts.year: سنة الموازنة التي يُستورد لها
  * lines: [{ section, progId, progName, sub, subKind, category, item, amount, notes }]
  */
-export function parseBudgetWorkbook(buf) {
+export function parseBudgetWorkbook(buf, opts = {}) {
   const wb = XLSX.read(buf, { type: 'buffer', cellDates: false });
   const progs = programs();
   const lines = []; const warnings = []; const skipped = []; const checks = [];
@@ -141,7 +146,7 @@ export function parseBudgetWorkbook(buf) {
     }
     const form = readFormSheet(aoa);
     if (!form) { if (!/الملخص/.test(name)) skipped.push(`${clean(name)}: لم يُعثر فيها على عمودي "البيان" و"الإجمالي"`); continue; }
-    const tg = targetOfSheet(name, form.title, progs);
+    const tg = targetOfSheet(name, form.title, progs, opts.year ?? year);
     if (tg.skip) { skipped.push(`${clean(name)}: ${tg.skip}`); continue; }
     if (tg.missing) { warnings.push(`الورقة "${clean(name)}": لم يُعرف البرنامج المقابل لها في النظام (${tg.missing}).`); continue; }
     const sum = r2(form.lines.reduce((s, l) => s + l.amount, 0));

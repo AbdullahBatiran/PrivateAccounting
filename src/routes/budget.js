@@ -166,7 +166,7 @@ router.post('/admin/budget/import', (req, res) => {
     const name = fixName(req.file.originalname);
     if (!/\.xlsx?$/i.test(name)) return fail('ملف الموازنة لازم يكون Excel (.xlsx)');
     let parsed;
-    try { parsed = parseBudgetWorkbook(fs.readFileSync(req.file.path)); } catch (e) {
+    try { parsed = parseBudgetWorkbook(fs.readFileSync(req.file.path), { year }); } catch (e) {
       console.error('budget import', e);
       return fail('تعذّرت قراءة ملف Excel.');
     }

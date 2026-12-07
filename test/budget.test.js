@@ -134,6 +134,14 @@ test('الموازنة: استيراد ملف Excel (نموذج الجمعية) 
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([[], ['البيـــان', '', 'الإجمالي'], [], [], ['تبرعات افراد ', '', 6000], ['إيرادات عضويات ', '', 400], ['إيرادات اسناد حكومي ', '', 9000], ['الإجمالي ', '', 15400]]), 'الايرادات ');
   const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
 
+  // موازنة 2026 فقط: ورقة دار الإيواء تدخل المقر الرئيسي كمجموعة «دور الإيواء»
+  const { parseBudgetWorkbook } = await import('../src/budgetImport.js');
+  const p26 = parseBudgetWorkbook(buf, { year: 2026 });
+  const g26 = p26.groups.find((g) => /دور الإيواء/.test(g.label));
+  assert.deepEqual([g26?.label, g26?.total, p26.warnings.length], ['المقر الرئيسي — برامج وأنشطة: دور الإيواء', 4600, 0]);
+  assert.ok(g26.lines.every((l) => l.progId === id('المقر الرئيسي') && l.sub === 'دور الإيواء'));
+  assert.ok(!parseBudgetWorkbook(buf, { year: Y }).groups.some((g) => /دور الإيواء/.test(g.label)), 'السنوات الأخرى لا تتأثر');
+
   const upload = async (data, name) => {
     await req('GET', `/admin/budget?year=${Y}`);
     const fd = new FormData(); fd.append('_csrf', csrf); fd.append('year', String(Y)); fd.append('file', new Blob([data]), name);
@@ -154,7 +162,7 @@ test('الموازنة: استيراد ملف Excel (نموذج الجمعية) 
   assert.equal(r.status, 302);
   let sum = budgetSummary(Y);
   assert.equal(sum.totals.revBudget, 15400);
-  assert.equal(sum.totals.expBudget, 2800.26); // ورقة دار الإيواء لا تُستورد: "دور الإيواء" ليست في الموازنة
+  assert.equal(sum.totals.expBudget, 2800.26); // غير 2026: ورقة دار الإيواء لا تُستورد ("دور الإيواء" ليست في الموازنة)
   assert.ok(!sum.programs.some((x) => /الإيواء|مخزون الجمعية|الخدمات التطوعية/.test(x.name)));
   const hq = sum.programs.find((x) => x.id === id('المقر الرئيسي'));
   assert.deepEqual(hq.subs.map((g) => [g.kind, g.name, g.budget]), [['برامج وأنشطة', 'المشاريع', 1500.26], ['إدارة', 'المصروفات العمومية', 500]]);
