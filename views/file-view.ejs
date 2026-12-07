@@ -43,7 +43,8 @@
   <% } else { %>
     <div class="card center-card">
       <div class="empty-icon"><%- icon(file.kind === 'image' ? 'image' : 'file') %></div>
-      <p class="muted"><%= previewError || 'لا تتوفر معاينة لهذا النوع من الملفات في المتصفح.' %></p>
+      <% if (typeof paymentOrderId !== 'undefined' && paymentOrderId) { %><p class="muted">أمر صرف مكتوب في النظام (ملف وورد).</p><a class="btn" href="/payment-orders/<%= paymentOrderId %>"><%- icon('eye') %> عرض أمر الصرف</a><% } else { %>
+      <p class="muted"><%= previewError || 'لا تتوفر معاينة لهذا النوع من الملفات في المتصفح.' %></p><% } %>
       <a class="btn btn-primary" href="/files/<%= file.id %>/raw?download=1"><%- icon('download') %> تنزيل الملف</a>
     </div>
   <% } %>

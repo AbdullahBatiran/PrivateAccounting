@@ -685,10 +685,8 @@ td:has(> .noinv-toggle input:checked) .attach-btn { display: none; }
 .mv-method legend { font-weight: 600; margin-bottom: .3rem; }
 [data-mv-bank][hidden] { display: none; }
 .mv-paper { background: #fff; border: 2px solid #0b3b37; border-radius: 10px; padding: 22px 26px; max-width: 820px; margin: 0 auto 1rem; color: #111; font-size: 1.02rem; }
-.mv-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; border-bottom: 2px solid #0b3b37; padding-bottom: 10px; margin-bottom: 14px; }
-.mv-org { display: flex; flex-direction: column; gap: 2px; font-size: .85rem; color: #0b3b37; max-width: 230px; }
-.mv-org b { font-size: 1rem; }
-.mv-org-en { text-align: left; }
+.mv-logo { width: 330px; max-width: 55%; height: auto; display: block; }
+.mv-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; border-bottom: 2px solid #0b3b37; padding-bottom: 10px; margin-bottom: 14px; }
 .mv-title { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .mv-title b { background: #0b3b37; color: #fff; padding: 5px 16px; border-radius: 18px; font-size: 1.05rem; }
 .mv-serial { color: #c01818; font-size: 1.5rem; font-weight: 700; letter-spacing: 1px; font-family: Georgia, serif; }
@@ -709,10 +707,42 @@ td:has(> .noinv-toggle input:checked) .attach-btn { display: none; }
 .mv-sign div { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 200px; }
 .mv-sign i { font-style: normal; color: #555; font-size: .9rem; }
 .mv-foot { display: flex; justify-content: space-around; flex-wrap: wrap; gap: .6rem; border-top: 1px solid #0b3b37; margin-top: 22px; padding-top: 8px; font-size: .8rem; color: #0b3b37; }
+/* أمر صرف: نفس شكل نموذج الوورد «اعتماد أمر صرف» */
+.po-form-title { text-align: center; color: #0b3b37; }
+.po-sub { margin: 1rem 0 .2rem; color: #0b3b37; }
+.po-sections { border: 0; padding: 0; display: flex; flex-wrap: wrap; gap: .4rem 1.2rem; align-items: center; }
+.po-sections legend { font-weight: 600; margin-bottom: .3rem; }
+.po-sections small { flex-basis: 100%; }
+.po-signers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .8rem; }
+.po-signer { border: 1px solid var(--border, #d9e2e0); border-radius: 8px; padding: .5rem .7rem; }
+@media (max-width: 760px) { .po-signers { grid-template-columns: 1fr; } }
+.dup-confirm { display: block; margin: .6rem 0; color: #b42318; font-weight: 600; }
+.sig-grid { display: flex; flex-wrap: wrap; gap: .8rem; margin-bottom: 1rem; }
+.sig-card { border: 1px solid var(--border, #d9e2e0); border-radius: 8px; padding: .6rem; display: flex; flex-direction: column; align-items: center; gap: .4rem; width: 190px; background: #fff; }
+.sig-card img { width: 170px; height: 80px; object-fit: contain; background: #fff; }
+.sig-add { display: flex; flex-wrap: wrap; gap: .8rem; align-items: flex-end; }
+.sig-add label { display: flex; flex-direction: column; gap: .2rem; font-weight: 600; }
+.po-paper { background: #fff; color: #000; max-width: 794px; margin: 0 auto 1rem; padding: 26px 70px 22px; border: 1px solid #ddd; box-shadow: 0 2px 10px rgba(0,0,0,.06); font-family: Arial, sans-serif; font-size: 18px; line-height: 1.5; position: relative; }
+.po-logo { display: block; width: 280px; height: auto; margin-inline-start: -10px; }
+.po-title { text-align: center; font-size: 26px; font-weight: 700; text-decoration: underline; margin: 26px 0 22px; color: #000; }
+.po-paper p { margin: 0 0 14px; }
+.po-to { display: flex; gap: 120px; }
+.po-table { width: 100%; border-collapse: collapse; margin: 24px 0 60px; }
+.po-table th, .po-table td { border: 1px solid #bfbfbf; padding: 4px 8px; vertical-align: top; text-align: right; font-weight: 400; }
+.po-table th { width: 33%; }
+.po-table tr.shade th, .po-table tr.shade td { background: #f2f2f2; }
+.po-table ul { margin: 0; padding-inline-start: 1.6rem; }
+.po-signs { display: flex; justify-content: space-between; gap: 1rem; text-align: center; min-height: 160px; }
+.po-signs div { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.po-signs b { font-weight: 400; }
+.po-signs img { max-width: 150px; max-height: 90px; object-fit: contain; }
+.po-signed { color: #777; font-size: 12px; font-style: normal; max-width: 160px; }
+.po-footer { display: block; width: 300px; height: auto; margin-top: 40px; margin-inline-start: auto; }
 @media print {
   .topbar, .no-print, .flash, .alert, footer { display: none !important; }
   body { background: #fff !important; }
   .mv-paper { margin: 0 auto; box-shadow: none; }
+  .po-paper { margin: 0 auto; box-shadow: none; border: 0; }
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
 

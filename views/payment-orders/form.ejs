@@ -1,0 +1,75 @@
+<%- include('../partials/head', { wide: false }) %>
+<div class="page-head">
+  <h1><%- icon(o ? 'edit' : 'plus') %> <%= title %></h1>
+  <a class="btn btn-ghost" href="<%= o ? '/payment-orders/' + o.id : '/payment-orders' %>"><%- icon('right') %> رجوع</a>
+</div>
+
+<% if (error) { %><div class="alert alert-error"><%- icon('alert') %><span><%= error %></span></div><% } %>
+
+<form class="card po-form" method="post" action="<%= o ? '/payment-orders/' + o.id + '/edit' : '/payment-orders/new' %>">
+  <input type="hidden" name="_csrf" value="<%= csrf %>">
+  <h2 class="po-form-title">اعتماد أمر صرف</h2>
+
+  <div class="grid-3">
+    <label class="field"><span>المخاطَب</span>
+      <select name="addressee_gender">
+        <option value="f" <%= form.addressee_gender !== 'm' ? 'selected' : '' %>>الأستاذة/ … الموقرة</option>
+        <option value="m" <%= form.addressee_gender === 'm' ? 'selected' : '' %>>الأستاذ/ … الموقر</option>
+      </select></label>
+    <label class="field"><span>الاسم <b class="req">*</b></span>
+      <input name="addressee_name" value="<%= form.addressee_name || '' %>" maxlength="100" required></label>
+    <label class="field"><span>الصفة</span>
+      <input name="addressee_title" value="<%= form.addressee_title || '' %>" maxlength="150"></label>
+  </div>
+  <p class="muted small"><%= REQUEST_LINE %></p>
+
+  <label class="field"><span>اسم الجهة <b class="req">*</b></span>
+    <input name="payee" value="<%= form.payee %>" maxlength="200" required></label>
+
+  <fieldset class="field po-sections">
+    <legend>قسم الصرف</legend>
+    <% SECTIONS.forEach(function (s) { %>
+      <label class="check"><input type="checkbox" name="sections" value="<%= s %>" <%= form.sections.includes(s) ? 'checked' : '' %>> <%= s %></label>
+    <% }) %>
+    <small class="muted">تظهر الأقسام المعلَّمة فقط في أمر الصرف (النموذج الأصلي يذكرها كلها).</small>
+  </fieldset>
+
+  <label class="field"><span>سبب الصرف <b class="req">*</b></span>
+    <input name="reason" value="<%= form.reason %>" maxlength="200" required placeholder="مثال: عهدة دار …"></label>
+
+  <div class="grid-3">
+    <label class="field"><span>المبلغ (ريال) <b class="req">*</b></span>
+      <input name="amount" value="<%= form.amount %>" inputmode="decimal" dir="ltr" required></label>
+    <label class="field"><span>طريقة الدفع</span>
+      <input name="method" value="<%= form.method || '' %>" maxlength="60" list="po-methods"></label>
+    <label class="field"><span>تاريخ العملية <b class="req">*</b></span>
+      <input type="date" name="date" value="<%= form.date %>" dir="ltr" required></label>
+  </div>
+  <datalist id="po-methods"><% METHODS.forEach(function (m) { %><option value="<%= m %>"><% }) %></datalist>
+
+  <h3 class="po-sub">الموقّعون</h3>
+  <p class="muted small">الأول يظهر يمين الصفحة. يمكن ترك خانة فارغة. التوقيع: من <a href="/payment-orders#signatures">تواقيعك</a> فقط (لا يظهر لكِ توقيع رفعه غيرك).</p>
+  <div class="po-signers">
+    <% form.signers.forEach(function (s, i) { %>
+      <div class="po-signer">
+        <label class="field"><span>المسمى</span><input name="signer_title_<%= i %>" value="<%= s.title %>" maxlength="80"></label>
+        <label class="field"><span>الاسم</span><input name="signer_name_<%= i %>" value="<%= s.name %>" maxlength="100"></label>
+        <label class="field"><span>التوقيع</span>
+          <select name="signer_sig_<%= i %>">
+            <option value="">بدون توقيع</option>
+            <% signatures.forEach(function (g) { %><option value="<%= g.id %>" <%= Number(s.signature_id) === g.id ? 'selected' : '' %>><%= g.label %></option><% }) %>
+          </select></label>
+      </div>
+    <% }) %>
+  </div>
+  <% if (!signatures.length) { %><p class="muted small"><%- icon('alert') %> لم تضيفي تواقيع بعد — أضيفيها من <a href="/payment-orders#signatures">تواقيعي</a> ثم اختاريها هنا.</p><% } %>
+
+  <label class="field"><span>ملاحظات داخلية (لا تظهر في أمر الصرف)</span><textarea name="notes" rows="2" maxlength="1000"><%= form.notes || '' %></textarea></label>
+
+  <% if (dup) { %><label class="check dup-confirm"><input type="checkbox" name="confirm_dup" value="1"> أريد حفظه رغم التكرار</label><% } %>
+
+  <div class="form-actions">
+    <button class="btn" type="submit"><%- icon('check') %> <%= o ? 'حفظ التعديل وتحديث الملف المرفوع' : 'حفظ ورفع إلى التقرير المالي' %></button>
+  </div>
+</form>
+<%- include('../partials/foot') %>

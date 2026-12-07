@@ -16,6 +16,7 @@
   </div>
   <% if (isAdmin && !sub.deleted_at) { %>
     <div class="head-actions">
+    <% if (typeof paymentOrderId !== 'undefined' && paymentOrderId) { %><a class="btn btn-primary" href="/payment-orders/<%= paymentOrderId %>"><%- icon('file') %> عرض أمر الصرف</a><% } %>
     <% if (typeof invoiceKind !== 'undefined' && invoiceKind) { %>
       <% if (invoiceRead || !invoiceKeyOk) { %>
         <a class="btn btn-primary" href="/admin/invoices/submission/<%= sub.id %>"><%- icon('excel') %> <%= invoiceKind === 'custody' ? 'فرز فواتير العهدة' : 'الفواتير المقروءة' %></a>

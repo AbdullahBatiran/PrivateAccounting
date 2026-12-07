@@ -30,6 +30,7 @@
         <% navItem('/admin', 'grid', 'لوحة المتابعة', /^\/admin\/?$/) %>
         <% navItem('/admin/browse', 'folder', 'تصفح الملفات', /^\/(admin\/browse|submissions|files)/) %>
         <% navItem('/upload', 'upload', 'رفع', /^\/(upload|uploaded)/) %>
+        <% navItem('/payment-orders', 'file', 'أمر صرف', /^\/payment-orders/) %>
         <% navItem('/admin/inventory', 'box', 'جرد المخزون', /^\/(admin\/)?inventory/) %>
         <% navItem('/admin/cases', 'users', 'تقارير الحالات', /^\/admin\/cases/) %>
         <a href="/admin/vat" class="<%= /^\/admin\/(vat|invoices)/.test(path) ? 'active' : '' %>"><%- icon('excel') %><span>تقارير الضريبة الربعية</span></a>

@@ -1,0 +1,61 @@
+<%- include('../partials/head', { wide: false }) %>
+<div class="page-head no-print">
+  <h1><%- icon('file') %> <%= title %></h1>
+  <div class="head-actions">
+    <button class="btn" type="button" data-print><%- icon('download') %> طباعة</button>
+    <% if (o.file_id) { %><a class="btn btn-primary" href="/payment-orders/<%= o.id %>/word"><%- icon('download') %> تنزيل وورد</a><% } %>
+    <% if (canEdit) { %><a class="btn btn-ghost" href="/payment-orders/<%= o.id %>/edit"><%- icon('edit') %> تعديل</a><% } %>
+    <a class="btn btn-ghost" href="/payment-orders"><%- icon('right') %> رجوع</a>
+  </div>
+</div>
+
+<% if (sub) { %>
+  <p class="muted small no-print">
+    <% if (sub.deleted_at) { %><%- icon('alert') %> إرسال هذا الأمر في أوامر الصرف محذوف (في <a href="/admin/trash">سلة المحذوفات</a>)؛ حفظ تعديل جديد يرفعه مرة أخرى.
+    <% } else { %><%- icon('check') %> مرفوع إلى أوامر الصرف — <a href="/submissions/<%= sub.id %>">الإرسال #<%= sub.id %></a> ويظهر في <a href="/admin/report">التقرير المالي</a>.<% } %>
+  </p>
+<% } %>
+
+<% const g = greeting(o.addressee_gender); const signers = o.signers.filter(function (s) { return s.title || s.name; }); %>
+<div class="po-paper">
+  <img class="po-logo" src="/static/img/po-logo.png" alt="جمعية حماية الأسرة الأهلية">
+  <h2 class="po-title">اعتماد أمر صرف</h2>
+  <p class="po-to"><span><%= g[0] %> <%= o.addressee_name %></span><span><%= g[1] %></span></p>
+  <p><%= o.addressee_title || DEFAULT_ADDRESSEE_TITLE %></p>
+  <p><%= REQUEST_LINE %></p>
+  <table class="po-table">
+    <tr><th>اسم الجهة</th><td><%= o.payee %></td></tr>
+    <tr class="shade"><th>قسم الصرف</th><td><% if (o.sections.length) { %><ul><% o.sections.forEach(function (s) { %><li><%= s %></li><% }) %></ul><% } %></td></tr>
+    <tr><th>سبب الصرف</th><td><%= o.reason %></td></tr>
+    <tr class="shade"><th>المبلغ</th><td><%= amountText(o.amount) %></td></tr>
+    <tr><th>طريقة الدفع</th><td><%= o.method || '' %></td></tr>
+    <tr class="shade"><th>تاريخ العملية</th><td><%= dateText(o.date) %></td></tr>
+  </table>
+  <% if (signers.length) { %>
+  <div class="po-signs">
+    <% signers.forEach(function (s) { %>
+      <div>
+        <span><%= s.title %></span>
+        <b><%= s.name %></b>
+        <% if (s.signature_id && mine.has(Number(s.signature_id))) { %>
+          <img src="/payment-orders/signatures/<%= s.signature_id %>/image" alt="توقيع <%= s.name %>">
+        <% } else if (s.signature_id) { %>
+          <i class="po-signed">موقّع (التوقيع ظاهر لصاحبه فقط ومُضمَّن في ملف الوورد)</i>
+        <% } else { %><i class="po-signed"></i><% } %>
+      </div>
+    <% }) %>
+  </div>
+  <% } %>
+  <img class="po-footer" src="/static/img/po-footer.jpg" alt="info@himayah-jd.org — 920012136">
+</div>
+
+<% if (o.notes) { %><div class="card no-print"><b>ملاحظات:</b> <%= o.notes %></div><% } %>
+<p class="muted small no-print">كتبته <%= o.creator || '—' %> في <%= fmtDateTime(o.created_at) %><% if (o.updated_at) { %> — آخر تعديل <%= fmtDateTime(o.updated_at) %><% } %></p>
+
+<% if (canEdit) { %>
+<form method="post" action="/payment-orders/<%= o.id %>/delete" class="no-print">
+  <input type="hidden" name="_csrf" value="<%= csrf %>">
+  <button class="btn btn-danger btn-sm" type="submit" data-confirm="حذف أمر الصرف #<%= o.id %>؟ ينتقل إرساله في أوامر الصرف إلى سلة المحذوفات."><%- icon('trash') %> حذف أمر الصرف</button>
+</form>
+<% } %>
+<%- include('../partials/foot') %>

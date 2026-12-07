@@ -1,0 +1,72 @@
+<%- include('../partials/head', { wide: false }) %>
+<div class="page-head">
+  <h1><%- icon('file') %> أمر صرف</h1>
+  <div class="head-actions">
+    <a class="btn btn-primary" href="/payment-orders/new"><%- icon('plus') %> أمر صرف جديد</a>
+    <a class="btn btn-ghost" href="/upload"><%- icon('upload') %> رفع أمر صرف جاهز (PDF)</a>
+  </div>
+</div>
+
+<p class="muted small">اكتبي أمر الصرف هنا بنفس شكل نموذج الوورد «اعتماد أمر صرف»، وعند الحفظ يُرفع تلقائياً كملف وورد إلى <b>أوامر الصرف</b> ويظهر في <a href="/admin/report">التقرير المالي</a>. ويبقى رفع أمر الصرف الجاهز من صفحة <a href="/upload">رفع</a> كما هو.</p>
+<% if (!hasBranch) { %><div class="alert alert-error">لا يوجد مجلد «أوامر الصرف» في <a href="/admin/settings">الفروع والإعدادات</a>، فلن يُرفع الأمر للتقرير المالي حتى يُحدَّد.</div><% } %>
+
+<form class="filters card" method="get" action="/payment-orders">
+  <label class="field"><span>بحث</span><input type="search" name="q" value="<%= qs %>" placeholder="الجهة أو سبب الصرف أو الرقم"></label>
+  <div class="filter-actions"><button class="btn" type="submit"><%- icon('search') %> بحث</button><% if (qs) { %> <a class="btn btn-ghost" href="/payment-orders"><%- icon('x') %> مسح</a><% } %></div>
+</form>
+
+<div class="card">
+  <% if (!rows.length) { %>
+    <p class="muted">لا توجد أوامر صرف مكتوبة في النظام<%= qs ? ' تطابق البحث' : ' بعد' %>.</p>
+  <% } else { %>
+  <div class="table-scroll">
+    <table class="table">
+      <thead><tr><th>#</th><th>تاريخ العملية</th><th>اسم الجهة</th><th>سبب الصرف</th><th>المبلغ</th><th>طريقة الدفع</th><th>التواقيع</th><th>كتبته</th><th></th></tr></thead>
+      <tbody>
+        <% rows.forEach(function (o) { const signed = o.signers.filter(function (s) { return s.signature_id; }).length; %>
+          <tr>
+            <td><a href="/payment-orders/<%= o.id %>"><%= o.id %></a></td>
+            <td dir="ltr" class="nowrap"><%= o.date %></td>
+            <td><%= o.payee %></td>
+            <td><%= o.reason %></td>
+            <td dir="ltr"><%= fmtAmount(o.amount) %></td>
+            <td><%= o.method || '' %></td>
+            <td><%= signed ? signed + ' / ' + o.signers.filter(function (s) { return s.title || s.name; }).length : '—' %></td>
+            <td class="small"><%= o.creator %></td>
+            <td class="nowrap">
+              <a class="btn btn-sm" href="/payment-orders/<%= o.id %>"><%- icon('eye') %> عرض</a>
+              <% if (o.file_id) { %><a class="btn btn-sm btn-ghost" href="/payment-orders/<%= o.id %>/word"><%- icon('download') %> وورد</a><% } %>
+            </td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+  <% } %>
+</div>
+
+<div class="card" id="signatures">
+  <div class="card-head"><h2><%- icon('key') %> تواقيعي</h2></div>
+  <p class="muted small">التواقيع هنا <b>خاصة بك وحدك</b>: لا يراها ولا يستخدمها أي مستخدم آخر، حتى المشرفون. تُضاف صورة التوقيع إلى أمر الصرف عند اختيارها في خانة الموقّع، ويحملها ملف الوورد المرفوع للتقرير المالي كما يحمل أمر الصرف الموقّع ورقياً توقيعه. يفضَّل صورة PNG بخلفية شفافة أو بيضاء.</p>
+  <% if (signatures.length) { %>
+    <div class="sig-grid">
+      <% signatures.forEach(function (s) { %>
+        <div class="sig-card">
+          <img src="/payment-orders/signatures/<%= s.id %>/image" alt="توقيع <%= s.label %>">
+          <b><%= s.label %></b>
+          <form method="post" action="/payment-orders/signatures/<%= s.id %>/delete" data-confirm="حذف توقيع «<%= s.label %>» من الخادم؟ أوامر الصرف السابقة تبقى كما هي.">
+            <input type="hidden" name="_csrf" value="<%= csrf %>">
+            <button class="btn btn-sm btn-danger-ghost" type="submit"><%- icon('trash') %> حذف</button>
+          </form>
+        </div>
+      <% }) %>
+    </div>
+  <% } else { %><p class="muted">لم تضيفي تواقيع بعد.</p><% } %>
+  <form method="post" action="/payment-orders/signatures" enctype="multipart/form-data" class="sig-add">
+    <input type="hidden" name="_csrf" value="<%= csrf %>">
+    <label>اسم صاحبة التوقيع <input name="label" required maxlength="100" placeholder="كما يُكتب تحت التوقيع"></label>
+    <label>صورة التوقيع <input type="file" name="file" accept="image/png,image/jpeg" required></label>
+    <button class="btn" type="submit"><%- icon('plus') %> إضافة توقيع</button>
+  </form>
+</div>
+<%- include('../partials/foot') %>

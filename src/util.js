@@ -7,7 +7,7 @@ export const MONTHS_AR = [
 
 export const ROLE_LABELS = { admin: 'مشرف', uploader: 'مستخدم رفع' };
 
-export const KIND_LABELS = { image: 'صورة', pdf: 'PDF', excel: 'Excel', csv: 'CSV' };
+export const KIND_LABELS = { image: 'صورة', pdf: 'PDF', excel: 'Excel', csv: 'CSV', word: 'Word' };
 
 const dtParts = new Intl.DateTimeFormat('en-CA', {
   timeZone: config.timeZone,

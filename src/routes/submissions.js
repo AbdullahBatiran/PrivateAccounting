@@ -36,6 +36,8 @@ router.get('/submissions/:id', (req, res) => {
     data.accept = ACCEPT_ATTR;
     data.ACTION_LABELS = ACTION_LABELS;
     data.years = systemYears().reverse();
+    // أمر صرف مكتوب في النظام (صفحة «أمر صرف»)
+    data.paymentOrderId = q.get('SELECT id FROM payment_orders WHERE submission_id = ? AND deleted_at IS NULL', sub.id)?.id || null;
     // زر قراءة الفواتير: لإرسالات العهد والمشتريات
     const kind = branchKind({ id: sub.branch_id, name: sub.branch_name, city_id: sub.city_id, city_name: sub.city_name });
     data.invoiceKind = READ_KINDS.has(kind) ? kind : null;
@@ -102,6 +104,7 @@ router.get('/files/:id/view', (req, res) => {
     pos, count: siblings.length,
     browserImage: BROWSER_IMAGES.has(file.mime),
     preview, previewError,
+    paymentOrderId: req.user.isAdmin && file.kind === 'word' ? q.get('SELECT id FROM payment_orders WHERE submission_id = ? AND deleted_at IS NULL', file.submission_id)?.id || null : null,
   });
 });
 
