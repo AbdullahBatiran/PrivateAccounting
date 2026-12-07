@@ -7,7 +7,7 @@ import { audit } from '../audit.js';
 import { contentDisposition, upload, cleanupTemp, fixName } from '../files.js';
 import { parseBudgetWorkbook } from '../budgetImport.js';
 import { toInt, str, fmtAmount, currentPeriod, parseAmount } from '../util.js';
-import { budgetSummary, programs, expenseCategories, rememberCategory, REVENUE_SOURCES, HQ_RE, SUB_KINDS } from '../budget.js';
+import { budgetSummary, programs, expenseCategories, rememberCategory, REVENUE_SOURCES, HQ_RE, SUB_KINDS, KIND_LABELS, kindOf } from '../budget.js';
 import { S, buildXlsx, newSheet } from '../xlsxWriter.js';
 
 export const router = Router();
@@ -30,7 +30,7 @@ router.get('/admin/budget', (req, res) => {
   const prevCount = q.get('SELECT COUNT(*) AS n FROM budget_lines WHERE year = ? AND deleted_at IS NULL', year - 1).n;
   res.render('admin/budget', {
     title: 'الموازنة التقديرية', year, years: yearsList(year), sum, prevCount,
-    EXPENSE_CATEGORIES: expenseCategories(), REVENUE_SOURCES, SUB_KINDS, fmtAmount,
+    EXPENSE_CATEGORIES: expenseCategories(), REVENUE_SOURCES, SUB_KINDS, KIND_LABELS, kindOf, fmtAmount,
   });
 });
 
@@ -49,9 +49,10 @@ router.post('/admin/budget/line', (req, res) => {
   const fail = (m) => { flash(req, 'error', m); res.redirect(back(year, anchor)); };
   const prog = section === 'expense' ? programs().find((p) => p.id === cityId) : null;
   if (section === 'expense' && !prog) return fail('اختاري البرنامج أو القسم');
-  // المقر الرئيسي: البند يتبع برنامجاً أو نشاطاً باسمه (اختياري)
-  const sub = prog && HQ_RE.test(prog.name) ? str(req.body.sub, 100).replace(/\s+/g, ' ') || null : null;
-  const subKind = sub ? ([...SUB_KINDS, 'برنامج', 'نشاط'].includes(req.body.sub_kind) ? req.body.sub_kind : SUB_KINDS[0]) : null;
+  // المقر الرئيسي: البند تحت «الإدارة» أو «البرامج والأنشطة»، ويمكن أن يتبع برنامجاً أو إدارة باسمها (اختياري)
+  const isHQ = !!(prog && HQ_RE.test(prog.name));
+  const sub = isHQ ? str(req.body.sub, 100).replace(/\s+/g, ' ') || null : null;
+  const subKind = isHQ ? kindOf({ sub_kind: str(req.body.sub_kind, 30), sub }) || null : null;
   // إضافة برنامج/نشاط أو إدارة جديدة: سطر واحد باسمها وتصنيفها
   if (!item && sub) item = sub;
   // الخانات اختيارية: المبلغ الفارغ = 0، والبند بلا اسم يُحفظ فارغاً. الصف الفارغ تماماً لا يُضاف
@@ -70,7 +71,7 @@ router.post('/admin/budget/line', (req, res) => {
   } else {
     const r = q.run('INSERT INTO budget_lines (year, section, city_id, category, item, amount, notes, sub, sub_kind, created_by) VALUES (?,?,?,?,?,?,?,?,?,?)',
       year, section, cityId, category, item, amount, notes, sub, subKind, req.user.id);
-    audit(req, { action: 'budget_update', entityType: 'budget', entityId: Number(r.lastInsertRowid), summary: `إضافة بند للموازنة ${year}${sub ? ` (${subKind}: ${sub})` : ''}: ${item} — ${fmtAmount(amount)}` });
+    audit(req, { action: 'budget_update', entityType: 'budget', entityId: Number(r.lastInsertRowid), summary: `إضافة بند للموازنة ${year}${subKind ? ` (${KIND_LABELS[subKind]}${sub ? `: ${sub}` : ''})` : ''}: ${item || category} — ${fmtAmount(amount)}` });
     flash(req, 'success', `تمت إضافة البند${item ? `: ${item}` : ''}`);
   }
   res.redirect(back(year, anchor));
@@ -142,7 +143,7 @@ router.get('/admin/budget/excel', (req, res) => {
   const progName = new Map(sum.programs.map((p) => [p.id, p.name]));
   for (const l of [...sum.revenueLines, ...sum.programs.flatMap((p) => p.lines)]) {
     ls.set(k, 1, { v: l.section === 'revenue' ? 'إيراد' : 'مصروف', s: S.cell }, 22);
-    ls.set(k, 2, { v: l.section === 'revenue' ? 'الجمعية' : `${progName.get(l.city_id) || ''}${l.sub ? ` — ${l.sub_kind || 'برامج وأنشطة'}: ${l.sub}` : ''}`, s: S.cell });
+    ls.set(k, 2, { v: l.section === 'revenue' ? 'الجمعية' : `${progName.get(l.city_id) || ''}${kindOf(l) ? ` — ${kindOf(l)}${l.sub ? `: ${l.sub}` : ''}` : ''}`, s: S.cell });
     ls.set(k, 3, { v: l.category, s: S.cell });
     ls.set(k, 4, { v: l.item, s: S.cell });
     ls.set(k, 5, { v: l.amount, s: S.money });
@@ -198,7 +199,7 @@ router.post('/admin/budget/import/:id/apply', (req, res) => {
     if (replace) removed = Number(q.run('UPDATE budget_lines SET deleted_at = ?, updated_by = ? WHERE year = ? AND deleted_at IS NULL', now, req.user.id, imp.year).changes);
     for (const l of p.lines) {
       q.run('INSERT INTO budget_lines (year, section, city_id, category, item, amount, notes, sub, sub_kind, created_by) VALUES (?,?,?,?,?,?,?,?,?,?)',
-        imp.year, l.section, l.section === 'expense' ? l.progId : null, l.category || '', l.item, l.amount, l.notes || null, l.sub || null, l.sub ? l.subKind || 'برامج وأنشطة' : null, req.user.id);
+        imp.year, l.section, l.section === 'expense' ? l.progId : null, l.category || '', l.item, l.amount, l.notes || null, l.sub || null, kindOf(l) || null, req.user.id);
     }
     q.run('UPDATE budget_imports SET applied_at = ? WHERE id = ?', now, imp.id);
     return { removed, added: p.lines.length };

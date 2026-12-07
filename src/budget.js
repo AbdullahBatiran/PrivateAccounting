@@ -28,7 +28,15 @@ export const REVENUE_SOURCES = ['إسناد حكومي (عقد الوزارة)',
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 export const HQ_RE = /المقر الرئيسي/;
 // تصنيف بنود المقر الرئيسي: كل برنامج/نشاط أو إدارة سطر مستقل بمخصصه
-export const SUB_KINDS = ['برامج وأنشطة', 'إدارة'];
+export const SUB_KINDS = ['إدارة', 'برامج وأنشطة'];
+export const KIND_LABELS = { 'إدارة': 'الإدارة', 'برامج وأنشطة': 'البرامج والأنشطة' };
+/** قسم بند المقر: «إدارة» أو «برامج وأنشطة» (الأنواع القديمة «برنامج»/«نشاط» = برامج وأنشطة)، و'' إن لم يُحدَّد */
+export function kindOf(l) {
+  const k = String(l?.sub_kind ?? l?.subKind ?? '').trim();
+  if (k === 'إدارة') return 'إدارة';
+  if (['برامج وأنشطة', 'برنامج', 'نشاط'].includes(k)) return 'برامج وأنشطة';
+  return l?.sub ? 'برامج وأنشطة' : '';
+}
 const quarterOf = (date) => (/^\d{4}-\d{2}/.test(date || '') ? Math.floor((Number(date.slice(5, 7)) - 1) / 3) + 1 : null);
 
 /** فروع لا تظهر في الموازنة (مصروفاتها الفعلية تبقى في الإجمالي) */
@@ -39,7 +47,7 @@ export function programs() {
 }
 
 export function budgetLines(year) {
-  return q.all('SELECT * FROM budget_lines WHERE year = ? AND deleted_at IS NULL ORDER BY section DESC, city_id, category, id', year);
+  return q.all('SELECT * FROM budget_lines WHERE year = ? AND deleted_at IS NULL ORDER BY section DESC, city_id, id', year);
 }
 
 /** الفعلي من التقرير المالي لسنة: لكل برنامج المجموع وكل ربع وكل نوع صرف */
@@ -76,18 +84,24 @@ export function budgetSummary(year) {
     const a = act.byProgram.get(p.id);
     // المقر الرئيسي: كل برنامج ونشاط سطر مستقل بمخصصه
     const isHQ = HQ_RE.test(p.name);
-    const subs = [];
+    // المقر: قسمان ثابتان (الإدارة، البرامج والأنشطة) تحت كل منهما بنوده، وبنود قديمة لم يُحدَّد قسمها إن وُجدت
+    const kinds = [];
     if (isHQ) {
-      for (const l of ls) {
-        const kind = l.sub ? l.sub_kind || 'برامج وأنشطة' : ''; const name = l.sub || '';
-        let g = subs.find((x) => x.kind === kind && x.name === name);
-        if (!g) { g = { kind, name, lines: [], budget: 0 }; subs.push(g); }
-        g.lines.push(l); g.budget = r2(g.budget + l.amount);
+      for (const kind of [...SUB_KINDS, '']) {
+        const kl = ls.filter((l) => kindOf(l) === kind); // بترتيب الإدخال
+        if (!kind && !kl.length) continue;
+        const names = [];
+        for (const l of kl) {
+          if (!l.sub) continue;
+          let g = names.find((x) => x.name === l.sub);
+          if (!g) { g = { name: l.sub, budget: 0 }; names.push(g); }
+          g.budget = r2(g.budget + l.amount);
+        }
+        kinds.push({ kind, label: kind ? KIND_LABELS[kind] : 'بنود لم يُحدَّد قسمها', lines: kl, names, budget: r2(kl.reduce((s, l) => s + l.amount, 0)) });
       }
-      subs.sort((x, y) => (x.name ? 1 : 0) - (y.name ? 1 : 0) || SUB_KINDS.indexOf(x.kind) - SUB_KINDS.indexOf(y.kind) || x.name.localeCompare(y.name, 'ar'));
     }
     return {
-      ...p, isHQ, subs, lines: ls, budget, actual: a.total, q: a.q, byType: a.byType, prevActual: prev.byProgram.get(p.id).total,
+      ...p, isHQ, kinds, lines: ls, budget, actual: a.total, q: a.q, byType: a.byType, prevActual: prev.byProgram.get(p.id).total,
       remaining: r2(budget - a.total), pct: budget ? Math.round((a.total / budget) * 1000) / 10 : null,
       over: budget > 0 && a.total > budget, near: budget > 0 && a.total <= budget && a.total >= budget * 0.9,
     };

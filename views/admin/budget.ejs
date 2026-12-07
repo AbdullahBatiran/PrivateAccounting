@@ -55,8 +55,9 @@
         <td><% if (p.pct != null) { %><span class="tag <%= pctTag(p) %>"><%= p.pct %>%</span><% } else { %><span class="muted small">بدون مخصص</span><% } %></td>
         <td class="muted"><%= p.prevActual ? fmtAmount(p.prevActual) : '—' %></td>
       </tr>
-      <% (p.subs || []).filter((g) => g.name).forEach(function (g) { %>
-      <tr class="muted small"><td>— <%= g.kind %>: <%= g.name %></td><td><%= fmtAmount(g.budget) %></td><td colspan="8"></td></tr>
+      <% (p.kinds || []).forEach(function (k) { %>
+      <tr class="muted small"><td>— <b><%= k.label %></b></td><td><%= fmtAmount(k.budget) %></td><td colspan="8"></td></tr>
+      <% k.names.forEach(function (g) { %><tr class="muted small"><td>&nbsp;&nbsp;&nbsp;· <%= g.name %></td><td><%= fmtAmount(g.budget) %></td><td colspan="8"></td></tr><% }) %>
       <% }) %>
     <% }) %>
     <tr class="muted"><td><b>الإجمالي</b><% if (t.unassigned) { %><div class="small">منها <%= fmtAmount(t.unassigned) %> خارج البرامج أعلاه (مثل مخزون الجمعية والخدمات التطوعية أو بدون دار)</div><% } %></td><td><b><%= fmtAmount(t.expBudget) %></b></td><td><b><%= fmtAmount(t.expActual) %></b></td><td colspan="4"></td><td dir="ltr"><b><%= fmtAmount(t.expBudget - t.expActual) %></b></td><td><%= t.pct != null ? t.pct + '%' : '' %></td><td class="muted"><b><%= fmtAmount(t.prevExp) %></b></td></tr>
@@ -74,19 +75,26 @@
     <option value="__new">+ إضافة تصنيف…</option>
   </select>
 <% } %>
-<% const lineRows = function (lines, section, cityId, sub, key) { const fid = `bn${section}${cityId || ''}${key || ''}`; const subInputs = sub && sub.name ? `<input type="hidden" name="sub" value="${sub.name.replace(/"/g, '&quot;')}"><input type="hidden" name="sub_kind" value="${sub.kind}">` : ''; %>
+<% const kindSelect = function (formId, value, locked) { %>
+  <select form="<%= formId %>" name="sub_kind" aria-label="القسم" <%= locked ? 'disabled' : '' %> <%= locked ? '' : 'required' %>>
+    <% if (!value) { %><option value="" selected>— القسم —</option><% } %>
+    <% SUB_KINDS.forEach(function (k) { %><option value="<%= k %>" <%= k === value ? 'selected' : '' %>><%= KIND_LABELS[k] %></option><% }) %>
+  </select>
+<% } %>
+<% const lineRows = function (lines, section, cityId, opts) { opts = opts || {}; const hq = !!opts.hq; const fid = `bn${section}${cityId || ''}`; %>
   <div class="table-scroll"><table class="table budget-lines">
-    <thead><tr><th><%= section === 'revenue' ? 'المصدر' : 'التصنيف' %></th><th>البند</th><th>المبلغ المقدّر</th><th>ملاحظات</th><th></th></tr></thead>
+    <thead><tr><% if (hq) { %><th>القسم</th><th>البرنامج / الإدارة</th><% } %><th><%= section === 'revenue' ? 'المصدر' : 'التصنيف' %></th><th>البند</th><th>المبلغ المقدّر</th><th>ملاحظات</th><th></th></tr></thead>
     <tbody>
     <% lines.forEach(function (l) { %>
       <tr class="bl-locked" data-bl-row>
+        <% if (hq) { %><td><% kindSelect('bl' + l.id, kindOf(l), true) %></td><td><input form="bl<%= l.id %>" name="sub" value="<%= l.sub || '' %>" readonly></td><% } %>
         <td><% if (section === 'revenue') { %><input form="bl<%= l.id %>" name="category" value="<%= l.category %>" list="budget-sources" readonly><% } else { catSelect('bl' + l.id, l.category, true); } %></td>
         <td><input form="bl<%= l.id %>" name="item" value="<%= l.item %>" readonly></td>
         <td><input form="bl<%= l.id %>" name="amount" value="<%= l.amount %>" dir="ltr" inputmode="decimal" size="10" readonly></td>
         <td><input form="bl<%= l.id %>" name="notes" value="<%= l.notes || '' %>" readonly></td>
         <td class="nowrap">
           <form id="bl<%= l.id %>" method="post" action="/admin/budget/line" class="inline">
-            <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="year" value="<%= year %>"><input type="hidden" name="id" value="<%= l.id %>"><input type="hidden" name="section" value="<%= section %>"><input type="hidden" name="city_id" value="<%= cityId || '' %>"><%- subInputs %>
+            <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="year" value="<%= year %>"><input type="hidden" name="id" value="<%= l.id %>"><input type="hidden" name="section" value="<%= section %>"><input type="hidden" name="city_id" value="<%= cityId || '' %>">
             <button class="btn btn-sm btn-primary" type="submit" title="حفظ التعديل" data-bl-save hidden><%- icon('check') %> حفظ</button>
           </form>
           <form method="post" action="/admin/budget/line/<%= l.id %>/delete" class="inline" data-confirm="حذف البند &quot;<%= l.item %>&quot;؟">
@@ -97,6 +105,8 @@
         </td>
       </tr>
     <% }) %>
+    <% if (!lines.length && hq) { %><tr><td colspan="7" class="muted small">لا توجد بنود بعد — أضيفيها من «إضافة بند للمقر» بالأسفل.</td></tr><% } %>
+    <% if (!opts.noNew) { %>
       <tr class="budget-new">
         <td><% if (section === 'revenue') { %><input form="<%= fid %>" name="category" list="budget-sources" placeholder="المصدر"><% } else { catSelect(fid, ''); } %></td>
         <td><input form="<%= fid %>" name="item" placeholder="بند جديد"></td>
@@ -104,11 +114,12 @@
         <td><input form="<%= fid %>" name="notes" placeholder="اختياري"></td>
         <td>
           <form id="<%= fid %>" method="post" action="/admin/budget/line" class="inline">
-            <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="year" value="<%= year %>"><input type="hidden" name="section" value="<%= section %>"><input type="hidden" name="city_id" value="<%= cityId || '' %>"><%- subInputs %>
+            <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="year" value="<%= year %>"><input type="hidden" name="section" value="<%= section %>"><input type="hidden" name="city_id" value="<%= cityId || '' %>">
             <button class="btn btn-sm btn-primary" type="submit"><%- icon('plus') %> إضافة</button>
           </form>
         </td>
       </tr>
+    <% } %>
     </tbody>
   </table></div>
 <% } %>
@@ -124,18 +135,21 @@
   <h2><%- icon('pin') %> <%= p.name %> — <%= fmtAmount(p.budget) %> <span class="muted small">(الفعلي <%= fmtAmount(p.actual) %><%= p.pct != null ? `، ${p.pct}%` : '' %>)</span></h2>
   <% if (Object.keys(p.byType).length) { %><p class="muted small">الفعلي حسب نوع الصرف: <%= Object.entries(p.byType).map(([k, v]) => `${k} ${fmtAmount(v)}`).join(' — ') %></p><% } %>
   <% if (!p.isHQ) { lineRows(p.lines, 'expense', p.id); } else { %>
-    <p class="muted small">كل برنامج ونشاط وإدارة في المقر الرئيسي سطر مستقل بمخصصه. أضيفي واحداً جديداً من الأسفل، ويمكن إضافة بنود أخرى تحته بعد ذلك.</p>
-    <% p.subs.forEach(function (g, gi) { %>
-      <h3 class="budget-sub"><%= g.name ? g.kind + ': ' + g.name : 'بنود عامة للمقر' %> — <%= fmtAmount(g.budget) %></h3>
-      <% lineRows(g.lines, 'expense', p.id, g, 's' + gi) %>
+    <p class="muted small">بنود المقر الرئيسي قسمان: <b>الإدارة</b> و<b>البرامج والأنشطة</b>، كل قسم تحته بنوده بترتيب إدخالها. أضيفي البند من «إضافة بند للمقر» بالأسفل واختاري قسمه، ولنقل بند لقسم آخر اضغطي ✎ وغيّري «القسم».</p>
+    <% p.kinds.forEach(function (k) { %>
+      <h3 class="budget-sub budget-kind<%= k.kind ? '' : ' budget-sub-warn' %>"><%= k.label %> — <%= fmtAmount(k.budget) %></h3>
+      <% if (!k.kind) { %><p class="small budget-warn"><%- icon('alert') %> هذه البنود أُضيفت قبل تحديد القسم: اضغطي ✎ في كل بند واختاري «الإدارة» أو «البرامج والأنشطة» ثم احفظي.</p><% } %>
+      <% lineRows(k.lines, 'expense', p.id, { hq: true, noNew: true }) %>
     <% }) %>
-    <h3 class="budget-sub">إضافة</h3>
+    <h3 class="budget-sub">إضافة بند للمقر</h3>
     <form method="post" action="/admin/budget/line" class="row-form" id="hqadd<%= p.id %>">
       <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="year" value="<%= year %>"><input type="hidden" name="section" value="expense"><input type="hidden" name="city_id" value="<%= p.id %>">
-      <select name="sub_kind" aria-label="النوع"><% SUB_KINDS.forEach(function (k) { %><option><%= k %></option><% }) %></select>
-      <input name="sub" placeholder="الاسم (مثل: إدارة الموارد البشرية)" maxlength="100">
+      <% kindSelect('hqadd' + p.id, '', false) %>
+      <input name="sub" placeholder="البرنامج / الإدارة (اختياري)" maxlength="100">
       <% catSelect('hqadd' + p.id, '') %>
+      <input name="item" placeholder="البند" maxlength="200">
       <input name="amount" placeholder="0.00" dir="ltr" inputmode="decimal" size="10">
+      <input name="notes" placeholder="ملاحظات" maxlength="500">
       <button class="btn btn-sm btn-primary" type="submit"><%- icon('plus') %> إضافة</button>
     </form>
   <% } %>

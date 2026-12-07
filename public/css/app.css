@@ -585,6 +585,8 @@ input.qy-acc::placeholder { color: #9aa1ac; }
 
 /* ---------- الموازنة التقديرية ---------- */
 .budget-lines input { width: 100%; min-width: 7rem; }
+.budget-lines select { min-width: 10rem; }
+.budget-lines select[name="sub_kind"] { min-width: 9.5rem; }
 .budget-new td { background: #f7faf9; }
 
 /* ---------- المحتوى المحلي ---------- */
@@ -603,6 +605,9 @@ input.qy-acc::placeholder { color: #9aa1ac; }
 .income-months td, .income-months th { white-space: nowrap; }
 .income-months .row-net td { border-bottom: 2px solid var(--border); }
 .budget-sub { font-size: .95rem; margin: 1rem 0 .35rem; color: var(--muted); }
+.budget-kind { font-size: 1.05rem; color: #0b3b37; border-bottom: 2px solid #0b3b37; padding-bottom: .25rem; margin-top: 1.4rem; }
+.budget-sub-warn { color: #b54708; border-color: #b54708; }
+.budget-warn { color: #b54708; margin: .2rem 0 .4rem; }
 .bl-locked input, .bl-locked select { border-color: transparent; background: transparent; box-shadow: none; color: inherit; opacity: 1; }
 .bl-locked select { appearance: none; -webkit-appearance: none; }
 .budget-lines [data-bl-save][hidden], .budget-lines [data-bl-edit][hidden] { display: none; }

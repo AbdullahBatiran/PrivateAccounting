@@ -117,7 +117,7 @@ function readSystemSheet(aoa, progs) {
     const [pname, subPart] = clean(row[C.prog]).split(' — ');
     const prog = progs.find((p) => normB(p.name) === normB(pname));
     if (!prog) { missing.add(pname); continue; }
-    const m = subPart?.match(/^(برامج وأنشطة|برنامج|نشاط|إدارة): (.+)$/);
+    const m = subPart?.match(/^(برامج وأنشطة|برنامج|نشاط|إدارة)(?:: (.+))?$/);
     out.push({ section: 'expense', progId: prog.id, progName: prog.name, sub: m ? m[2] : null, subKind: m ? m[1] : null,
       category: clean(row[C.cat]) || guessCategory(item), item, amount: r2(amount), notes: clean(row[C.notes]) || null });
   }

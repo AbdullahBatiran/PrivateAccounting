@@ -86,9 +86,13 @@ test('الموازنة: برامج وأنشطة المقر الرئيسي كل �
   await req('POST', '/admin/cities', { name: 'المقر الرئيسي' });
   const hq = db.prepare("SELECT id FROM cities WHERE name = 'المقر الرئيسي'").get().id;
   let r = await req('GET', `/admin/budget?year=${YEAR}`);
-  assert.match(r.text, /<h3 class="budget-sub">إضافة<\/h3>/);
-  assert.ok(r.text.includes('<option>برامج وأنشطة</option>') && r.text.includes('<option>إدارة</option>'));
+  assert.match(r.text, /<h3 class="budget-sub">إضافة بند للمقر<\/h3>/);
+  assert.ok(r.text.includes('>الإدارة</option>') && r.text.includes('>البرامج والأنشطة</option>'));
   assert.doesNotMatch(r.text, /بنود عامة للمقر|أول بند/);
+  // قسما المقر ظاهران دائماً، ونموذج الإضافة واحد فقط (بلا صف إضافة داخل كل قسم)
+  assert.match(r.text, /الإدارة — 0\.00<\/h3>/);
+  assert.match(r.text, /البرامج والأنشطة — 0\.00<\/h3>/);
+  assert.equal((r.text.match(new RegExp(`id="bnexpense${hq}"`, 'g')) || []).length, 0);
   assert.match(r.text, new RegExp(`<select form="hqadd${hq}" name="category"`)); // خانة التصنيف في نموذج الإضافة
   // الإضافة بدون "أول بند": سطر باسم البرنامج أو الإدارة وتصنيفها
   await req('POST', '/admin/budget/line', { year: String(YEAR), section: 'expense', city_id: String(hq), sub_kind: 'برامج وأنشطة', sub: 'برنامج التوعية', amount: '2000' });
@@ -100,13 +104,34 @@ test('الموازنة: برامج وأنشطة المقر الرئيسي كل �
   await req('GET', `/admin/budget?year=${YEAR}`);
   await req('POST', '/admin/budget/line', { year: String(YEAR), section: 'expense', city_id: String(hq), sub_kind: 'برامج وأنشطة', sub: 'برنامج التوعية', item: 'إعلانات', amount: '1000' });
   await req('GET', `/admin/budget?year=${YEAR}`);
+  // القسم يُحفظ ولو بلا اسم برنامج/إدارة
+  await req('POST', '/admin/budget/line', { year: String(YEAR), section: 'expense', city_id: String(hq), sub_kind: 'إدارة', category: 'التأمينات الطبية', amount: '700' });
+  assert.equal(db.prepare("SELECT sub_kind FROM budget_lines WHERE category = 'التأمينات الطبية'").get().sub_kind, 'إدارة');
+  await req('GET', `/admin/budget?year=${YEAR}`);
+  // بند قديم بلا قسم يظهر في «بنود لم يُحدَّد قسمها» حتى تُحدِّده
   await req('POST', '/admin/budget/line', { year: String(YEAR), section: 'expense', city_id: String(hq), item: 'قرطاسية المقر', amount: '300' });
-  const p = budgetSummary(YEAR).programs.find((x) => x.id === hq);
-  assert.equal(p.budget, 3800);
-  assert.deepEqual(p.subs.map((g) => [g.kind, g.name, g.budget]), [['', '', 300], ['برامج وأنشطة', 'برنامج التوعية', 3000], ['إدارة', 'إدارة الموارد البشرية', 500]]);
+  let p = budgetSummary(YEAR).programs.find((x) => x.id === hq);
+  assert.equal(p.budget, 4500);
+  // بترتيب الإدخال داخل كل قسم
+  assert.deepEqual(p.kinds.map((k) => [k.kind, k.budget, k.lines.map((l) => l.item || l.category)]), [
+    ['إدارة', 1200, ['إدارة الموارد البشرية', 'التأمينات الطبية']],
+    ['برامج وأنشطة', 3000, ['برنامج التوعية', 'إعلانات']],
+    ['', 300, ['قرطاسية المقر']],
+  ]);
+  assert.deepEqual(p.kinds[1].names, [{ name: 'برنامج التوعية', budget: 3000 }]);
   r = await req('GET', `/admin/budget?year=${YEAR}`);
-  assert.match(r.text, /— برامج وأنشطة: برنامج التوعية<\/td><td>3,000\.00/);
-  assert.match(r.text, /إجمالي مصروفات المقر الرئيسي<\/span>\s*<b>3,800\.00<\/b>/);
+  assert.match(r.text, /بنود لم يُحدَّد قسمها — 300\.00/);
+  assert.match(r.text, /— <b>البرامج والأنشطة<\/b><\/td><td>3,000\.00/);
+  // نقل البند القديم إلى «الإدارة» من التعديل
+  const old = db.prepare("SELECT id FROM budget_lines WHERE item = 'قرطاسية المقر'").get().id;
+  await req('POST', '/admin/budget/line', { year: String(YEAR), id: String(old), section: 'expense', city_id: String(hq), sub_kind: 'إدارة', sub: '', item: 'قرطاسية المقر', amount: '300' });
+  p = budgetSummary(YEAR).programs.find((x) => x.id === hq);
+  assert.deepEqual(p.kinds.map((k) => [k.kind, k.budget]), [['إدارة', 1500], ['برامج وأنشطة', 3000]]);
+  r = await req('GET', `/admin/budget?year=${YEAR}`);
+  assert.doesNotMatch(r.text, /بنود لم يُحدَّد قسمها/);
+  await req('POST', '/admin/budget/line', { year: String(YEAR), section: 'expense', city_id: String(hq), sub_kind: 'إدارة', item: 'تعديل', amount: '-700' }); // مبلغ خاطئ لا يُحفظ
+  r = await req('GET', `/admin/budget?year=${YEAR}`);
+  assert.match(r.text, /إجمالي مصروفات المقر الرئيسي<\/span>\s*<b>4,500\.00<\/b>/);
   r = await req('GET', `/admin/budget/excel?year=${YEAR}`);
   const ls = XLSX.read(r.buf, { type: 'buffer' }).Sheets['البنود'];
   const progCol = Object.keys(ls).filter((k) => /^C\d+$/.test(k)).map((k) => ls[k].v);
@@ -165,7 +190,7 @@ test('الموازنة: استيراد ملف Excel (نموذج الجمعية) 
   assert.equal(sum.totals.expBudget, 2800.26); // غير 2026: ورقة دار الإيواء لا تُستورد ("دور الإيواء" ليست في الموازنة)
   assert.ok(!sum.programs.some((x) => /الإيواء|مخزون الجمعية|الخدمات التطوعية/.test(x.name)));
   const hq = sum.programs.find((x) => x.id === id('المقر الرئيسي'));
-  assert.deepEqual(hq.subs.map((g) => [g.kind, g.name, g.budget]), [['برامج وأنشطة', 'المشاريع', 1500.26], ['إدارة', 'المصروفات العمومية', 500]]);
+  assert.deepEqual(hq.kinds.map((k) => [k.kind, k.names.map((g) => [g.name, g.budget])]), [['إدارة', [['المصروفات العمومية', 500]]], ['برامج وأنشطة', [['المشاريع', 1500.26]]]]);
   assert.equal(sum.programs.find((x) => x.id === id('مساعدات اجتماعية')).budget, 800);
   const cat = (item) => db.prepare('SELECT category FROM budget_lines WHERE year = ? AND item = ? AND deleted_at IS NULL').get(Y, item).category;
   assert.equal(cat('مساعدات الايجارات'), 'المساعدات النقدية غير المقيدة');
