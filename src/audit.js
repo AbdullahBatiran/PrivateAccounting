@@ -67,6 +67,8 @@ export const ACTION_LABELS = {
   local_content_update: 'تعديل تصنيف المحتوى المحلي',
   income_sync: 'قراءة مصروفات الدور من قيود',
   asset_count: 'جرد الأصول',
+  fixed_asset_update: 'تعديل الأصول الثابتة',
+  fixed_asset_import: 'استيراد سجل الأصول الثابتة',
   statement_bank: 'التسويات البنكية',
   statement_payroll: 'بيان ومسير الرواتب',
   statement_insurance: 'بيان التأمينات',

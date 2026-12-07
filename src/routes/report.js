@@ -92,7 +92,17 @@ function manualRows(entity, f) {
     .map((r) => ({ ...r, month: monthName(r.date), attachments: attachmentsFor(entity, r.id) }));
 }
 
+// آخر فلاتر اختارتها المشرفة (السنة، الشهر، الدار، الحالة، البحث، الورقة، الصفحة) تبقى حتى تغيّرها
+const LAST_Q = 'rq';
+const lastQuery = (req) => String(req.cookies?.[LAST_Q] || '');
 router.get('/admin/report', (req, res) => {
+  const qs = req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?') + 1) : '';
+  if (!qs) {
+    const last = lastQuery(req);
+    if (last && last.length < 600) return res.redirect(`/admin/report?${last}`);
+  } else if (qs.length < 600) {
+    res.append('Set-Cookie', `${LAST_Q}=${encodeURIComponent(qs)}; Path=/admin/report; Max-Age=31536000; HttpOnly; SameSite=Lax`);
+  }
   const f = filters(req);
   const ordersId = ordersCityId();
   const expenses = reportRows(f);

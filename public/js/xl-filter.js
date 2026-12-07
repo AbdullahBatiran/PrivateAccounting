@@ -1,8 +1,17 @@
 // فلترة جداول التقرير المالي مثل فلتر Excel: سهم في رأس كل عمود، قائمة قيمه بمربعات اختيار، بحث، وترتيب تصاعدي/تنازلي
 (function () {
   'use strict';
+  // الصفحة تبقى كما تركتها المشرفة: فلاتر الأعلى (السنة/الشهر/الدار/الصفحة) وفلاتر الأعمدة والترتيب وموضع التمرير
+  const PAGE = location.pathname;
+  const store = {
+    get(k) { try { return JSON.parse(localStorage.getItem(`xf:${PAGE}:${k}`)); } catch { return null; } },
+    set(k, v) { try { if (v == null) localStorage.removeItem(`xf:${PAGE}:${k}`); else localStorage.setItem(`xf:${PAGE}:${k}`, JSON.stringify(v)); } catch { /* التخزين ممتلئ أو ممنوع */ } },
+  };
+  // (فلاتر الأعلى يتذكرها الخادم: فتح التقرير من القائمة يرجع لآخر فلاتر)
+
   const tables = document.querySelectorAll('table.xl[data-filterable]');
   if (!tables.length) return;
+  const tab = new URLSearchParams(location.search).get('tab') || 'expenses';
 
   const norm = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
   const EMPTY = '(فارغ)';
@@ -22,7 +31,8 @@
     return v || EMPTY;
   }
 
-  tables.forEach((table) => {
+  tables.forEach((table, ti) => {
+    const KEY = `cols:${tab}:${ti}`;
     const headRow = table.tHead && table.tHead.rows[0];
     const body = table.tBodies[0];
     if (!headRow || !body) return;
@@ -37,7 +47,10 @@
     bar.hidden = true;
     (table.closest('.sheet-scroll') || table).before(bar);
 
+    let sorted = null; // [رقم العمود، الاتجاه]
+    const save = () => store.set(KEY, filters.size || sorted ? { f: [...filters].map(([c, set]) => [c, [...set]]), s: sorted } : null);
     function apply() {
+      save();
       let shown = 0; let total = 0; const all = dataRows();
       all.forEach((tr) => {
         let ok = true;
@@ -59,6 +72,7 @@
     }
 
     function sortBy(ci, dir) {
+      sorted = [ci, dir]; save();
       const rows = dataRows();
       const after = Array.from(body.rows).filter((tr) => !tr.hasAttribute('data-id')); // سطور الإضافة تبقى في الآخر
       rows.sort((a, b) => {
@@ -147,5 +161,30 @@
       b.addEventListener('click', (e) => { e.stopPropagation(); if (open && open.dataset.col === String(ci)) { close(); return; } popup(ci, b); if (open) open.dataset.col = String(ci); });
       th.appendChild(b);
     });
+
+    // استرجاع آخر فلاتر وترتيب لهذا الجدول
+    const saved = store.get(KEY);
+    if (saved) {
+      for (const [c, vals] of saved.f || []) if (ths[c]) filters.set(c, new Set(vals));
+      if (saved.s && ths[saved.s[0]]) sortBy(saved.s[0], saved.s[1]);
+      if (filters.size) apply();
+    }
   });
+
+  // موضع التمرير: يُحفظ عند التمرير ويُسترجع عند الرجوع (إلا إذا كان الرابط يشير لسطر معيّن)
+  const scrollers = () => Array.from(document.querySelectorAll('.sheet-scroll'));
+  const posKey = `pos:${location.search}`;
+  let t = null;
+  const remember = () => { clearTimeout(t); t = setTimeout(() => store.set(posKey, { y: window.scrollY, s: scrollers().map((el) => [el.scrollTop, el.scrollLeft]) }), 150); };
+  window.addEventListener('scroll', remember, { passive: true });
+  scrollers().forEach((el) => el.addEventListener('scroll', remember, { passive: true }));
+  window.addEventListener('pagehide', () => { clearTimeout(t); store.set(posKey, { y: window.scrollY, s: scrollers().map((el) => [el.scrollTop, el.scrollLeft]) }); });
+  const pos = store.get(posKey);
+  if (pos && !location.hash) {
+    const restore = () => {
+      scrollers().forEach((el, i) => { if (pos.s && pos.s[i]) { el.scrollTop = pos.s[i][0]; el.scrollLeft = pos.s[i][1]; } });
+      window.scrollTo(0, pos.y || 0);
+    };
+    if (document.readyState === 'complete') restore(); else window.addEventListener('load', restore, { once: true });
+  }
 })();

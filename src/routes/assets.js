@@ -1,9 +1,12 @@
 // صفحة "جرد الأصول": المصروفات المعيّنة أصولاً في التقرير المالي، وجردها السنوي (الحالة والموقع والعدد)
 import { Router } from 'express';
-import { q } from '../db.js';
-import { requireLogin, requireAdmin, flash } from '../auth.js';
+import fs from 'node:fs';
+import XLSX from 'xlsx';
+import { q, tx } from '../db.js';
+import { requireLogin, requireAdmin, flash, csrfOk } from '../auth.js';
 import { audit } from '../audit.js';
-import { contentDisposition } from '../files.js';
+import { contentDisposition, upload, cleanupTemp } from '../files.js';
+import { groups, netFixedAssets, activeAssets, baselineYears, parseRegister, importRegister, groupOf } from '../fixedAssets.js';
 import { toInt, str, fmtAmount, fmtDateTime, currentPeriod, parseAmount } from '../util.js';
 import { reportRows } from '../expenses.js';
 import { S, buildXlsx, newSheet } from '../xlsxWriter.js';
@@ -13,7 +16,8 @@ router.use('/admin/assets', requireLogin, requireAdmin);
 
 export const ASSET_STATUS = ['موجود', 'يحتاج صيانة', 'تالف', 'مفقود', 'مستبعد'];
 const pickYear = (v) => { const y = toInt(v); return y >= 2020 && y <= 2100 ? y : Number(currentPeriod().slice(0, 4)); };
-const yearsList = (year) => { const cur = Number(currentPeriod().slice(0, 4)); const s = new Set([year]); for (let y = 2025; y <= cur; y++) s.add(y); return [...s].sort((a, b) => b - a); };
+// السنوات: من 2025 حتى العام القادم (نموذج صافي الأصول الثابتة للعام القادم)
+const yearsList = (year) => { const cur = Number(currentPeriod().slice(0, 4)); const s = new Set([year]); for (let y = 2025; y <= cur + 1; y++) s.add(y); return [...s].sort((a, b) => b - a); };
 
 /** الأصول حتى نهاية السنة (المشتراة فيها أو قبلها) مع جرد السنة وآخر جرد سابق */
 export function assetsFor(year) {
@@ -29,7 +33,16 @@ router.get('/admin/assets', (req, res) => {
   const year = pickYear(req.query.year);
   const assets = assetsFor(year);
   const counted = assets.filter((a) => a.count);
+  const register = activeAssets();
+  const linked = new Set(register.map((a) => a.entry_id).filter(Boolean));
+  const gs = groups();
+  const grpF = gs.some((g) => g.key === req.query.grp) ? req.query.grp : '';
   res.render('admin/assets', {
+    fa: netFixedAssets(year), groups: gs, grpF, baselineYears: baselineYears(),
+    baseRows: Object.fromEntries(q.all('SELECT * FROM fixed_asset_opening WHERE year = ?', (baselineYears().filter((y) => y < year).pop() ?? baselineYears().pop() ?? year - 1)).map((r) => [r.grp, r])),
+    register: register.filter((a) => !grpF || a.grp === grpF), registerCount: register.length,
+    registerTotal: register.filter((a) => !a.disposed_date || a.disposed_date.slice(0, 4) > String(year)).reduce((s, a) => s + a.cost, 0),
+    pendingReport: assets.filter((a) => !linked.has(a.id)), guessGroup: (name) => groupOf('', name),
     title: 'جرد الأصول', year, years: yearsList(year), assets, ASSET_STATUS, fmtAmount, fmtDateTime,
     stats: {
       n: assets.length, value: assets.reduce((s, a) => s + (Number(a.amount) || 0), 0), counted: counted.length,
@@ -80,4 +93,166 @@ router.get('/admin/assets/excel', (req, res) => {
   audit(req, { action: 'export_excel', summary: `تنزيل جرد الأصول ${year}` });
   res.set({ 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': contentDisposition('attachment', `جرد الأصول ${year}.xlsx`) });
   res.send(buildXlsx([sh]));
+});
+
+// ================= الأصول الثابتة: السجل، والإهلاك، ونموذج صافي الأصول الثابتة =================
+const back = (year, anchor = '') => `/admin/assets?year=${year}${anchor ? `#${anchor}` : ''}`;
+const dateOrNull = (v) => { const s = str(v, 10); return /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) ? s : null; };
+const amountOr = (v, d = null) => { const n = parseAmount(v); return n === null || !Number.isFinite(n) ? d : Math.round(n * 100) / 100; };
+
+// نسب الإهلاك، وتكلفة الأصول المهلكة بالكامل، والرصيد المعتمد، وتعديل إهلاك السنة يدوياً
+router.post('/admin/assets/settings', (req, res) => {
+  const year = pickYear(req.body.year);
+  const baseYear = toInt(req.body.base_year);
+  const changes = {};
+  tx(() => {
+    for (const g of groups()) {
+      // الخانة غير المرسلة تبقى كما هي
+      const rate = `rate_${g.key}` in req.body ? amountOr(req.body[`rate_${g.key}`], g.rate) : g.rate;
+      const full = `full_${g.key}` in req.body ? amountOr(req.body[`full_${g.key}`], 0) : g.full_dep_cost;
+      if (rate < 0 || rate > 100) continue;
+      if (rate !== g.rate || full !== g.full_dep_cost) changes[g.name] = [`${g.rate}% / ${g.full_dep_cost}`, `${rate}% / ${full}`];
+      q.run('UPDATE fixed_asset_groups SET rate = ?, full_dep_cost = ? WHERE key = ?', rate, full, g.key);
+      if (baseYear >= 2000 && baseYear < year && (`cost_${g.key}` in req.body)) {
+        const cost = amountOr(req.body[`cost_${g.key}`], 0); const accum = amountOr(req.body[`accum_${g.key}`], 0);
+        const old = q.get('SELECT cost, accum FROM fixed_asset_opening WHERE year = ? AND grp = ?', baseYear, g.key);
+        if (!old || old.cost !== cost || old.accum !== accum) changes[`رصيد ${baseYear} — ${g.name}`] = [old ? `${old.cost} / ${old.accum}` : '', `${cost} / ${accum}`];
+        q.run(`INSERT INTO fixed_asset_opening (year, grp, cost, accum) VALUES (?,?,?,?)
+               ON CONFLICT(year, grp) DO UPDATE SET cost = excluded.cost, accum = excluded.accum`, baseYear, g.key, cost, accum);
+      }
+      if (!(`dep_${g.key}` in req.body)) continue;
+      const ov = str(req.body[`dep_${g.key}`], 30);
+      const had = q.get('SELECT dep FROM fixed_asset_dep_override WHERE year = ? AND grp = ?', year, g.key);
+      if (ov === '') { if (had) { q.run('DELETE FROM fixed_asset_dep_override WHERE year = ? AND grp = ?', year, g.key); changes[`إهلاك ${year} — ${g.name}`] = [had.dep, 'تلقائي']; } }
+      else if (ov != null) {
+        const d = amountOr(ov, null);
+        if (d !== null && d >= 0 && (!had || had.dep !== d)) {
+          q.run(`INSERT INTO fixed_asset_dep_override (year, grp, dep) VALUES (?,?,?) ON CONFLICT(year, grp) DO UPDATE SET dep = excluded.dep`, year, g.key, d);
+          changes[`إهلاك ${year} — ${g.name}`] = [had ? had.dep : 'تلقائي', d];
+        }
+      }
+    }
+    if (Object.keys(changes).length) audit(req, { action: 'fixed_asset_update', entityType: 'fixed_assets', summary: `إعدادات إهلاك الأصول الثابتة (${year})`, details: changes });
+  });
+  flash(req, 'success', Object.keys(changes).length ? 'تم حفظ الإعدادات' : 'لا تغيير');
+  res.redirect(back(year, 'fa-settings'));
+});
+
+const ASSET_FIELDS = { name: 'اسم الأصل', ref: 'الرقم المرجعي', category: 'التصنيف', grp: 'المجموعة', purchase_date: 'تاريخ الشراء', cost: 'التكلفة', location: 'الموقع', disposed_date: 'تاريخ الاستبعاد', notes: 'ملاحظات', depreciable: 'قابل للإهلاك' };
+function assetFromBody(body) {
+  const gs = groups();
+  return {
+    name: str(body.name, 200).replace(/\s+/g, ' '), ref: str(body.ref, 40) || null, category: str(body.category, 80) || null,
+    grp: gs.some((g) => g.key === body.grp) ? body.grp : null, purchase_date: dateOrNull(body.purchase_date), cost: amountOr(body.cost, null),
+    location: str(body.location, 120) || null, disposed_date: dateOrNull(body.disposed_date), notes: str(body.notes, 500) || null,
+    depreciable: body.grp === 'land' ? 0 : 1,
+  };
+}
+
+// إضافة أصل أو تعديله
+router.post('/admin/assets/fixed', (req, res) => {
+  const year = pickYear(req.body.year);
+  const id = toInt(req.body.id);
+  const a = assetFromBody(req.body);
+  const go = (t, m) => { flash(req, t, m); res.redirect(back(year, id ? `fa${id}` : 'fa-register')); };
+  if (!a.name) return go('error', 'اكتبي اسم الأصل');
+  if (!a.grp) return go('error', 'اختاري مجموعة الأصل');
+  if (a.cost === null || a.cost < 0) return go('error', 'اكتبي تكلفة الأصل رقماً صحيحاً');
+  const entryId = toInt(req.body.entry_id) || null;
+  if (id) {
+    const old = q.get('SELECT * FROM fixed_assets WHERE id = ? AND deleted_at IS NULL', id);
+    if (!old) return go('error', 'الأصل غير موجود');
+    const changes = {};
+    for (const [k, label] of Object.entries(ASSET_FIELDS)) if (String(old[k] ?? '') !== String(a[k] ?? '')) changes[label] = [old[k] ?? '', a[k] ?? ''];
+    if (!Object.keys(changes).length) return go('success', 'لا تغيير');
+    q.run(`UPDATE fixed_assets SET name = ?, ref = ?, category = ?, grp = ?, purchase_date = ?, cost = ?, location = ?, disposed_date = ?, notes = ?, depreciable = ?,
+             updated_at = ? WHERE id = ?`, a.name, a.ref, a.category, a.grp, a.purchase_date, a.cost, a.location, a.disposed_date, a.notes, a.depreciable, new Date().toISOString(), id);
+    audit(req, { action: 'fixed_asset_update', entityType: 'fixed_asset', entityId: id, summary: `تعديل الأصل الثابت «${a.name}»`, details: changes });
+    return go('success', 'تم حفظ الأصل');
+  }
+  const r = q.run(`INSERT INTO fixed_assets (ref, name, category, grp, depreciable, purchase_date, cost, location, disposed_date, notes, entry_id, created_by)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`, a.ref, a.name, a.category, a.grp, a.depreciable, a.purchase_date, a.cost, a.location, a.disposed_date, a.notes, entryId, req.user.id);
+  audit(req, { action: 'fixed_asset_update', entityType: 'fixed_asset', entityId: Number(r.lastInsertRowid), summary: `إضافة الأصل الثابت «${a.name}» (${fmtAmount(a.cost)})` });
+  go('success', 'تمت إضافة الأصل');
+});
+
+router.post('/admin/assets/fixed/:id/delete', (req, res) => {
+  const year = pickYear(req.body.year);
+  const a = q.get('SELECT * FROM fixed_assets WHERE id = ? AND deleted_at IS NULL', toInt(req.params.id));
+  if (a) {
+    q.run('UPDATE fixed_assets SET deleted_at = ? WHERE id = ?', new Date().toISOString(), a.id);
+    audit(req, { action: 'fixed_asset_update', entityType: 'fixed_asset', entityId: a.id, summary: `حذف الأصل الثابت «${a.name}» من السجل` });
+    flash(req, 'success', 'حُذف الأصل من السجل');
+  }
+  res.redirect(back(year, 'fa-register'));
+});
+
+// استيراد سجل الأصول من Excel (تصدير قيود: الرقم المرجعي، اسم الأصل، تصنيف الأصل، تاريخ الشراء، سعر الشراء…)
+router.post('/admin/assets/fixed/import', (req, res) => {
+  upload.single('file')(req, res, (err) => {
+    const tmp = req.file ? [req.file] : [];
+    const year = pickYear(req.body?.year);
+    const fail = (m) => { cleanupTemp(tmp); flash(req, 'error', m); res.redirect(back(year, 'fa-register')); };
+    if (err) return fail('تعذّر استلام الملف');
+    if (!csrfOk(req)) return fail('انتهت صلاحية النموذج، حدّثي الصفحة');
+    if (!req.file) return fail('اختاري ملف سجل الأصول (Excel)');
+    let rows = null;
+    try {
+      const wb = XLSX.read(fs.readFileSync(req.file.path), { type: 'buffer', cellDates: true });
+      for (const n of wb.SheetNames) { rows = parseRegister(XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, defval: '', raw: true })); if (rows) break; }
+    } catch (e) { console.error('assets import', e); }
+    cleanupTemp(tmp);
+    if (!rows || !rows.length) return fail('لم يُعثر في الملف على عمودي "اسم الأصل" و"سعر الشراء"');
+    const r = tx(() => importRegister(rows, req.user.id));
+    audit(req, { action: 'fixed_asset_import', entityType: 'fixed_assets', summary: `استيراد سجل الأصول الثابتة: ${r.added} جديد، ${r.updated} محدّث` });
+    flash(req, 'success', `تم استيراد السجل: ${r.added} أصل جديد، ${r.updated} محدّث`);
+    res.redirect(back(year, 'fa-register'));
+  });
+});
+
+// تنزيل نموذج صافي الأصول الثابتة (شكل إيضاح القوائم المالية + شكل جدول الأصول) وسجل الأصول
+router.get('/admin/assets/net.xlsx', (req, res) => {
+  const year = pickYear(req.query.year);
+  const fa = netFixedAssets(year);
+  if (!fa.baseline) { flash(req, 'error', 'أدخلي الرصيد المعتمد أولاً'); return res.redirect(back(year, 'fa-settings')); }
+  const m = (v) => ({ v: v ?? 0, s: S.money }); const mt = (v) => ({ v: v ?? 0, s: S.moneyT });
+  // 1) شكل الإيضاح: سطر لكل مجموعة
+  const note = newSheet('صافي الأصول الثابتة', [2, 22, 15, 15, 15, 15, 15, 15, 15, 15, 16, 16]);
+  note.set(2, 1, { v: `صافي الأصول الثابتة — السنة المنتهية في 31 ديسمبر ${year}م`, s: S.title }, 26);
+  for (let c = 2; c <= 11; c++) note.set(2, c, { s: S.title });
+  note.merges.push('B2:L2');
+  ['البيان', 'تكلفة الأصول بداية السنة', 'الإضافات خلال السنة', 'الاستبعادات خلال السنة', 'تكلفة الأصول نهاية السنة', 'مجمع الإهلاك بداية السنة',
+    'الإهلاك خلال السنة', 'مجمع إهلاك المستبعد', 'مجمع الإهلاك نهاية السنة', `صافي قيمة الأصول في ${year}/12/31م`, `صافي قيمة الأصول في ${year - 1}/12/31م`]
+    .forEach((h, i) => note.set(4, 1 + i, { v: h, s: S.head }, 40));
+  let r = 5;
+  for (const x of fa.rows) { [{ v: x.name, s: S.name }, m(x.costOpen), m(x.additions), m(x.disposals), m(x.costEnd), m(x.accumOpen), m(x.dep), m(x.dispAccum), m(x.accumEnd), m(x.nbvEnd), m(x.nbvOpen)].forEach((v, c) => note.set(r, 1 + c, v, 22)); r++; }
+  [{ v: 'الإجمالي', s: S.total }, ...['costOpen', 'additions', 'disposals', 'costEnd', 'accumOpen', 'dep', 'dispAccum', 'accumEnd', 'nbvEnd', 'nbvOpen'].map((k) => mt(fa.total[k]))].forEach((v, c) => note.set(r, 1 + c, v, 24));
+  // 2) شكل جدول الأصول (المجموعات أعمدة) كما في ملف "الاصول"
+  const tbl = newSheet(String(year), [2, 26, ...fa.rows.map(() => 15), 16]);
+  tbl.set(2, 1, { v: `صافي الاصول الثابتة لعام ${year} م`, s: S.title }, 26);
+  ['البيان', ...fa.rows.map((x) => x.name), 'الإجمالي'].forEach((h, i) => tbl.set(4, 1 + i, { v: h, s: S.head }, 30));
+  const lines = [['التكلفة'], ['الرصيد بداية السنة', 'costOpen'], ['الإضافات خلال السنة', 'additions'], ['الإستبعادات خلال السنة', 'disposals'], ['الرصيد في نهاية السنة', 'costEnd'],
+    ['الإهلاك المتراكم'], ['الرصيد بداية السنة', 'accumOpen'], ['إهلاك السنة', 'dep'], ['استبعاد خلال السنة', 'dispAccum'], ['الرصيد في نهاية السنة', 'accumEnd'],
+    ['القيمة الدفترية'], [`الرصيد 31 ديسمبر ${year - 1}`, 'nbvOpen'], [`الرصيد 31 ديسمبر ${year}`, 'nbvEnd']];
+  r = 5;
+  for (const [label, k] of lines) {
+    tbl.set(r, 1, { v: label, s: k ? S.name : S.total }, 22);
+    if (k) { fa.rows.forEach((x, i) => tbl.set(r, 2 + i, m(x[k]))); tbl.set(r, 2 + fa.rows.length, mt(fa.total[k])); }
+    r++;
+  }
+  // 3) سجل الأصول
+  const reg = newSheet('سجل الأصول', [2, 8, 12, 34, 22, 18, 13, 14, 14, 14, 14, 18, 13]);
+  ['#', 'المرجع', 'اسم الأصل', 'التصنيف', 'المجموعة', 'تاريخ الشراء', 'التكلفة', `إهلاك ${year}`, 'مجمع الإهلاك', 'صافي القيمة', 'الموقع', 'مستبعد في'].forEach((h, i) => reg.set(2, 1 + i, { v: h, s: S.head }, 28));
+  const gname = new Map(groups().map((g) => [g.key, g.name]));
+  r = 3;
+  activeAssets().forEach((a, i) => {
+    const p = fa.perAsset.get(a.id);
+    [i + 1, a.ref || '', { v: a.name, s: S.name }, a.category || '', gname.get(a.grp) || a.grp, a.purchase_date || '', m(a.cost),
+      p ? m(p.dep) : 'ضمن الرصيد المعتمد', p ? m(p.accum) : '', p ? m(p.nbv) : '', a.location || '', a.disposed_date || '']
+      .forEach((v, c) => reg.set(r, 1 + c, typeof v === 'object' ? v : { v, s: S.cell }, 20));
+    r++;
+  });
+  audit(req, { action: 'export_excel', summary: `تنزيل صافي الأصول الثابتة ${year}` });
+  res.set({ 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': contentDisposition('attachment', `صافي الأصول الثابتة ${year}.xlsx`) });
+  res.send(buildXlsx([note, tbl, reg]));
 });

@@ -10,14 +10,136 @@
 </div>
 
 <div class="stats">
-  <div class="stat"><div class="stat-n"><%= stats.n %></div><div class="stat-l">عدد الأصول</div></div>
-  <div class="stat"><div class="stat-n"><%= fmtAmount(stats.value) %></div><div class="stat-l">قيمة الأصول (سعر الشراء)</div></div>
-  <div class="stat <%= stats.counted < stats.n ? 'warn' : '' %>"><div class="stat-n"><%= stats.counted %> / <%= stats.n %></div><div class="stat-l">جُردت في <%= year %></div></div>
-  <div class="stat <%= stats.byStatus['مفقود'] + stats.byStatus['تالف'] ? 'warn' : '' %>"><div class="stat-n"><%= stats.byStatus['مفقود'] %> / <%= stats.byStatus['تالف'] %></div><div class="stat-l">مفقود / تالف</div></div>
+  <div class="stat"><div class="stat-n"><%= registerCount %></div><div class="stat-l">أصل في سجل الأصول الثابتة</div></div>
+  <div class="stat"><div class="stat-n"><%= fa.total ? fmtAmount(fa.total.costEnd) : '-' %></div><div class="stat-l">تكلفة الأصول في 31/12/<%= year %></div></div>
+  <div class="stat"><div class="stat-n"><%= fa.total ? fmtAmount(fa.total.dep) : '-' %></div><div class="stat-l">إهلاك <%= year %> (القسط الثابت)</div></div>
+  <div class="stat"><div class="stat-n"><%= fa.total ? fmtAmount(fa.total.nbvEnd) : '-' %></div><div class="stat-l">صافي الأصول الثابتة في 31/12/<%= year %></div></div>
+</div>
+</div>
+
+<%
+  const gname = Object.fromEntries(groups.map(function (g) { return [g.key, g.name]; }));
+  const money = function (v) { return v ? fmtAmount(v) : '-'; };
+%>
+<div class="card" id="fa-net" data-collapsible>
+  <h2><%- icon('grid') %> صافي الأصول الثابتة — السنة المنتهية في 31 ديسمبر <%= year %>م</h2>
+  <% if (!fa.baseline) { %>
+    <p class="muted">لم يُدخل بعد رصيد معتمد لسنة قبل <%= year %>. أدخلي أرصدة نهاية آخر سنة معتمدة (من إيضاح القوائم المالية) في <a href="#fa-settings">إعدادات الإهلاك</a>.</p>
+  <% } else { %>
+  <p class="muted small">يبدأ من الرصيد المعتمد في 31/12/<%= fa.baseline %> (إيضاح القوائم المالية)، ثم: <b>الإضافات</b> = أصول السجل المشتراة في السنة (تُهلك من شهر شرائها)، و<b>الاستبعادات</b> = أصول السجل المستبعدة فيها، و<b>الإهلاك بالقسط الثابت</b> = النسبة × تكلفة الأصول القديمة (بعد طرح المهلك بالكامل)، بحد أقصى صافي قيمتها.</p>
+  <div class="table-scroll"><table class="table fa-table">
+    <thead><tr><th>البيان</th><th>النسبة</th><th>تكلفة الأصول بداية السنة</th><th>الإضافات خلال السنة</th><th>الاستبعادات</th><th>تكلفة الأصول نهاية السنة</th><th>مجمع الإهلاك بداية السنة</th><th>الإهلاك خلال السنة</th><th>مجمع إهلاك المستبعد</th><th>مجمع الإهلاك نهاية السنة</th><th>صافي القيمة <%= year %>/12/31م</th><th>صافي القيمة <%= year - 1 %>/12/31م</th></tr></thead>
+    <tbody>
+    <% fa.rows.forEach(function (r) { %>
+      <tr><td><b><%= r.name %></b></td><td dir="ltr"><%= r.rate %>%</td><td><%= money(r.costOpen) %></td><td><%= money(r.additions) %><% if (r.addedCount) { %> <span class="muted small">(<%= r.addedCount %>)</span><% } %></td><td><%= money(r.disposals) %></td><td><%= money(r.costEnd) %></td><td><%= money(r.accumOpen) %></td><td class="<%= r.overridden ? 'fa-ov' : '' %>" title="<%= r.overridden ? 'معدّل يدوياً — المحسوب: ' + fmtAmount(r.depCalc) : '' %>"><b><%= money(r.dep) %></b></td><td><%= money(r.dispAccum) %></td><td><%= money(r.accumEnd) %></td><td><b><%= money(r.nbvEnd) %></b></td><td><%= money(r.nbvOpen) %></td></tr>
+    <% }) %>
+      <tr class="fa-total"><td><b>الإجمالي</b></td><td></td><% ['costOpen', 'additions', 'disposals', 'costEnd', 'accumOpen', 'dep', 'dispAccum', 'accumEnd', 'nbvEnd', 'nbvOpen'].forEach(function (k) { %><td><b><%= fmtAmount(fa.total[k]) %></b></td><% }) %></tr>
+    </tbody>
+  </table></div>
+  <p class="mt"><a class="btn btn-primary" href="/admin/assets/net.xlsx?year=<%= year %>"><%- icon('download') %> تنزيل النموذج Excel (الإيضاح + جدول الأصول + السجل)</a></p>
+  <% } %>
+</div>
+
+<div class="card" id="fa-register" data-collapsible>
+  <h2><%- icon('box') %> سجل الأصول الثابتة <span class="muted small">(<%= registerCount %> أصل — تكلفة القائم: <%= fmtAmount(registerTotal) %>)</span></h2>
+  <p class="muted small">الإهلاك لكل أصل يُحسب للأصول المضافة بعد الرصيد المعتمد (من تاريخ شرائها)؛ الأصول الأقدم إهلاكها ضمن رصيد مجموعتها. للأصل المستبعد اكتبي تاريخ الاستبعاد بدل حذفه.</p>
+  <div class="grid-2">
+    <form method="post" action="/admin/assets/fixed/import" enctype="multipart/form-data" class="inline-form">
+      <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="year" value="<%= year %>">
+      <label class="field"><span>استيراد سجل الأصول (Excel بأعمدة: الرقم المرجعي، اسم الأصل، تصنيف الأصل، تاريخ الشراء، سعر الشراء)</span><input type="file" name="file" accept=".xlsx,.xls" required></label>
+      <button class="btn btn-sm" type="submit"><%- icon('upload') %> استيراد</button>
+    </form>
+    <form method="get" action="/admin/assets#fa-register" class="inline-form">
+      <input type="hidden" name="year" value="<%= year %>">
+      <label class="field"><span>عرض مجموعة</span><select name="grp" data-autosubmit><option value="">كل المجموعات</option><% groups.forEach(function (g) { %><option value="<%= g.key %>" <%= grpF === g.key ? 'selected' : '' %>><%= g.name %></option><% }) %></select></label>
+    </form>
+  </div>
+  <div class="table-scroll"><table class="table fa-reg">
+    <thead><tr><th>المرجع</th><th>اسم الأصل</th><th>التصنيف</th><th>المجموعة</th><th>تاريخ الشراء</th><th>التكلفة</th><th>الموقع</th><th>مستبعد في</th><th>إهلاك <%= year %></th><th>مجمع الإهلاك</th><th>صافي القيمة</th><th></th></tr></thead>
+    <tbody>
+    <% register.forEach(function (a) { const p = fa.perAsset.get(a.id); const fid = 'fa' + a.id; %>
+      <tr id="<%= fid %>" class="bl-locked <%= a.disposed_date ? 'fa-disposed' : '' %>" data-bl-row>
+        <td><input form="f<%= fid %>" name="ref" value="<%= a.ref || '' %>" size="6" readonly aria-label="المرجع"></td>
+        <td><input form="f<%= fid %>" name="name" value="<%= a.name %>" readonly aria-label="اسم الأصل" class="fa-name"></td>
+        <td><input form="f<%= fid %>" name="category" value="<%= a.category || '' %>" readonly aria-label="التصنيف"></td>
+        <td><select form="f<%= fid %>" name="grp" disabled aria-label="المجموعة"><% groups.forEach(function (g) { %><option value="<%= g.key %>" <%= a.grp === g.key ? 'selected' : '' %>><%= g.name %></option><% }) %></select></td>
+        <td><input form="f<%= fid %>" type="date" name="purchase_date" value="<%= a.purchase_date || '' %>" readonly aria-label="تاريخ الشراء"></td>
+        <td><input form="f<%= fid %>" name="cost" value="<%= a.cost %>" dir="ltr" size="9" inputmode="decimal" readonly aria-label="التكلفة"></td>
+        <td><input form="f<%= fid %>" name="location" value="<%= a.location || '' %>" readonly aria-label="الموقع"></td>
+        <td><input form="f<%= fid %>" type="date" name="disposed_date" value="<%= a.disposed_date || '' %>" readonly aria-label="تاريخ الاستبعاد"></td>
+        <td><%= p ? fmtAmount(p.dep) : '' %></td>
+        <td><%= p ? fmtAmount(p.accum) : '' %></td>
+        <td><%= p ? fmtAmount(p.nbv) : '' %><% if (!p) { %><span class="muted small">ضمن الرصيد المعتمد</span><% } %></td>
+        <td class="nowrap">
+          <form id="f<%= fid %>" method="post" action="/admin/assets/fixed" class="inline">
+            <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="year" value="<%= year %>"><input type="hidden" name="id" value="<%= a.id %>"><input type="hidden" name="notes" value="<%= a.notes || '' %>">
+            <button class="btn btn-sm btn-primary" type="submit" data-bl-save hidden><%- icon('check') %> حفظ</button>
+          </form>
+          <button class="btn btn-sm btn-ghost" type="button" title="تعديل الأصل" data-bl-edit><%- icon('edit') %></button>
+          <form method="post" action="/admin/assets/fixed/<%= a.id %>/delete" class="inline" data-confirm="حذف «<%= a.name %>» من سجل الأصول؟ (للأصل المستبعد اكتبي تاريخ الاستبعاد بدل الحذف)">
+            <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="year" value="<%= year %>">
+            <button class="btn btn-sm btn-ghost" type="submit" title="حذف"><%- icon('trash') %></button>
+          </form>
+        </td>
+      </tr>
+    <% }) %>
+      <tr class="fa-add">
+        <td><input form="fa-new" name="ref" size="6" placeholder="المرجع"></td>
+        <td><input form="fa-new" name="name" placeholder="اسم الأصل الجديد" class="fa-name"></td>
+        <td><input form="fa-new" name="category" placeholder="التصنيف"></td>
+        <td><select form="fa-new" name="grp"><% groups.forEach(function (g) { %><option value="<%= g.key %>"><%= g.name %></option><% }) %></select></td>
+        <td><input form="fa-new" type="date" name="purchase_date"></td>
+        <td><input form="fa-new" name="cost" dir="ltr" size="9" inputmode="decimal" placeholder="التكلفة"></td>
+        <td><input form="fa-new" name="location" placeholder="الموقع"></td>
+        <td></td><td></td><td></td><td></td>
+        <td><form id="fa-new" method="post" action="/admin/assets/fixed" class="inline"><input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="year" value="<%= year %>"><button class="btn btn-sm btn-primary" type="submit"><%- icon('plus') %> إضافة</button></form></td>
+      </tr>
+    </tbody>
+  </table></div>
+  <% if (pendingReport.length) { %>
+  <h3 class="mt">أصول من التقرير المالي لم تُضف للسجل (<%= pendingReport.length %>)</h3>
+  <div class="table-scroll"><table class="table">
+    <thead><tr><th>الأصل</th><th>الدار</th><th>التاريخ</th><th>المبلغ</th><th>إضافة للسجل</th></tr></thead>
+    <tbody>
+    <% pendingReport.forEach(function (a) { %>
+      <tr><td><%= a.name %></td><td><%= a.city || '-' %></td><td dir="ltr"><%= a.date || '-' %></td><td><%= fmtAmount(a.amount) %></td>
+        <td><form method="post" action="/admin/assets/fixed" class="inline-form">
+          <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="year" value="<%= year %>"><input type="hidden" name="entry_id" value="<%= a.id %>">
+          <input type="hidden" name="name" value="<%= a.name %>"><input type="hidden" name="purchase_date" value="<%= a.date || '' %>"><input type="hidden" name="cost" value="<%= a.amount || 0 %>"><input type="hidden" name="location" value="<%= a.city || '' %>">
+          <select name="grp" aria-label="المجموعة"><% groups.forEach(function (g) { %><option value="<%= g.key %>" <%= guessGroup(a.name) === g.key ? 'selected' : '' %>><%= g.name %></option><% }) %></select>
+          <button class="btn btn-sm btn-primary" type="submit"><%- icon('plus') %> إضافة</button>
+        </form></td></tr>
+    <% }) %>
+    </tbody>
+  </table></div>
+  <% } %>
+</div>
+
+<div class="card" id="fa-settings" data-collapsible <%= fa.baseline ? 'data-collapsed' : '' %>>
+  <h2><%- icon('settings') %> إعدادات الإهلاك والرصيد المعتمد</h2>
+  <form method="post" action="/admin/assets/settings">
+    <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="year" value="<%= year %>">
+    <% const by = fa.baseline || (baselineYears.length ? baselineYears[baselineYears.length - 1] : year - 1); %>
+    <label class="field inline-field"><span>سنة الرصيد المعتمد (أرصدة 31 ديسمبر)</span><input name="base_year" value="<%= by %>" size="5" dir="ltr" inputmode="numeric"></label>
+    <div class="table-scroll"><table class="table">
+      <thead><tr><th>المجموعة</th><th>نسبة الإهلاك %</th><th>تكلفة أصول مهلكة بالكامل (تُستبعد من الأساس)</th><th>التكلفة في 31/12/<span data-by><%= by %></span></th><th>مجمع الإهلاك في 31/12/<%= by %></th><th>إهلاك <%= year %> يدوياً (اتركيه فارغاً للتلقائي)</th></tr></thead>
+      <tbody>
+      <% groups.forEach(function (g) { const ob = (fa.rows.find(function (r) { return r.key === g.key; }) || {}); const base = baseRows[g.key] || {}; %>
+        <tr><td><b><%= g.name %></b></td>
+          <td><input name="rate_<%= g.key %>" value="<%= g.rate %>" size="4" dir="ltr" inputmode="decimal"></td>
+          <td><input name="full_<%= g.key %>" value="<%= g.full_dep_cost || 0 %>" size="10" dir="ltr" inputmode="decimal"></td>
+          <td><input name="cost_<%= g.key %>" value="<%= base.cost ?? '' %>" size="11" dir="ltr" inputmode="decimal"></td>
+          <td><input name="accum_<%= g.key %>" value="<%= base.accum ?? '' %>" size="11" dir="ltr" inputmode="decimal"></td>
+          <td><input name="dep_<%= g.key %>" value="<%= ob.overridden ? ob.dep : '' %>" size="10" dir="ltr" inputmode="decimal" placeholder="<%= ob.depCalc != null ? fmtAmount(ob.depCalc) : '' %>"></td></tr>
+      <% }) %>
+      </tbody>
+    </table></div>
+    <button class="btn btn-primary" type="submit"><%- icon('check') %> حفظ الإعدادات</button>
+  </form>
 </div>
 
 <div class="card">
-  <h2><%- icon('excel') %> الأصول وجردها السنوي</h2>
+  <h2><%- icon('excel') %> أصول التقرير المالي وجردها السنوي</h2>
   <p class="muted small">الأصل يُحدد من عمود <b>"أصل"</b> على يمين جدول المصروفات في التقرير المالي، ولا يدخل المحتوى المحلي. تظهر هنا الأصول المشتراة في <%= year %> وما قبلها. اختاري حالة كل أصل في جرد هذه السنة واحفظي.</p>
   <% if (!assets.length) { %><p class="muted">لا توجد أصول بعد. عيّني المصروف أصلاً من التقرير المالي (عمود "أصل").</p><% } else { %>
   <div class="table-scroll"><table class="table">

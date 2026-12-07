@@ -730,3 +730,15 @@ td:has(> .noinv-toggle input:checked) .attach-btn { display: none; }
 .lc-table td.lc-class { min-width: 160px; }
 .lc-table input[name="gross"], .lc-table input[name="amount"] { min-width: 105px; }
 .lc-table td.lc-class select { display: block; width: 100%; margin: .1rem 0; }
+
+/* الأصول الثابتة */
+.fa-table td, .fa-table th { white-space: nowrap; }
+.fa-table tr.fa-total td { border-top: 2px solid var(--border); background: var(--surface-2); }
+.fa-table td.fa-ov { background: #fff8d6; }
+.fa-reg input, .fa-reg select { font: inherit; font-size: .84rem; padding: .25rem .4rem; }
+.fa-reg input.fa-name { min-width: 220px; }
+.fa-reg tr.fa-disposed td { color: var(--muted, #6b7a73); text-decoration: line-through; }
+.fa-reg tr.fa-disposed td input { text-decoration: line-through; }
+.fa-reg tr:not(.bl-locked) input, .fa-reg tr:not(.bl-locked) select { background: #fff; }
+.inline-field { display: inline-flex; gap: .5rem; align-items: center; margin-bottom: .6rem; }
+.bl-locked input[type="date"][value=""] { color: transparent; }
