@@ -29,6 +29,33 @@
   <% if (sheet.summary.excludedCount) { %><div class="stat warn"><div class="stat-n"><a href="#excluded"><%= fmtAmount(sheet.summary.excludedTotal) %></a></div><div class="stat-l">غير ضريبية مستبعدة لتجاوز العهدة (<%= sheet.summary.excludedCount %>)</div></div><% } %>
 </div>
 
+<% const back = `/admin/invoices/submission/${sub.id}`; %>
+<% if (sheet.review.length) { %>
+<div class="card" id="review">
+  <h2><%- icon('alert') %> تحتاج مراجعتك (<%= sheet.review.length %>)</h2>
+  <p class="muted small">بنود علّمتها القراءة للمراجعة (مبلغ غير مقروء، تصوير ناقص أو مقصوص، مسودة…)، أو تاريخها قبل تاريخ صرف العهدة. بعد ما تتأكدين من البند اضغطي «تمت المراجعة» فيختفي من هنا، أو صحّحيه من «تصحيح».</p>
+  <div class="table-scroll"><table class="table">
+    <thead><tr><th>صفحة</th><th>النوع</th><th>التاريخ</th><th>الشركة / البيان</th><th>الإجمالي</th><th>الملاحظة</th><th></th></tr></thead>
+    <tbody>
+    <% sheet.review.forEach(function (x) { %>
+      <tr>
+        <td><%= x.page %></td>
+        <td class="small"><%= x.kind === 'invoice' ? (x.tax ? 'فاتورة ضريبية' : 'فاتورة غير ضريبية') : KIND_LABELS[x.kind] %></td>
+        <td dir="ltr"><%= x.date %></td>
+        <td><%= x.supplier_name || x.description %><% if (x.supplier_name && x.description) { %><br><span class="muted small"><%= x.description %></span><% } %></td>
+        <td><b><%= fmtAmount(x.total) %></b></td>
+        <td class="small"><%= x.why.join(' — ') %></td>
+        <td class="nowrap">
+          <a class="btn btn-sm btn-ghost" href="/admin/invoices/read/<%= x.readId %>/edit"><%- icon('edit') %> تصحيح</a>
+          <%- include('../partials/inv-item-act', { readId: x.readId, idx: x.idx, act: 'reviewed', ic: 'check', label: 'تمت المراجعة', back: back + '#review' }) %>
+        </td>
+      </tr>
+    <% }) %>
+    </tbody>
+  </table></div>
+</div>
+<% } %>
+
 <div class="card">
   <h2><%- icon('file') %> الملفات</h2>
   <div class="table-scroll"><table class="table">
@@ -84,8 +111,10 @@
         <td><%= i + 1 %></td><td dir="ltr"><%= x.date %></td><td><%= x.supplier_name %></td><td dir="ltr"><%= x.supplier_vat %></td><td dir="ltr"><%= x.invoice_no %></td>
         <td><%= x.description %></td>
         <td><%= x.tax ? fmtAmount(x.subtotal || x.total - x.vat) : '' %></td><td><%= x.tax ? fmtAmount(x.vat) : '' %></td><td><b><%= fmtAmount(x.total) %></b></td>
-        <td class="small"><%= x.kind === 'expense_record' ? 'محضر صرف' : x.tax ? 'ضريبية' : 'غير ضريبية' %><% if (x.kind === 'invoice' && !x.tax) { %><br><span class="muted"><%= nonTaxReason(x) %></span><% } %></td>
-        <td><%= x.page %></td><td class="small"><%= x.notes %></td>
+        <td class="small"><%= x.kind === 'expense_record' ? 'محضر صرف' : x.tax ? 'ضريبية' : 'غير ضريبية' %>
+          <% if (x.kind === 'invoice' && !x.tax) { %><br><span class="muted"><%= nonTaxReason(x) %></span><br><%- include('../partials/inv-item-act', { readId: x.readId, idx: x.idx, act: 'tax_ok', ic: 'check', label: 'احتسابها ضريبية', back: back, confirmText: 'تُحسب هذه الفاتورة ضريبية وتدخل ضريبتها تقرير الاسترداد؟' }) %><% } %>
+          <% if (x.tax_ok) { %><br><span class="muted">بقبولك</span> <%- include('../partials/inv-item-act', { readId: x.readId, idx: x.idx, act: 'tax_no', ic: 'x', label: 'إلغاء', back: back }) %><% } %></td>
+        <td><%= x.page %></td><td class="small"><% if (x.scan) { %><span class="tag tag-red" title="<%= SCAN_LABELS[x.scan] %>">تصوير ناقص</span> <% } %><% if (x.review) { %><span class="tag tag-yellow">مراجعة</span> <% } %><%= x.notes %></td>
       </tr>
     <% }) %>
     </tbody>
@@ -101,7 +130,7 @@
     <thead><tr><th>التاريخ</th><th>الشركة</th><th>رقم الفاتورة</th><th>الوصف</th><th>الإجمالي</th><th>السبب</th><th>صفحة</th></tr></thead>
     <tbody>
     <% sheet.excluded.forEach(function (x) { %>
-      <tr><td dir="ltr"><%= x.date %></td><td><%= x.supplier_name %></td><td dir="ltr"><%= x.invoice_no %></td><td><%= x.description %></td><td><b><%= fmtAmount(x.total) %></b></td><td class="small muted"><%= nonTaxReason(x) %></td><td><%= x.page %></td></tr>
+      <tr><td dir="ltr"><%= x.date %></td><td><%= x.supplier_name %></td><td dir="ltr"><%= x.invoice_no %></td><td><%= x.description %></td><td><b><%= fmtAmount(x.total) %></b></td><td class="small muted"><%= nonTaxReason(x) %><br><%- include('../partials/inv-item-act', { readId: x.readId, idx: x.idx, act: 'tax_ok', ic: 'check', label: 'احتسابها ضريبية', back: back + '#excluded', confirmText: 'تُحسب هذه الفاتورة ضريبية وتدخل ضريبتها تقرير الاسترداد؟' }) %></td><td><%= x.page %></td></tr>
     <% }) %>
     </tbody>
   </table></div>

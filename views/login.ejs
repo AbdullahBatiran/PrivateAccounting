@@ -1,7 +1,7 @@
 <%- include('partials/head', { bodyClass: 'auth-page' }) %>
 <div class="auth-wrap">
   <div class="auth-card">
-    <div class="auth-logo"><%- icon('folder') %></div>
+    <img class="auth-brand" src="/static/img/association-logo.png?v=2" alt="جمعية حماية الأسرة الخيرية" width="300" height="94">
     <h1><%= appName %></h1>
     <p class="muted">سجّل الدخول للمتابعة</p>
     <% if (error) { %><div class="alert alert-error"><%- icon('alert') %><span><%= error %></span></div><% } %>

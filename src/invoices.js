@@ -2,7 +2,7 @@
 import { q, tx } from './db.js';
 import { storedPath } from './files.js';
 import { branchKind } from './expenses.js';
-import { readInvoiceFile, hasKey, canRead, MODEL } from './invoiceReader.js';
+import { readInvoiceFile, hasKey, canRead, MODEL, SCAN_LABELS } from './invoiceReader.js';
 
 export { hasKey, MODEL };
 export const READ_KINDS = new Set(['custody', 'purchase', 'aid']);
@@ -144,8 +144,21 @@ export function custodySheet(sub, { custody: isCustody } = {}) {
   const records = sum((x) => (x.kind === 'expense_record' ? x.total : 0));
   const custody = Number(sub.amount) || 0;
   const excludedTotal = Math.round(excluded.reduce((s, x) => s + x.total, 0) * 100) / 100;
+  // بنود تحتاج مراجعة: علّمتها القراءة، أو تاريخها قبل تاريخ صرف العهدة
+  const review = [];
+  for (const r of reads) {
+    if (r.status !== 'done') continue;
+    r.items.forEach((it, idx) => {
+      const why = [];
+      if (it.scan && !it.reviewed) why.push(`تصوير ناقص: ${SCAN_LABELS[it.scan]}`);
+      if (it.review) why.push(it.notes || 'علّمتها القراءة للمراجعة');
+      if (!it.reviewed && sub.expense_date && it.date && it.date < sub.expense_date && (it.kind === 'invoice' || it.kind === 'expense_record')) why.push(`التاريخ ${it.date} قبل تاريخ صرف العهدة ${sub.expense_date}`);
+      if (why.length) review.push({ ...it, idx, readId: r.id, file: r.original_name, why, flagged: !!it.review });
+    });
+  }
+  review.sort((a, b) => a.page - b.page);
   return {
-    reads, rows, excluded,
+    reads, rows, excluded, review,
     summary: { custody, invoices, vat, records, excludedTotal, excludedCount: excluded.length, spent: Math.round((invoices + records) * 100) / 100, remaining: Math.round((custody - invoices - records) * 100) / 100,
       taxCount: rows.filter((x) => x.tax).length, nonTaxCount: rows.filter((x) => x.kind === 'invoice' && !x.tax).length, recordCount: rows.filter((x) => x.kind === 'expense_record').length },
     pending: reads.filter((r) => r.readable && (r.status === 'queued' || r.status === 'running')).length,
@@ -179,11 +192,11 @@ function allInvoiceItems() {
     for (const it of overCustody(ps.flatMap((p) => p.items), r.amount)) excluded.add(it);
   }
   for (const { r, items } of parsed) {
-    for (const it of items) {
+    for (const [idx, it] of items.entries()) {
       if (it.kind !== 'invoice' || excluded.has(it)) continue;
       // تاريخ الفاتورة، وإلا تاريخ التحويل في الرفع
       const date = it.date || r.expense_date || `${r.period}-01`;
-      out.push({ ...it, date, dateGuessed: !it.date, readId: r.id, fileId: r.file_id, file: r.original_name, submissionId: r.submission_id,
+      out.push({ ...it, idx, date, dateGuessed: !it.date, readId: r.id, fileId: r.file_id, file: r.original_name, submissionId: r.submission_id,
         city: r.city_name, branch: r.branch_name, acked: !!r.nontax_ack_at });
     }
   }
@@ -229,7 +242,7 @@ export function unreadFiles() {
 }
 
 // ---------- استيراد قراءة جاهزة من Excel (قراءة Claude في المحادثة، أو أي جدول بنفس الأعمدة) ----------
-const ASSOC_NAME = 'جمعية حماية الأسرة الأهلية';
+const ASSOC_NAME = 'جمعية حماية الأسرة الخيرية';
 const hnorm = (h) => String(h ?? '').replace(/\s+/g, ' ').trim();
 function toIso(v) {
   if (typeof v === 'number' && v > 20000 && v < 80000) return new Date(Math.round((v - 25569) * 86400000)).toISOString().slice(0, 10);

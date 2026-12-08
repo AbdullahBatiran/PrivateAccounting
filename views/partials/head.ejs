@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title><%= typeof title !== 'undefined' ? title + ' — ' : '' %><%= appName %></title>
-  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/static/favicon.png?v=2" type="image/png">
   <link rel="manifest" href="/manifest.webmanifest">
-  <meta name="theme-color" content="#0b3b37">
+  <meta name="theme-color" content="#4f5d16">
   <link rel="apple-touch-icon" href="/static/icons/icon-192.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -14,52 +14,66 @@
   <link rel="stylesheet" href="/static/css/app.css?v=<%= assetV %>">
   <script src="/static/js/app.js?v=<%= assetV %>" defer></script>
 </head>
-<body class="<%= typeof bodyClass !== 'undefined' ? bodyClass : '' %>">
+<body class="<%= typeof bodyClass !== 'undefined' ? bodyClass : '' %><%= user ? ' with-sidebar' : '' %>">
+<% if (user) { %>
+<aside class="sidebar" id="mainnav" aria-label="القائمة الرئيسية">
+  <a class="sb-brand" href="/">
+    <img class="sb-logo" src="/static/img/logo-mark.png?v=<%= assetV %>" alt="شعار جمعية حماية الأسرة الخيرية" width="52" height="52">
+    <span class="sb-names"><b>جمعية حماية الأسرة الخيرية</b><small><%= appName %></small></span>
+  </a>
+  <nav class="nav">
+    <% const navItem = (href, ic, label, match) => { const active = match ? match.test(path) : path === href; %>
+      <a href="<%= href %>" class="<%= active ? 'active' : '' %>"<%- active ? ' aria-current="page"' : '' %>><%- icon(ic) %><span><%= label %></span></a>
+    <% } %>
+    <% const group = (title) => { %><div class="nav-title"><%= title %></div><% } %>
+    <% if (user.isAdmin) { %>
+      <% navItem('/admin', 'grid', 'لوحة المتابعة', /^\/admin\/?$/) %>
+      <% navItem('/admin/report', 'excel', 'التقرير المالي', /^\/admin\/report/) %>
+      <% group('الملفات والعمليات') %>
+      <% navItem('/admin/browse', 'folder', 'تصفح الملفات', /^\/(admin\/browse|submissions|files)/) %>
+      <% navItem('/upload', 'upload', 'رفع', /^\/(upload|uploaded)/) %>
+      <% navItem('/payment-orders', 'file', 'أمر صرف', /^\/payment-orders/) %>
+      <% navItem('/membership', 'users', 'سندات اشتراك العضوية', /^\/membership/) %>
+      <% group('التقارير والقوائم') %>
+      <% navItem('/admin/income', 'excel', 'قائمة الدخل', /^\/admin\/income/) %>
+      <% navItem('/admin/budget', 'grid', 'الموازنة التقديرية', /^\/admin\/budget/) %>
+      <% navItem('/admin/vat', 'excel', 'تقارير الضريبة الربعية', /^\/admin\/(vat|invoices)/) %>
+      <% navItem('/admin/local-content', 'pin', 'المحتوى المحلي', /^\/admin\/local-content/) %>
+      <% navItem('/admin/statements', 'file', 'بيان', /^\/admin\/statements/) %>
+      <% group('الجرد والحالات') %>
+      <% navItem('/admin/inventory', 'box', 'جرد المخزون', /^\/(admin\/)?inventory/) %>
+      <% navItem('/admin/assets', 'box', 'جرد الأصول', /^\/admin\/assets/) %>
+      <% navItem('/admin/cases', 'users', 'تقارير الحالات', /^\/admin\/cases/) %>
+      <% group('الإدارة') %>
+      <% navItem('/admin/users', 'users', 'المستخدمون', /^\/admin\/users/) %>
+      <% navItem('/admin/settings', 'settings', 'الفروع والإعدادات') %>
+      <% navItem('/admin/backups', 'restore', 'النسخ الاحتياطية') %>
+      <% navItem('/admin/audit', 'history', 'سجل التغييرات') %>
+      <% navItem('/admin/trash', 'trash', 'المحذوفات') %>
+    <% } else { %>
+      <% navItem('/upload', 'upload', 'رفع ملفات', /^\/(upload|uploaded)/) %>
+      <% navItem('/my', 'inbox', 'السجل', /^\/(my|submissions|files)/) %>
+      <% navItem('/inventory', 'box', 'جرد المخزون', /^\/inventory/) %>
+      <% if (user.canMembership) navItem('/membership', 'users', 'سندات اشتراك العضوية', /^\/membership/) %>
+    <% } %>
+  </nav>
+  <div class="userbox">
+    <span class="avatar" aria-hidden="true"><%= String(user.full_name || '?').trim().charAt(0) %></span>
+    <a href="/account/password" class="user-link" title="تغيير كلمة المرور"><span class="user-name"><%= user.full_name %></span><small class="role-pill <%= user.role %>"><%= ROLE_LABELS[user.role] %></small></a>
+    <form method="post" action="/logout" class="inline">
+      <input type="hidden" name="_csrf" value="<%= csrf %>">
+      <button class="btn-icon" type="submit" title="تسجيل الخروج" aria-label="تسجيل الخروج"><%- icon('logout') %></button>
+    </form>
+  </div>
+</aside>
+<div class="sb-overlay" data-toggle-nav aria-hidden="true"></div>
+<% } %>
+<div class="shell">
 <% if (banner) { %><div class="test-banner" role="note"><%= banner %></div><% } %>
 <% if (user) { %>
-<header class="topbar">
-  <div class="topbar-inner">
-    <a class="brand" href="/"><span class="brand-mark"><%- icon('folder') %></span><span class="brand-name"><%= appName %></span></a>
-    <button class="nav-toggle" type="button" data-toggle-nav aria-label="القائمة"><%- icon('menu') %></button>
-    <nav class="nav" id="mainnav">
-      <% const navItem = (href, ic, label, match) => { const active = match ? match.test(path) : path === href; %>
-        <a href="<%= href %>" class="<%= active ? 'active' : '' %>"><%- icon(ic) %><span><%= label %></span></a>
-      <% } %>
-      <% if (user.isAdmin) { %>
-        <% navItem('/admin/report', 'excel', 'التقرير المالي', /^\/admin\/report/) %>
-        <% navItem('/admin', 'grid', 'لوحة المتابعة', /^\/admin\/?$/) %>
-        <% navItem('/admin/browse', 'folder', 'تصفح الملفات', /^\/(admin\/browse|submissions|files)/) %>
-        <% navItem('/upload', 'upload', 'رفع', /^\/(upload|uploaded)/) %>
-        <% navItem('/payment-orders', 'file', 'أمر صرف', /^\/payment-orders/) %>
-        <% navItem('/admin/inventory', 'box', 'جرد المخزون', /^\/(admin\/)?inventory/) %>
-        <% navItem('/admin/cases', 'users', 'تقارير الحالات', /^\/admin\/cases/) %>
-        <a href="/admin/vat" class="<%= /^\/admin\/(vat|invoices)/.test(path) ? 'active' : '' %>"><%- icon('excel') %><span>تقارير الضريبة الربعية</span></a>
-        <% navItem('/admin/budget', 'grid', 'الموازنة التقديرية', /^\/admin\/budget/) %>
-        <% navItem('/admin/local-content', 'pin', 'المحتوى المحلي', /^\/admin\/local-content/) %>
-        <% navItem('/admin/income', 'excel', 'قائمة الدخل', /^\/admin\/income/) %>
-        <% navItem('/admin/assets', 'box', 'جرد الأصول', /^\/admin\/assets/) %>
-        <% navItem('/admin/statements', 'file', 'بيان', /^\/admin\/statements/) %>
-        <% navItem('/membership', 'users', 'سندات اشتراك العضوية', /^\/membership/) %>
-        <% navItem('/admin/trash', 'trash', 'المحذوفات') %>
-        <% navItem('/admin/backups', 'restore', 'النسخ الاحتياطية') %>
-        <% navItem('/admin/audit', 'history', 'سجل التغييرات') %>
-        <% navItem('/admin/users', 'users', 'المستخدمون', /^\/admin\/users/) %>
-        <% navItem('/admin/settings', 'settings', 'الفروع والإعدادات') %>
-      <% } else { %>
-        <% navItem('/upload', 'upload', 'رفع ملفات', /^\/(upload|uploaded)/) %>
-        <% navItem('/my', 'inbox', 'رفعاتي', /^\/(my|submissions|files)/) %>
-        <% navItem('/inventory', 'box', 'جرد المخزون', /^\/inventory/) %>
-        <% if (user.canMembership) navItem('/membership', 'users', 'سندات اشتراك العضوية', /^\/membership/) %>
-      <% } %>
-    </nav>
-    <div class="userbox">
-      <a href="/account/password" class="user-link" title="تغيير كلمة المرور"><%- icon('key') %><span><%= user.full_name %></span><small class="role-pill <%= user.role %>"><%= ROLE_LABELS[user.role] %></small></a>
-      <form method="post" action="/logout" class="inline">
-        <input type="hidden" name="_csrf" value="<%= csrf %>">
-        <button class="btn-icon" type="submit" title="تسجيل الخروج"><%- icon('logout') %></button>
-      </form>
-    </div>
-  </div>
+<header class="mobilebar">
+  <button class="nav-toggle" type="button" data-toggle-nav aria-label="القائمة" aria-controls="mainnav"><%- icon('menu') %></button>
+  <a class="mb-brand" href="/"><img src="/static/img/logo-mark.png?v=<%= assetV %>" alt="" width="34" height="34"><span><%= appName %></span></a>
 </header>
 <% } %>
 <main class="<%= typeof wide !== 'undefined' && wide ? 'container wide' : 'container' %>">

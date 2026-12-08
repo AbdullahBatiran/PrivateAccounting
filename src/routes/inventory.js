@@ -1,13 +1,15 @@
 import { Router } from 'express';
 import XLSX from 'xlsx';
 import { q, tx } from '../db.js';
-import { requireLogin, requireAdmin, flash } from '../auth.js';
+import { requireLogin, requireAdmin, flash, csrfOk } from '../auth.js';
 import { audit } from '../audit.js';
-import { contentDisposition } from '../files.js';
+import fs from 'node:fs';
+import { contentDisposition, upload, cleanupTemp, fixName } from '../files.js';
 import { currentPeriod, fmtPeriod, fmtDate, fmtDateTime, toInt, str, systemYears, defaultYear, inSystemRange, buildUrl } from '../util.js';
 import {
   inventoryMonths, periodOpen, citiesForUser, canAccessCity, activeCount, countLines, prefillLines,
-  parseLines, summarize, lineDiff, parseItemList, MAX_LINES, activeDars, fmtQty,
+  parseLines, summarize, lineDiff, parseItemList, MAX_LINES, activeDars, fmtQty, parseInventorySheet,
+  carryFrom, applyCarry, refreshNextOpening,
 } from '../inventory.js';
 
 export const router = Router();
@@ -36,9 +38,12 @@ router.get('/inventory', (req, res) => {
   });
 });
 
-function renderForm(req, res, { city, period, rows, form = {}, errors = [], source = null, status = 200, editId = null }) {
+function renderForm(req, res, { city, period, rows, form = {}, errors = [], source = null, status = 200, editId = null, fromFile = null }) {
+  // بداية الشهر للأصناف الموجودة في الجرد السابق = متبقيها هناك (مقفلة في النموذج)
+  const carry = carryFrom(city.id, period);
+  applyCarry(rows, carry, true);
   res.status(status).render('inventory/form', {
-    title: `${editId ? 'تعديل ' : ''}جرد مخزون ${city.name} — ${fmtPeriod(period)}`, city, period, rows, errors, source, editId,
+    title: `${editId ? 'تعديل ' : ''}جرد مخزون ${city.name} — ${fmtPeriod(period)}`, city, period, rows, errors, source, editId, fromFile, carryPeriod: carry.period,
     form: { count_date: fmtDate(new Date()), employee_name: req.user.full_name, cases_count: '', notes: '', ...form },
   });
 }
@@ -69,6 +74,41 @@ router.get('/inventory/new', (req, res) => {
   const { source, lines } = prefillLines(t.city.id, t.period);
   const rows = lines.length ? lines : Array.from({ length: 5 }, () => ({}));
   renderForm(req, res, { ...t, rows, source });
+});
+
+// رفع جرد دار من ملف Excel (المشرفة لأي دار، وحساب الدار لداره فقط): تُعبَّأ الأصناف في نموذج الجرد للمراجعة ثم الإرسال (لا يُحفظ شيء قبل الإرسال)
+router.post(['/admin/inventory/upload', '/inventory/upload'], (req, res) => {
+  upload.single('file')(req, res, (err) => {
+    const tmp = req.file ? [req.file] : [];
+    const back = req.user.isAdmin ? '/admin/inventory' : '/inventory';
+    const fail = (m) => { cleanupTemp(tmp); flash(req, 'error', m); res.redirect(buildUrl(back, { period: req.user.isAdmin ? (str(req.body?.period, 7) || undefined) : undefined }) + '#upload'); };
+    if (err) return fail('تعذّر استلام الملف (قد يكون أكبر من الحد المسموح)');
+    if (!csrfOk(req)) return fail('انتهت صلاحية النموذج، حدّثي الصفحة');
+    if (!req.file) return fail('اختاري ملف الجرد (Excel)');
+    const name = fixName(req.file.originalname);
+    if (!/\.(xlsx|xls|csv)$/i.test(name)) return fail('ملف الجرد لازم يكون Excel (.xlsx أو .xls أو .csv)');
+    const cityId = toInt(req.body.city_id); const period = str(req.body.period, 7);
+    const city = q.get('SELECT id, name FROM cities WHERE id = ? AND is_active = 1', cityId);
+    if (!city) return fail('اختاري الدار');
+    if (!canAccessCity(req.user, city.id)) return fail('لا يمكنك رفع جرد لهذه الدار.');
+    if (!/^\d{4}-\d{2}$/.test(period) || !inSystemRange(period) || !periodOpen(period)) return fail('اختاري شهراً متاحاً (ضمن سنوات النظام ولم يأتِ بعد)');
+    const existing = activeCount(city.id, period);
+    if (existing) { cleanupTemp(tmp); flash(req, 'error', `يوجد جرد مُرسل لـ ${city.name} — ${fmtPeriod(period)}. افتحيه واضغطي «تعديل» لتغييره.`); return res.redirect(`/inventory/${existing.id}`); }
+    let parsed;
+    try {
+      const wb = XLSX.read(fs.readFileSync(req.file.path), { type: 'buffer', raw: false });
+      const carry = carryFrom(city.id, period);
+      parsed = wb.SheetNames.map((n) => parseInventorySheet(XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, defval: '', raw: false }), carry)).find((p) => p.rows.length)
+        || { rows: [], errors: ['لم تُقرأ أصناف من الملف: لازم يكون فيه عمود «اسم الصنف» وتحته الأصناف'] };
+    } catch (e) {
+      console.error('inventory upload', e);
+      return fail('تعذّرت قراءة ملف Excel');
+    }
+    cleanupTemp(tmp);
+    if (!parsed.rows.length) return fail(parsed.errors.join(' '));
+    audit(req, { action: 'inventory_upload', entityType: 'inventory', summary: `رفع ملف جرد ${city.name} — ${fmtPeriod(period)} (${parsed.rows.length} صنف) للمراجعة قبل الإرسال`, details: { الملف: name } });
+    renderForm(req, res, { city, period, rows: parsed.rows, errors: parsed.errors, fromFile: { name, count: parsed.rows.length, missing: parsed.missing } });
+  });
 });
 
 /** يقرأ نموذج الجرد ويتحقق منه (للإرسال من الدار وللتعديل من المشرف) */
@@ -102,17 +142,31 @@ function insertCount(userId, cityId, period, form, cases, lines) {
   return cid;
 }
 
+/** بعد حفظ جرد شهر أو حذفه: يرحّل المتبقي إلى بداية الشهر في جرد الدار التالي إن كان مُدخلاً، ويُرجع نص تنبيه */
+function carryForward(req, cityId, cityName, period) {
+  const nx = refreshNextOpening(cityId, period, req.user.id);
+  if (!nx || !nx.changed.length) return '';
+  audit(req, {
+    action: 'inventory_carry', entityType: 'inventory', entityId: nx.count,
+    summary: `ترحيل المتبقي إلى بداية الشهر في جرد ${cityName} لشهر ${fmtPeriod(nx.period)} (${nx.changed.length} صنف)`,
+    details: Object.fromEntries(nx.changed.slice(0, 40).map((c) => [c.name, [fmtQty(c.from), fmtQty(c.to)]])),
+  });
+  return ` وتحدّثت «بداية الشهر» لـ ${nx.changed.length} صنف في جرد ${fmtPeriod(nx.period)}.`;
+}
+
 router.post('/inventory', (req, res) => {
   const t = checkTarget(req, res, toInt(req.body.city_id), str(req.body.period, 7));
   if (!t) return;
   const { form, rows, lines, errors, cases } = readCount(req);
   if (activeCount(t.city.id, t.period)) errors.unshift(`تم إرسال جرد ${t.city.name} لشهر ${fmtPeriod(t.period)} مسبقاً ولا يمكن إرساله مرة ثانية.`);
   if (errors.length) return renderForm(req, res, { ...t, rows, form, errors, status: 400 });
+  applyCarry(lines, carryFrom(t.city.id, t.period));
 
-  let id;
+  let id; let carried = '';
   try {
     id = tx(() => {
       const cid = insertCount(req.user.id, t.city.id, t.period, form, cases, lines);
+      carried = carryForward(req, t.city.id, t.city.name, t.period);
       const s = summarize(lines);
       audit(req, {
         action: 'inventory_submit', entityType: 'inventory', entityId: cid,
@@ -127,7 +181,7 @@ router.post('/inventory', (req, res) => {
     }
     throw e;
   }
-  flash(req, 'success', `تم إرسال جرد ${t.city.name} لشهر ${fmtPeriod(t.period)}. لا يمكن تعديله بعد الآن.`);
+  flash(req, 'success', `تم إرسال جرد ${t.city.name} لشهر ${fmtPeriod(t.period)}. لا يمكن تعديله بعد الآن.${carried}`);
   res.redirect(`/inventory/${id}`);
 });
 
@@ -249,9 +303,12 @@ router.post('/admin/inventory/:id/edit', (req, res) => {
   const { form, rows, lines, errors, cases } = readCount(req);
   if (errors.length) return renderForm(req, res, { city, period: c.period, rows, form, errors, status: 400, editId: c.id });
   const before = summarize(countLines(c.id));
+  applyCarry(lines, carryFrom(c.city_id, c.period));
+  let carried = '';
   const id = tx(() => {
     closeCount(req, c.id, 'edit', 'عدّله المشرف (حلّت محله نسخة جديدة)');
     const cid = insertCount(req.user.id, c.city_id, c.period, form, cases, lines);
+    carried = carryForward(req, c.city_id, c.city_name, c.period);
     const after = summarize(lines);
     audit(req, {
       action: 'inventory_edit', entityType: 'inventory', entityId: cid,
@@ -260,7 +317,7 @@ router.post('/admin/inventory/:id/edit', (req, res) => {
     });
     return cid;
   });
-  flash(req, 'success', `تم حفظ تعديل جرد ${c.city_name} لشهر ${fmtPeriod(c.period)}. النسخة السابقة محفوظة في السجل.`);
+  flash(req, 'success', `تم حفظ تعديل جرد ${c.city_name} لشهر ${fmtPeriod(c.period)}. النسخة السابقة محفوظة في السجل.${carried}`);
   res.redirect(`/inventory/${id}`);
 });
 
@@ -270,6 +327,7 @@ router.post('/admin/inventory/:id/delete', (req, res) => {
   tx(() => {
     closeCount(req, c.id, 'delete', 'حذفه المشرف');
     audit(req, { action: 'inventory_delete', entityType: 'inventory', entityId: c.id, summary: `حذف جرد مخزون ${c.city_name} لشهر ${fmtPeriod(c.period)} (يُسترجع من سلة المحذوفات)` });
+    carryForward(req, c.city_id, c.city_name, c.period);
   });
   flash(req, 'success', `حُذف جرد ${c.city_name} لشهر ${fmtPeriod(c.period)}. يمكن استرجاعه من سلة المحذوفات.`);
   res.redirect(buildUrl('/admin/inventory', { period: c.period }));
@@ -288,6 +346,7 @@ router.post('/admin/inventory/:id/restore', (req, res) => {
     const cid = insertCount(c.submitted_by, c.city_id, c.period, { count_date: c.count_date, employee_name: c.employee_name, notes: c.notes }, c.cases_count, lines);
     q.run("UPDATE inventory_counts SET closed_kind = 'restored' WHERE id = ?", c.id);
     audit(req, { action: 'inventory_restore', entityType: 'inventory', entityId: cid, summary: `استرجاع جرد مخزون ${c.city_name} لشهر ${fmtPeriod(c.period)} من سلة المحذوفات` });
+    carryForward(req, c.city_id, c.city_name, c.period);
     return cid;
   });
   flash(req, 'success', `تم استرجاع جرد ${c.city_name} لشهر ${fmtPeriod(c.period)}`);

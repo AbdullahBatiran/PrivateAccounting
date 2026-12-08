@@ -13,7 +13,8 @@
     "dev": "node --disable-warning=ExperimentalWarning --watch server.js",
     "create-admin": "node --disable-warning=ExperimentalWarning scripts/create-admin.js",
     "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js",
-    "backup": "node --disable-warning=ExperimentalWarning scripts/backup.js"
+    "backup": "node --disable-warning=ExperimentalWarning scripts/backup.js",
+    "qoyod-backup": "node --disable-warning=ExperimentalWarning --env-file=.env scripts/qoyod-backup.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.12.0",

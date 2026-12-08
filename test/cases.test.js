@@ -428,3 +428,44 @@ test('صفحة الرفع: قسم "الأنشطة" تحت المقر الرئي�
   assert.match(group('المقر الرئيسي ← الأنشطة'), /الأنشطة ← العقود[\s\S]*الأنشطة ← المشتريات العامة/);
   assert.ok(html.indexOf('label="المقر الرئيسي"') < html.indexOf('label="المقر الرئيسي ← الأنشطة"'));
 });
+
+test('تعديل أي حالة من جدول الدار: بالغة ابتداءً من تاريخ تُقسم أيامها، وتعديل تاريخ الإقامة', async () => {
+  // يعتمد على تسجيل الدخول ورفع الملف في الاختبار السابق
+  let r = await req('GET', `/admin/cases?period=${P}`);
+  assert.match(r.text, /data-toggle-next/);
+  assert.match(r.text, /name="what" value="case"/);
+  const keyOf = (name) => r.text.match(new RegExp(`name="key" value="([^"]+)"><input type="hidden" name="name" value="${name}"`))[1].replace(/&#34;|&quot;/g, '"');
+  const zKey = keyOf('حالة ز');
+  const lines = () => monthReport(parseCasesWorkbook(casesBook()), P).dars.flatMap((d) => d.lines).filter((l) => l.name === 'حالة ز');
+  const base = { period: P, key: zKey, name: 'حالة ز', sheet: 'منطقة عسير', report_no: 'R-7', what: 'case', anchor: 'dar-بيشة', stay: '1', orig_in: '2026-10-01', orig_out: '2026-11-03', in: '2026/10/01', out: '2026/11/03', note: '' };
+  assert.deepEqual(lines().map((l) => [l.days, l.child]), [[31, true]]);
+  // بلغت 18 يوم 21 أكتوبر: 20 يوم طفلة و11 يوم بالغة، والسطران متتاليان
+  r = await req('POST', '/admin/cases/fix', { ...base, category: 'split', adult_from: '2026/10/21', note: 'ملاحظة دار تبوك' });
+  assert.equal(r.status, 302);
+  assert.match(decodeURIComponent(r.location), /#dar-/);
+  assert.deepEqual(lines().map((l) => [l.days, l.child, l.splitPart]), [[20, true, 1], [11, false, 2]]);
+  const fix = db.prepare('SELECT * FROM case_fixes WHERE case_key = ?').get(zKey);
+  assert.equal(fix.adult_from, '2026-10-21');
+  assert.equal(fix.s1_in, null); // التواريخ لم تتغير فلا تُحفظ
+  r = await req('GET', `/admin/cases?period=${P}`);
+  assert.match(r.text, /بالغة من/);
+  assert.match(r.text, /بالغة ابتداءً من 2026-10-21/);
+  // تاريخ بلوغ قبل الإقامة: كلها بالغة؛ بعد الشهر: كلها طفلة
+  await req('POST', '/admin/cases/fix', { ...base, category: 'split', adult_from: '2026/09/01' });
+  assert.deepEqual(lines().map((l) => [l.days, l.child]), [[31, false]]);
+  await req('POST', '/admin/cases/fix', { ...base, category: 'split', adult_from: '2026/12/01' });
+  assert.deepEqual(lines().map((l) => [l.days, l.child]), [[31, true]]);
+  // تاريخ بلوغ غير صحيح
+  r = await req('POST', '/admin/cases/fix', { ...base, category: 'split', adult_from: '' });
+  assert.equal(r.status, 302);
+  assert.equal(db.prepare('SELECT adult_from FROM case_fixes WHERE case_key = ?').get(zKey).adult_from, '2026-12-01');
+  // بالغ طوال الإقامة + تصحيح تاريخ الدخول
+  await req('POST', '/admin/cases/fix', { ...base, category: 'adult', in: '2026/10/11' });
+  assert.deepEqual(lines().map((l) => [l.days, l.child]), [[21, false]]);
+  // رجوع لما في الشيت: الفئة من العمر (15 = طفل)
+  await req('POST', '/admin/cases/fix', { ...base, category: 'sheet', orig_in: '2026-10-11', in: '2026/10/11' });
+  assert.deepEqual(lines().map((l) => [l.days, l.child]), [[21, true]]);
+  await req('POST', '/admin/cases/fix/clear', { period: P, key: zKey, name: 'حالة ز' });
+  assert.deepEqual(lines().map((l) => [l.days, l.child]), [[31, true]]);
+  assert.ok(db.prepare("SELECT 1 FROM audit_log WHERE action = 'cases_fix' AND summary LIKE '%بالغة ابتداءً من 2026-10-21%'").get());
+});

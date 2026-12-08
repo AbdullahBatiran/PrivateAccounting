@@ -176,6 +176,64 @@ test('تقرير الضريبة الربعي: الضريبية فقط، وتنب
   assert.doesNotMatch(page.text, /class="nav-badge"/);
 });
 
+test('احتساب فاتورة غير ضريبية ضريبيةً بقبول المشرفة، وقائمة "تحتاج مراجعتك"', async () => {
+  const items = () => JSON.parse(db.prepare('SELECT items_json FROM invoice_reads WHERE id = ?').get(ids.read).items_json);
+  const act = (idx, a) => admin.post(`/admin/invoices/read/${ids.read}/item/${idx}`, { act: a, back: `/admin/invoices/submission/${ids.sub}` });
+  let page = await admin.get(`/admin/invoices/submission/${ids.sub}`);
+  assert.match(page.text, /احتسابها ضريبية/);
+  assert.doesNotMatch(page.text, /تحتاج مراجعتك/);
+
+  // الجزاع (مبسطة) تُقبل ضريبية: تدخل تقرير الضريبة وإكسل العهدة
+  let r = await act(2, 'tax_ok');
+  assert.equal(r.status, 302);
+  assert.equal(items()[2].tax, true);
+  assert.equal(items()[2].tax_ok, true);
+  let ws = XLSX.read((await admin.get(`/admin/vat/excel?year=${YEAR}&q=3`)).buf, { type: 'buffer' }).Sheets['ضريبة المشتريات'];
+  assert.equal(ws.B7.v, '77');
+  assert.equal(ws.B8.v, 'الإجمالي');
+  ws = XLSX.read((await admin.get(`/admin/invoices/submission/${ids.sub}/excel`)).buf, { type: 'buffer' }).Sheets['الفواتير'];
+  assert.equal(ws.K7.v, 'فاتورة ضريبية (بقبول المشرفة)');
+  page = await admin.get(`/admin/invoices/submission/${ids.sub}`);
+  assert.match(page.text, /بقبولك/);
+  assert.ok(db.prepare("SELECT 1 FROM audit_log WHERE action = 'invoice_edit' AND summary LIKE 'احتساب فاتورة غير ضريبية%'").get());
+  // المحضر لا يُقبل ضريبياً
+  await act(3, 'tax_ok');
+  assert.equal(items()[3].tax, false);
+  await act(2, 'tax_no');
+  assert.equal(items()[2].tax, false);
+
+  // بند علّمته القراءة للمراجعة، وبند تاريخه قبل تاريخ صرف العهدة
+  await act(0, 'review');
+  db.prepare('UPDATE submissions SET expense_date = ? WHERE id = ?').run(D(8, 2), ids.sub);
+  page = await admin.get(`/admin/invoices/submission/${ids.sub}`);
+  assert.match(page.text, /تحتاج مراجعتك \(2\)/);
+  assert.match(page.text, /قبل تاريخ صرف العهدة/);
+  await act(0, 'reviewed');
+  await act(1, 'reviewed');
+  page = await admin.get(`/admin/invoices/submission/${ids.sub}`);
+  assert.doesNotMatch(page.text, /تحتاج مراجعتك/);
+  db.prepare('UPDATE submissions SET expense_date = ? WHERE id = ?').run(D(8, 1), ids.sub);
+
+  // فاتورة مصور أولها فقط: وسم "تصوير ناقص" وتظهر في "تحتاج مراجعتك" وفي ملاحظات الإكسل
+  const { cleanItems } = await import('../src/invoiceReader.js');
+  assert.equal(cleanItems([{ kind: 'invoice', scan: 'anything' }])[0].scan, '');
+  const it = items();
+  it[2] = cleanItems([{ ...it[2], scan: 'start_only', reviewed: false }])[0];
+  db.prepare('UPDATE invoice_reads SET items_json = ? WHERE id = ?').run(JSON.stringify(it), ids.read);
+  page = await admin.get(`/admin/invoices/submission/${ids.sub}`);
+  assert.match(page.text, /تصوير ناقص/);
+  assert.match(page.text, /تحتاج مراجعتك \(1\)/);
+  assert.match(page.text, /مصوّر أولها فقط/);
+  ws = XLSX.read((await admin.get(`/admin/invoices/submission/${ids.sub}/excel`)).buf, { type: 'buffer' }).Sheets['الفواتير'];
+  assert.match(ws.N7.v, /^\[تصوير ناقص: مصوّر أولها فقط/);
+  page = await admin.get(`/admin/invoices/read/${ids.read}/edit`);
+  assert.match(page.text, /name="i_scan"/);
+  await act(2, 'reviewed');
+  page = await admin.get(`/admin/invoices/submission/${ids.sub}`);
+  assert.doesNotMatch(page.text, /تحتاج مراجعتك/);
+  assert.match(page.text, /تصوير ناقص/); // الوسم يبقى في الجدول
+});
+
 test('تصحيح القراءة: إضافة بيانات الجمعية تجعل الفاتورة ضريبية', async () => {
   await admin.get(`/admin/invoices/read/${ids.read}/edit`);
   const items = JSON.parse(db.prepare('SELECT items_json FROM invoice_reads WHERE id = ?').get(ids.read).items_json);

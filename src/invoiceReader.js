@@ -15,7 +15,7 @@ export const canRead = (mime) => READABLE.has(mime);
 const ITEM = {
   type: 'object',
   additionalProperties: false,
-  required: ['page', 'kind', 'supplier_name', 'supplier_vat', 'invoice_no', 'date', 'subtotal', 'vat', 'total', 'customer_name', 'customer_vat', 'description', 'notes'],
+  required: ['page', 'kind', 'supplier_name', 'supplier_vat', 'invoice_no', 'date', 'subtotal', 'vat', 'total', 'customer_name', 'customer_vat', 'description', 'notes', 'review', 'scan'],
   properties: {
     page: { type: 'integer', description: 'رقم الصفحة في الملف (يبدأ من 1). للصورة: 1' },
     kind: { type: 'string', enum: ['invoice', 'expense_record', 'duplicate', 'other'] },
@@ -30,6 +30,8 @@ const ITEM = {
     customer_vat: { type: 'string', description: 'الرقم الضريبي للعميل كما هو مطبوع، أو فارغ' },
     description: { type: 'string', description: 'وصف مختصر لما اشتُري (2-5 كلمات بالعربية)' },
     notes: { type: 'string', description: 'ملاحظات للمراجعة: رقم باهت، اسم مقصوص، فاتورة على صفحتين، إلخ' },
+    review: { type: 'boolean', description: 'true إذا يحتاج البند أن تراجعه المشرفة بنفسها (السبب في notes)' },
+    scan: { type: 'string', enum: ['complete', 'start_only', 'end_only', 'cut', 'pages_missing'], description: 'هل الفاتورة مصورة كاملة؟ start_only: أولها فقط وآخرها (الإجمالي) خارج الصورة، end_only: آخرها فقط وأولها (اسم المورد/الرقم الضريبي) خارج الصورة، cut: مقصوصة من الجانب أو مغطاة جزئياً، pages_missing: صفحات منها ناقصة من الملف' },
   },
 };
 const SCHEMA = {
@@ -47,7 +49,9 @@ const SYSTEM = `أنت مدقق حسابات تقرأ فواتير مشتريا�
 - صفحة ليست فاتورة ولا محضراً (غلاف، قائمة مشتريات مكتوبة، إيصال تحويل بنكي): kind = "other" مع وصف في notes.
 - customer_name و customer_vat: اسم المشتري ورقمه الضريبي كما هما مطبوعان على الفاتورة فقط. الفاتورة الضريبية المبسطة التي لا تذكر المشتري: اتركهما فارغين.
 - الأرقام بالأرقام اللاتينية. المبالغ كما هي في الفاتورة بدون تقريب. لا تخمن رقماً غير مقروء: اكتب ما تراه وضع "?" مكان الرقم الباهت واذكره في notes.
-- التاريخ الميلادي بصيغة YYYY-MM-DD. إذا كان التاريخ هجرياً فقط فاتركه فارغاً واكتبه في notes.`;
+- التاريخ الميلادي بصيغة YYYY-MM-DD. إذا كان التاريخ هجرياً فقط فاتركه فارغاً واكتبه في notes.
+- scan: إذا الفاتورة غير مصورة كاملة (مقصوصة من أعلى أو أسفل، أو جزء منها مغطى، أو صفحة 1 من 3 بلا الباقي) اختر النوع واجعل review = true، وإلا complete.
+- review = true فقط لما يحتاج مراجعة بشرية فعلاً، واكتب السبب في notes: مبلغ أو رقم غير مقروء، فاتورة ناقصة الصفحات، مسودة أو فاتورة غير نهائية، ضريبة لا تطابق 15%، شك في نوع البند. البند الواضح: review = false.`;
 
 let client = null;
 const getClient = () => (client ||= new Anthropic({ maxRetries: 3, timeout: 15 * 60 * 1000 }));
@@ -98,6 +102,10 @@ export function isTaxInvoice(it) {
     &&/^3\d{14}$/.test(digits(it.supplier_vat));
 }
 
+const flag = (v) => v === true || v === 1 || v === '1' || v === 'true';
+/** تصوير الفاتورة غير الكامل */
+export const SCAN_LABELS = { start_only: 'مصوّر أولها فقط (آخرها مقصوص)', end_only: 'مصوّر آخرها فقط (أولها مقصوص)', cut: 'مقصوصة أو مغطاة جزئياً', pages_missing: 'صفحات منها ناقصة' };
+
 export function cleanItems(items) {
   return (items || []).map((it) => {
     const x = {
@@ -112,8 +120,14 @@ export function cleanItems(items) {
       customer_vat: String(it.customer_vat || '').trim(),
       description: String(it.description || '').trim(),
       notes: String(it.notes || '').trim(),
+      review: flag(it.review),
+      scan: SCAN_LABELS[it.scan] ? it.scan : '',
+      reviewed: flag(it.reviewed), // راجعتها المشرفة: لا تظهر في "تحتاج مراجعة" ولو تاريخها قبل العهدة
+      // قبول المشرفة: فاتورة لا تطابق شروط الفاتورة الضريبية تُحسب ضريبية بقرارها
+      tax_ok: flag(it.tax_ok),
     };
-    x.tax = isTaxInvoice(x);
+    x.tax_ok = x.kind === 'invoice' && x.tax_ok;
+    x.tax = isTaxInvoice(x) || x.tax_ok;
     return x;
   });
 }

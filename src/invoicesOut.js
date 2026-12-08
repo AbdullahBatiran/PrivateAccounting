@@ -1,6 +1,7 @@
 // ملفات Excel: فرز فواتير العهدة، وتقرير استرداد الضريبة الربعي
 import { S, buildXlsx, newSheet } from './xlsxWriter.js';
 import { KIND_LABELS, QUARTER_NAMES } from './invoices.js';
+import { SCAN_LABELS } from './invoiceReader.js';
 
 const EXCEL_EPOCH = 25569;
 const serial = (iso) => (/^\d{4}-\d{2}-\d{2}$/.test(iso || '') ? Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / 86400000 + EXCEL_EPOCH : null);
@@ -34,10 +35,10 @@ export function custodyXlsx(sub, sheet) {
     sh.set(r, C.sub, x.tax ? { v: x.subtotal || Math.round((x.total - x.vat) * 100) / 100, s: money } : { v: '', s: cell });
     sh.set(r, C.vat, x.tax ? { v: x.vat, s: money } : { v: '', s: cell });
     sh.set(r, C.total, { v: x.total, s: money });
-    sh.set(r, C.type, { v: x.kind === 'expense_record' ? KIND_LABELS.expense_record : x.tax ? 'فاتورة ضريبية' : 'فاتورة غير ضريبية', s: cell });
+    sh.set(r, C.type, { v: x.kind === 'expense_record' ? KIND_LABELS.expense_record : x.tax ? (x.tax_ok ? 'فاتورة ضريبية (بقبول المشرفة)' : 'فاتورة ضريبية') : 'فاتورة غير ضريبية', s: cell });
     sh.set(r, C.page, { v: x.page, s: cell });
     sh.set(r, C.file, { v: x.file, s: cell });
-    sh.set(r, C.notes, { v: x.notes, s: cell });
+    sh.set(r, C.notes, { v: x.scan ? `[تصوير ناقص: ${SCAN_LABELS[x.scan]}] ${x.notes}`.trim() : x.notes, s: cell });
     r++;
   });
   const last = Math.max(r - 1, 6);
@@ -96,7 +97,7 @@ export function custodyXlsx(sub, sheet) {
  */
 export function vatXlsx(year, quarter, data) {
   const sh = newSheet('ضريبة المشتريات', [2, 18, 26, 34, 18, 12, 15, 14, 15, 9, 13, 18]);
-  sh.set(2, 2, { v: `تقرير استرداد الضريبة لـ جمعية حماية الأسرة الأهلية (الربع ${QUARTER_NAMES[quarter - 1]}) ${year}م`, s: S.title }, 24);
+  sh.set(2, 2, { v: `تقرير استرداد الضريبة لـ جمعية حماية الأسرة الخيرية (الربع ${QUARTER_NAMES[quarter - 1]}) ${year}م`, s: S.title }, 24);
   for (let c = 3; c <= 10; c++) sh.set(2, c, { s: S.title });
   sh.merges.push('C2:K3');
   ['مرجع الفاتورة', 'وصف الفاتورة', 'اسم العميل', 'الرقم الضريبي للعميل', 'تاريخ الإصدار', 'مجموع الفاتورة', 'مجموع الضريبة', 'الفاتورة قبل الضريبة', 'النوع', 'ن', 'الدار']

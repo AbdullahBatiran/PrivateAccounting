@@ -8,7 +8,8 @@ import { contentDisposition, upload, cleanupTemp, fixName } from '../files.js';
 import { parseBudgetWorkbook } from '../budgetImport.js';
 import { toInt, str, fmtAmount, currentPeriod, parseAmount } from '../util.js';
 import { budgetSummary, programs, expenseCategories, rememberCategory, REVENUE_SOURCES, HQ_RE, SUB_KINDS, KIND_LABELS, kindOf } from '../budget.js';
-import { S, buildXlsx, newSheet } from '../xlsxWriter.js';
+import { S, newSheet } from '../xlsxWriter.js';
+import { budgetXlsx } from '../budgetOut.js';
 
 export const router = Router();
 router.use('/admin/budget', requireLogin, requireAdmin);
@@ -107,11 +108,11 @@ router.post('/admin/budget/copy', (req, res) => {
   res.redirect(back(year));
 });
 
-// تنزيل Excel: الملخص والبنود
+// تنزيل Excel: بشكل نموذج الجمعية (المشاريع، العمومية، المساعدات، دور الإيواء، التدفق النقدي، الإيرادات) + الملخص والبنود
 router.get('/admin/budget/excel', (req, res) => {
   const year = pickYear(req.query.year);
   const sum = budgetSummary(year);
-  const sh = newSheet('الملخص', [2, 30, 15, 15, 13, 13, 13, 13, 15, 10, 15]);
+  const sh = newSheet('الملخص والفعلي', [2, 30, 15, 15, 13, 13, 13, 13, 15, 10, 15]);
   sh.set(2, 1, { v: `الموازنة التقديرية لعام ${year} ومقارنتها بالفعلي`, s: S.title }, 24);
   for (let c = 2; c <= 10; c++) sh.set(2, c, { s: S.title });
   sh.merges.push('B2:K3');
@@ -152,7 +153,8 @@ router.get('/admin/budget/excel', (req, res) => {
   }
   audit(req, { action: 'export_excel', summary: `تنزيل الموازنة التقديرية ${year}` });
   res.set({ 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': contentDisposition('attachment', `الموازنة التقديرية ${year}.xlsx`) });
-  res.send(buildXlsx([sh, ls]));
+  // أوراق نموذج الجمعية أولاً، ثم الملخص مع الفعلي، ثم كل البنود
+  res.send(budgetXlsx(sum, { extraSheets: [sh, ls] }));
 });
 
 // ---------- استيراد الموازنة من Excel: قراءة ثم معاينة ثم حفظ ----------

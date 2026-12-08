@@ -19,7 +19,7 @@
   </ul>
   <div class="form-actions center">
     <a class="btn btn-primary" href="/upload"><%- icon('plus') %> رفع ملفات أخرى</a>
-    <a class="btn btn-ghost" href="<%= user.isAdmin ? '/submissions/' + sub.id : '/my' %>"><%- icon('inbox') %> <%= user.isAdmin ? 'عرض الإرسال' : 'رفعاتي' %></a>
+    <a class="btn btn-ghost" href="<%= user.isAdmin ? '/submissions/' + sub.id : '/my' %>"><%- icon('inbox') %> <%= user.isAdmin ? 'عرض الإرسال' : 'السجل' %></a>
   </div>
 </div>
 <%- include('partials/foot') %>

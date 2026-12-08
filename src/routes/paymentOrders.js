@@ -54,18 +54,24 @@ function lastOf(userId) {
   const o = q.get('SELECT * FROM payment_orders WHERE created_by = ? AND deleted_at IS NULL ORDER BY id DESC LIMIT 1', userId);
   return o ? parseOrder(o) : null;
 }
+/** آخر أمر في النظام كله: أسماء الموقّعين ثابتة غالباً، فيأخذها المشرف في أول أمر له (بدون التواقيع) */
+function lastAny() {
+  const o = q.get('SELECT * FROM payment_orders WHERE deleted_at IS NULL ORDER BY id DESC LIMIT 1');
+  return o ? parseOrder(o) : null;
+}
 function blank(req) {
   const last = lastOf(req.user.id);
+  const from = last || lastAny();
   const mine = ownSignatures(req.user.id);
   const signers = DEFAULT_SIGNER_TITLES.map((title, i) => {
-    const s = last?.signers[i] || { title, name: '' };
-    // التوقيع المحفوظ باسم الموقّع يُختار تلقائياً
-    const sig = (s.signature_id && mine.find((x) => x.id === Number(s.signature_id))) || mine.find((x) => s.name && x.label.trim() === s.name.trim());
+    const s = from?.signers[i] || { title, name: '' };
+    // التوقيع المحفوظ باسم الموقّع يُختار تلقائياً (ولا يُؤخذ توقيع من أمر مشرف آخر)
+    const sig = (last && s.signature_id && mine.find((x) => x.id === Number(s.signature_id))) || mine.find((x) => s.name && x.label.trim() === s.name.trim());
     return { title: s.title || '', name: s.name || '', signature_id: sig ? sig.id : '' };
   });
   return {
-    addressee_gender: last?.addressee_gender || 'f', addressee_name: last?.addressee_name || '', addressee_title: last?.addressee_title || DEFAULT_ADDRESSEE_TITLE,
-    payee: '', sections: [...SECTIONS], reason: '', amount: '', method: 'حوالة', date: fmtDate(new Date()), signers, notes: '',
+    addressee_gender: from?.addressee_gender || 'f', addressee_name: from?.addressee_name || '', addressee_title: from?.addressee_title || DEFAULT_ADDRESSEE_TITLE,
+    payee: '', sections: [], reason: '', amount: '', method: 'حوالة', date: fmtDate(new Date()), signers, notes: '',
   };
 }
 const renderForm = (req, res, { o = null, form, error = null, dup = false, status = 200 }) => res.status(status).render('payment-orders/form', {

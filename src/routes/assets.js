@@ -6,7 +6,8 @@ import { q, tx } from '../db.js';
 import { requireLogin, requireAdmin, flash, csrfOk } from '../auth.js';
 import { audit } from '../audit.js';
 import { contentDisposition, upload, cleanupTemp } from '../files.js';
-import { groups, netFixedAssets, activeAssets, baselineYears, parseRegister, importRegister, groupOf } from '../fixedAssets.js';
+import { groups, netFixedAssets, activeAssets, baselineYears, parseRegister, importRegister, groupOf, matchAssetReport, applyAssetReport } from '../fixedAssets.js';
+import { parseAssetReportPdf, parseAssetReportAoa } from '../assetReport.js';
 import { toInt, str, fmtAmount, fmtDateTime, currentPeriod, parseAmount } from '../util.js';
 import { reportRows } from '../expenses.js';
 import { S, buildXlsx, newSheet } from '../xlsxWriter.js';
@@ -210,6 +211,43 @@ router.post('/admin/assets/fixed/import', (req, res) => {
   });
 });
 
+// استيراد مجمع إهلاك الأصول القديمة من "تقرير الأصول - إجمالي" في قيود (PDF أو Excel)
+router.post('/admin/assets/fixed/dep-report', (req, res) => {
+  upload.single('file')(req, res, async (err) => {
+    const tmp = req.file ? [req.file] : [];
+    const year = pickYear(req.body?.year);
+    const accYear = toInt(req.body?.acc_year);
+    const fail = (m) => { cleanupTemp(tmp); flash(req, 'error', m); res.redirect(back(year, 'fa-register')); };
+    if (err) return fail('تعذّر استلام الملف');
+    if (!csrfOk(req)) return fail('انتهت صلاحية النموذج، حدّثي الصفحة');
+    if (!req.file) return fail('اختاري ملف تقرير الأصول (PDF أو Excel)');
+    if (!(accYear >= 2015 && accYear <= 2100)) return fail('اكتبي سنة مجمع الإهلاك (مثل 2025)');
+    let rows = null;
+    try {
+      const buf = fs.readFileSync(req.file.path);
+      if (buf.indexOf('%PDF-') >= 0 && buf.indexOf('%PDF-') < 1024) rows = await parseAssetReportPdf(req.file.path);
+      else {
+        const wb = XLSX.read(buf, { type: 'buffer', cellDates: true });
+        for (const n of wb.SheetNames) { rows = parseAssetReportAoa(XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, defval: '', raw: true })); if (rows?.length) break; }
+      }
+    } catch (e) { console.error('asset report import', e); rows = null; }
+    cleanupTemp(tmp);
+    if (!rows || !rows.length) return fail('لم يُقرأ من الملف أي أصل. المطلوب "تقرير الأصول - إجمالي" من قيود بأعمدة: اسم الأصل، تاريخ التشغيل، القيمة الأولية، الإهلاك، القيمة الحالية');
+    const { matched, unmatched } = matchAssetReport(rows);
+    const changed = tx(() => applyAssetReport(matched, accYear));
+    const accum = matched.reduce((s, m) => s + m.row.accum, 0);
+    audit(req, {
+      action: 'fixed_asset_import', entityType: 'fixed_assets',
+      summary: `استيراد مجمع إهلاك الأصول من تقرير قيود (31/12/${accYear}): ${matched.length} أصل مطابق (${changed} محدّث) بمجمع ${fmtAmount(accum)}، و${unmatched.length} غير مطابق`,
+      details: unmatched.length ? { 'غير مطابق': unmatched.slice(0, 50).map((u) => `${u.code || ''} ${u.name} (${fmtAmount(u.cost)})`).join('، ') } : undefined,
+    });
+    let m = `تمت قراءة ${rows.length} أصلاً: طُوبق ${matched.length} مع السجل وأُضيف لها مجمع الإهلاك في 31/12/${accYear} (${changed} محدّث).`;
+    if (unmatched.length) m += ` لم يُطابق ${unmatched.length}: ${unmatched.slice(0, 8).map((u) => `${u.name} (${fmtAmount(u.cost)})`).join('، ')}${unmatched.length > 8 ? '…' : ''} — أضيفيها للسجل أولاً ثم أعيدي الاستيراد.`;
+    flash(req, 'success', m);
+    res.redirect(back(year, 'fa-register'));
+  });
+});
+
 // تنزيل نموذج صافي الأصول الثابتة (شكل إيضاح القوائم المالية + شكل جدول الأصول) وسجل الأصول
 router.get('/admin/assets/net.xlsx', (req, res) => {
   const year = pickYear(req.query.year);
@@ -241,14 +279,14 @@ router.get('/admin/assets/net.xlsx', (req, res) => {
     r++;
   }
   // 3) سجل الأصول
-  const reg = newSheet('سجل الأصول', [2, 8, 12, 34, 22, 18, 13, 14, 14, 14, 14, 18, 13]);
-  ['#', 'المرجع', 'اسم الأصل', 'التصنيف', 'المجموعة', 'تاريخ الشراء', 'التكلفة', `إهلاك ${year}`, 'مجمع الإهلاك', 'صافي القيمة', 'الموقع', 'مستبعد في'].forEach((h, i) => reg.set(2, 1 + i, { v: h, s: S.head }, 28));
+  const reg = newSheet('سجل الأصول', [2, 8, 12, 34, 22, 18, 13, 14, 16, 14, 14, 14, 18, 13]);
+  ['#', 'المرجع', 'اسم الأصل', 'التصنيف', 'المجموعة', 'تاريخ الشراء', 'التكلفة', 'إهلاك الأعوام السابقة', `إهلاك ${year}`, 'مجمع الإهلاك', 'صافي القيمة', 'الموقع', 'مستبعد في'].forEach((h, i) => reg.set(2, 1 + i, { v: h, s: S.head }, 28));
   const gname = new Map(groups().map((g) => [g.key, g.name]));
   r = 3;
   activeAssets().forEach((a, i) => {
     const p = fa.perAsset.get(a.id);
     [i + 1, a.ref || '', { v: a.name, s: S.name }, a.category || '', gname.get(a.grp) || a.grp, a.purchase_date || '', m(a.cost),
-      p ? m(p.dep) : 'ضمن الرصيد المعتمد', p ? m(p.accum) : '', p ? m(p.nbv) : '', a.location || '', a.disposed_date || '']
+      p ? m(p.prior) : 'ضمن الرصيد المعتمد', p && p.dep != null ? m(p.dep) : '', p ? m(p.accum) : '', p ? m(p.nbv) : '', a.location || '', a.disposed_date || '']
       .forEach((v, c) => reg.set(r, 1 + c, typeof v === 'object' ? v : { v, s: S.cell }, 20));
     r++;
   });

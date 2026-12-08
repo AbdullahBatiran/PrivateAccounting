@@ -5,7 +5,7 @@ import { Router } from 'express';
 import { q, tx } from '../db.js';
 import { requireLogin, csrfOk } from '../auth.js';
 import { audit } from '../audit.js';
-import { upload, validateAndStore, cleanupTemp, removeStored, storedPath, UserError, ACCEPT_ATTR, ALLOWED_LABEL } from '../files.js';
+import { upload, validateAndStore, cleanupTemp, removeStored, storedPath, UserError, ACCEPT_ATTR, ALLOWED_LABEL, fixName } from '../files.js';
 import { branchesForUser, activeCategories, groupByCity, listSubmissions, parseFilters } from '../queries.js';
 import { isValidPeriod, fmtPeriod, str, toInt, parseAmount, openPeriods, systemYears } from '../util.js';
 import { config } from '../config.js';
@@ -48,6 +48,15 @@ router.get('/upload', (req, res) => renderForm(req, res));
  * الخدمات التطوعية: سطر في ورقة "الخدمات التطوعية" بالتقرير المالي، ومستنداته تُنسخ لمرفقاته
  * (اسم الملف فيه "عقد" ← العقد، "تسعير" ← محضر التسعير، غيره ← مرفقات إضافية)
  */
+/** اسم المتطوع من اسم ملف العقد: «عقد سارة أحمد (2).pdf» → «سارة أحمد» */
+export function volunteerFromFile(f) {
+  const name = fixName(f?.originalname || f?.originalName || '');
+  return name.replace(/\.[a-z0-9]{2,5}$/i, '')
+    .replace(/\(\s*\d+\s*\)|[_\-–—()[\]{}]+/g, ' ')
+    .replace(/(^|\s)(عقد|عقود|تطوع[ي]?[ه]?|التطوعيه|التطوعية|خدمه|خدمة|خدمات|محضر|تسعير|اتفاقيه|اتفاقية|مذكرة تعاون|وثيقة)(?=\s|$)/g, ' ')
+    .replace(/\s+/g, ' ').trim().slice(0, 200);
+}
+
 function addVolunteerRow(sid, req, stored, { volunteer, amount, date, notes }) {
   const nationalId = str(req.body.national_id, 20).replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)) || null;
   const hours = parseAmount(req.body.hours);
@@ -135,6 +144,13 @@ router.post('/upload', (req, res) => {
       const pre = e.label ? `${e.label}: ` : '';
       if (kind === 'order' && !e.expenseReason) return fail(pre + 'اكتب سبب الصرف كما في أمر الصرف');
       if (!e.expenseReason) e.expenseReason = defaultReason(branch);
+      if (kind === 'volunteer') {
+        // أي عقد يُرفع في الخدمات التطوعية يدخل التقرير: الاسم من اسم الملف إن لم يُكتب، والعائد المالي يُكمَّل لاحقاً في التقرير
+        if (!e.payee) e.payee = volunteerFromFile(tmpFiles[e.idx[0]]) || 'متطوع';
+        if (e.amount !== null && (!Number.isFinite(e.amount) || e.amount < 0)) return fail(pre + 'العائد المالي يجب أن يكون رقماً');
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(e.expenseDate) || Number.isNaN(Date.parse(e.expenseDate))) return fail(pre + 'اختر تاريخ التطوع');
+        continue;
+      }
       if (!e.payee) return fail(pre + (kind === 'volunteer' ? 'اكتب اسم المتطوع' : kind === 'custody' ? 'اكتب اسم الشخص المحوَّل له (العهدة)' : kind === 'aid' ? 'اكتب اسم المستفيد' : kind === 'order' ? 'اكتب اسم الجهة المحوَّل لها' : kind === 'donation_in' ? 'اكتب اسم الجهة المتبرعة' : kind === 'donation_out' ? 'اكتب اسم الجهة المستلمة' : 'اكتب اسم الشركة'));
       if (e.amount === null) return fail(pre + (donation ? 'اكتب قيمة التبرع حسب محضر التسعير' : kind === 'volunteer' ? 'اكتب العائد المالي التقديري للتطوع' : 'اكتب مبلغ التحويل'));
       if (!Number.isFinite(e.amount) || e.amount <= 0) return fail(pre + 'المبلغ يجب أن يكون رقماً أكبر من صفر');
@@ -204,7 +220,7 @@ router.post('/upload', (req, res) => {
           }
           audit(req, {
             action: 'submission_create', entityType: 'submission', entityId: sid, submissionId: sid,
-            summary: `رفع ${e.files.length} ملف لفرع ${branch.city_name} / ${branch.name} عن شهر ${fmtPeriod(period)}: ${expenseName(e.expenseReason, e.payee)} — ${e.amount}${dupNote ? ` (${dupNote})` : ''}`,
+            summary: `رفع ${e.files.length} ملف لفرع ${branch.city_name} / ${branch.name} عن شهر ${fmtPeriod(period)}: ${expenseName(e.expenseReason, e.payee)} — ${e.amount ?? 'بدون عائد مالي'}${dupNote ? ` (${dupNote})` : ''}`,
             details: { الملفات: e.files.map((s) => s.originalName).join('، '), 'اسم الصرف': expenseName(e.expenseReason, e.payee), المبلغ: e.amount, التاريخ: e.expenseDate, ...(dupNote ? { التكرار: dupNote } : {}) },
           });
           ids.push(sid);
@@ -275,7 +291,7 @@ router.get('/my', (req, res) => {
   const { rows, total, pages } = listSubmissions(f, { perPage: 20 });
   const years = systemYears().reverse();
   res.render('my-uploads', {
-    title: 'رفعاتي', rows, total, pages, f, years, branches: branchesForUser(req.user),
+    title: 'السجل', rows, total, pages, f, years, branches: branchesForUser(req.user),
   });
 });
 

@@ -3,11 +3,40 @@
   const $ = (s, el) => (el || document).querySelector(s);
   const $$ = (s, el) => Array.from((el || document).querySelectorAll(s));
 
-  // القائمة على الجوال
-  $$('[data-toggle-nav]').forEach((b) => b.addEventListener('click', () => {
-    const nav = $('#mainnav');
-    if (nav) nav.classList.toggle('open');
-  }));
+  // القائمة الجانبية على الجوال: زر القائمة يفتحها، والضغط خارجها أو Esc يغلقها
+  const setNav = (open) => {
+    document.body.classList.toggle('nav-open', open);
+    $$('.nav-toggle').forEach((b) => b.setAttribute('aria-expanded', String(open)));
+  };
+  $$('[data-toggle-nav]').forEach((b) => b.addEventListener('click', () => setNav(!document.body.classList.contains('nav-open'))));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setNav(false); });
+  // العنصر النشط يظهر في القائمة دون تمرير
+  const act = $('.sidebar .nav a.active');
+  if (act && act.scrollIntoView) act.scrollIntoView({ block: 'nearest' });
+
+  // زر «تعديل» في سطر جدول: يُظهر سطر النموذج الذي بعده ويخفيه
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-toggle-next]');
+    if (!b) return;
+    const row = b.closest('tr');
+    const next = row && row.nextElementSibling;
+    if (!next) return;
+    next.hidden = !next.hidden;
+    b.setAttribute('aria-expanded', String(!next.hidden));
+    if (!next.hidden) { const f = $('select, input:not([type=hidden])', next); if (f) f.focus(); }
+  });
+  // فئة الحالة «طفلة ثم بالغة»: تظهر خانة تاريخ البلوغ
+  $$('[data-split-select]').forEach((s) => {
+    const form = s.closest('form');
+    const box = form && $('[data-split-date]', form);
+    if (!box) return;
+    s.addEventListener('change', () => { box.hidden = s.value !== 'split'; if (!box.hidden) $('input', box).focus(); });
+  });
+  // رابط يشير إلى مربع مطوي (details): يُفتح بعد الحفظ والرجوع إليه
+  try {
+    const t = location.hash && document.getElementById(decodeURIComponent(location.hash.slice(1)));
+    if (t && t.tagName === 'DETAILS') t.open = true;
+  } catch { /* رابط غير صالح */ }
 
   // مربعات قابلة للطي: سهم على يسار العنوان يخفي المحتوى ويظهره، والحالة تُحفظ على هذا الجهاز
   const CHEVRON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
@@ -16,8 +45,11 @@
     if (!head) return;
     const body = document.createElement('div');
     body.className = 'collapse-body';
-    while (head.nextSibling) body.appendChild(head.nextSibling);
+    // العنوان داخل رأس المربع (مع أزرار): يُخفى ما بعد الرأس وتبقى الأزرار ظاهرة
+    const top = head.parentElement !== card && head.parentElement.parentElement === card ? head.parentElement : head;
+    while (top.nextSibling) body.appendChild(top.nextSibling);
     card.appendChild(body);
+    top.classList.add('collapse-head');
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'collapse-btn';

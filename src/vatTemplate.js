@@ -133,7 +133,7 @@ export function fillVatTemplate(buf, { year, quarter, rows }) {
   if (titleRow) {
     const c2 = titleRow.xml.match(CELL_RE('C2'));
     const t = c2 ? cellText(c2[0], ss) : '';
-    titleRow.xml = setCell(titleRow.xml, 'C2', t ? t.replace(/\(الربع[^)]*\)\s*(عام)?\s*\d*\s*م?/, qLabel) : `تقرير استرداد الضريبة لـ جمعية حماية الأسرة الأهلية ${qLabel}`, { kind: 'str' });
+    titleRow.xml = setCell(titleRow.xml, 'C2', t ? t.replace(/\(الربع[^)]*\)\s*(عام)?\s*\d*\s*م?/, qLabel) : `تقرير استرداد الضريبة لـ جمعية حماية الأسرة الخيرية ${qLabel}`, { kind: 'str' });
   }
   const totalRowNo = total.n + extra;
   const sheetData = `<sheetData>${rowList.map((r) => r.xml).join('')}</sheetData>`;

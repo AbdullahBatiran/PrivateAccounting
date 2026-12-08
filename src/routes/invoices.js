@@ -15,7 +15,7 @@ import {
   hasKey, autoReadOn, setAutoRead, queueSubmission, custodySheet, vatQuarter, nonTaxAlerts, ackNonTax, unreadFiles,
   parseReadingXlsx, saveImportedRead, readsForSubmission, KIND_LABELS, QUARTER_NAMES, quarterOf, READ_KINDS, alertsCount, invalidateAlerts,
 } from '../invoices.js';
-import { cleanItems } from '../invoiceReader.js';
+import { cleanItems, SCAN_LABELS } from '../invoiceReader.js';
 import { custodyXlsx, vatXlsx, nonTaxReason } from '../invoicesOut.js';
 import { fillVatTemplate } from '../vatTemplate.js';
 
@@ -44,7 +44,7 @@ router.get('/admin/invoices/submission/:id', (req, res) => {
   const sheet = custodySheet(sub);
   res.render('admin/invoices-sub', {
     title: `فواتير الإرسال #${sub.id}`, sub, sheet, kind: branchKind({ id: sub.branch_id, name: sub.branch_name, city_id: sub.city_id, city_name: sub.city_name }),
-    KIND_LABELS, keyOk: hasKey(), fmtAmount, fmtDateTime, fmtPeriod, nonTaxReason,
+    KIND_LABELS, SCAN_LABELS, keyOk: hasKey(), fmtAmount, fmtDateTime, fmtPeriod, nonTaxReason,
   });
 });
 
@@ -80,11 +80,11 @@ router.post('/admin/invoices/submission/:id/import', (req, res) => {
 });
 
 // تصحيح ما قرأه النظام من ملف (بند بند)
-const FIELDS = ['kind', 'date', 'supplier_name', 'supplier_vat', 'invoice_no', 'description', 'subtotal', 'vat', 'total', 'customer_name', 'customer_vat', 'notes', 'page'];
+const FIELDS = ['kind', 'date', 'supplier_name', 'supplier_vat', 'invoice_no', 'description', 'subtotal', 'vat', 'total', 'customer_name', 'customer_vat', 'notes', 'page', 'review', 'reviewed', 'tax_ok', 'scan'];
 router.get('/admin/invoices/read/:id/edit', (req, res) => {
   const r = q.get("SELECT r.*, f.original_name FROM invoice_reads r JOIN files f ON f.id = r.file_id WHERE r.id = ? AND r.status = 'done'", toInt(req.params.id));
   if (!r) return res.redirect('/admin/vat');
-  res.render('admin/invoices-edit', { title: 'تصحيح قراءة الفواتير', r, items: JSON.parse(r.items_json || '[]'), KIND_LABELS });
+  res.render('admin/invoices-edit', { title: 'تصحيح قراءة الفواتير', r, items: JSON.parse(r.items_json || '[]'), KIND_LABELS, SCAN_LABELS });
 });
 router.post('/admin/invoices/read/:id/edit', (req, res) => {
   const r = q.get("SELECT * FROM invoice_reads WHERE id = ? AND status = 'done'", toInt(req.params.id));
@@ -105,6 +105,31 @@ router.post('/admin/invoices/read/:id/edit', (req, res) => {
     summary: `تصحيح قراءة فواتير ملف في الإرسال #${r.submission_id}`, details: { قبل: `${before.length} بند`, بعد: `${items.length} بند` } });
   flash(req, 'success', 'تم حفظ التصحيح');
   res.redirect(str(req.body.back, 200).startsWith('/admin/') ? str(req.body.back, 200) : `/admin/invoices/submission/${r.submission_id}`);
+});
+
+// زر على بند واحد: احتساب فاتورة غير ضريبية ضريبيةً بقبول المشرفة (أو التراجع)، أو إنهاء مراجعة البند
+router.post('/admin/invoices/read/:id/item/:idx', (req, res) => {
+  const r = q.get("SELECT * FROM invoice_reads WHERE id = ? AND status = 'done'", toInt(req.params.id));
+  const items = r ? JSON.parse(r.items_json || '[]') : [];
+  const idx = toInt(req.params.idx, -1);
+  const back = str(req.body.back, 300).startsWith('/admin/') ? str(req.body.back, 300) : (r ? `/admin/invoices/submission/${r.submission_id}` : '/admin/vat');
+  const it = items[idx];
+  if (!it) { flash(req, 'error', 'البند غير موجود (ربما تغيّرت القراءة)'); return res.redirect(back); }
+  const act = str(req.body.act, 20);
+  if (act === 'tax_ok' && it.kind === 'invoice') it.tax_ok = true;
+  else if (act === 'tax_no') it.tax_ok = false;
+  else if (act === 'reviewed') { it.review = false; it.reviewed = true; }
+  else if (act === 'review') { it.review = true; it.reviewed = false; }
+  else return res.redirect(back);
+  const [clean] = cleanItems([it]);
+  items[idx] = clean;
+  invalidateAlerts();
+  q.run('UPDATE invoice_reads SET items_json = ?, edited_at = ?, edited_by = ? WHERE id = ?', JSON.stringify(items), new Date().toISOString(), req.user.id, r.id);
+  const what = { tax_ok: 'احتساب فاتورة غير ضريبية كضريبية', tax_no: 'إلغاء احتساب فاتورة كضريبية', reviewed: 'تمت مراجعة بند', review: 'إعادة بند للمراجعة' }[act];
+  audit(req, { action: 'invoice_edit', entityType: 'submission', entityId: r.submission_id, submissionId: r.submission_id,
+    summary: `${what} في الإرسال #${r.submission_id}`, details: { الشركة: clean.supplier_name, رقم_الفاتورة: clean.invoice_no, الإجمالي: clean.total, الصفحة: clean.page } });
+  flash(req, 'success', act === 'tax_ok' ? 'صارت الفاتورة تُحسب ضريبية وتدخل تقرير الضريبة' : act === 'tax_no' ? 'رجعت الفاتورة غير ضريبية' : act === 'reviewed' ? 'تمت مراجعة البند' : 'أُعيد البند للمراجعة');
+  res.redirect(back);
 });
 
 // ---------- تقارير الضريبة الربعية ----------

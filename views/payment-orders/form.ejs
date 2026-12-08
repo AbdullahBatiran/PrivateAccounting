@@ -31,7 +31,7 @@
     <% SECTIONS.forEach(function (s) { %>
       <label class="check"><input type="checkbox" name="sections" value="<%= s %>" <%= form.sections.includes(s) ? 'checked' : '' %>> <%= s %></label>
     <% }) %>
-    <small class="muted">تظهر الأقسام المعلَّمة فقط في أمر الصرف (النموذج الأصلي يذكرها كلها).</small>
+    <small class="muted">اختاري قسم الصرف، ويظهر في أمر الصرف ما تختارينه فقط.</small>
   </fieldset>
 
   <label class="field"><span>سبب الصرف <b class="req">*</b></span>
@@ -47,8 +47,21 @@
   </div>
   <datalist id="po-methods"><% METHODS.forEach(function (m) { %><option value="<%= m %>"><% }) %></datalist>
 
-  <h3 class="po-sub">الموقّعون</h3>
-  <p class="muted small">الأول يظهر يمين الصفحة. يمكن ترك خانة فارغة. التوقيع: من <a href="/payment-orders#signatures">تواقيعك</a> فقط (لا يظهر لكِ توقيع رفعه غيرك).</p>
+  <%
+    // الموقّعون ثابتون غالباً: القسم مطوي ويظهر ملخصهم، ويُفتح للتعديل عند الحاجة
+    var named = form.signers.filter(function (s) { return s.name; });
+    var sigLabel = function (s) { var g = signatures.find(function (x) { return x.id === Number(s.signature_id); }); return g ? 'بتوقيع' : 'بدون توقيع'; };
+  %>
+  <details class="po-signers-box" <%= (!named.length || error) ? 'open' : '' %>>
+  <summary>
+    <h3 class="po-sub">الموقّعون</h3>
+    <% if (named.length) { %>
+      <span class="po-signers-sum"><% form.signers.forEach(function (s, i) { if (!s.title && !s.name) return; %><span><b><%= s.name || '—' %></b> <span class="muted">(<%= s.title %> · <%= sigLabel(s) %>)</span></span><% }) %></span>
+    <% } %>
+    <span class="btn btn-ghost btn-sm po-signers-edit"><%- icon('edit') %> تعديل الموقّعين</span>
+  </summary>
+  <p class="muted small">تُحفظ الأسماء تلقائياً وتظهر في كل أمر جديد، فلا تحتاجين تعديلها إلا عند تغيّر أحد الموقّعين. الأول يظهر يمين الصفحة. يمكن ترك خانة فارغة.
+    التوقيع: من <a href="/payment-orders#signatures">تواقيعك</a> فقط (لا يظهر لكِ توقيع رفعه غيرك)، وإذا سمّيتِ التوقيع باسم صاحبته يُختار تلقائياً.</p>
   <div class="po-signers">
     <% form.signers.forEach(function (s, i) { %>
       <div class="po-signer">
@@ -62,7 +75,8 @@
       </div>
     <% }) %>
   </div>
-  <% if (!signatures.length) { %><p class="muted small"><%- icon('alert') %> لم تضيفي تواقيع بعد — أضيفيها من <a href="/payment-orders#signatures">تواقيعي</a> ثم اختاريها هنا.</p><% } %>
+  </details>
+  <% if (!signatures.length) { %><p class="muted small"><%- icon('alert') %> لم تضيفي تواقيع بعد — أضيفيها من <a href="/payment-orders#signatures">تواقيعي</a> باسم صاحبة التوقيع (مثل «<%= (named[0] && named[0].name) || 'الاسم' %>») فتُختار تلقائياً.</p><% } %>
 
   <label class="field"><span>ملاحظات داخلية (لا تظهر في أمر الصرف)</span><textarea name="notes" rows="2" maxlength="1000"><%= form.notes || '' %></textarea></label>
 

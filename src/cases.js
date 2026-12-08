@@ -180,9 +180,13 @@ export function parseCasesWorkbook(buf) {
       let ageMissing = !Number.isFinite(ageNum);
       let child = ageMissing ? /^طف/.test(status) : ageNum < 18;
       if (fix?.category) { child = fix.category === 'child'; ageMissing = false; }
+      // المشرفة: طفل قبل تاريخ البلوغ وبالغ ابتداءً منه (تُقسم الإقامة على الفئتين)
+      const af = fix?.adult_from ? readDate(fix.adult_from) : null;
+      const adultFrom = af?.day ?? null;
+      if (adultFrom != null) ageMissing = false;
       const cs = {
         sheet: sn, row: rowNo, dar: dar === '-' ? null : dar || null, ignored: dar === '-', cityRaw, name, key, fix,
-        reportNo, age: Number.isFinite(ageNum) ? ageNum : null, status, child, ageMissing, stays: [],
+        reportNo, age: Number.isFinite(ageNum) ? ageNum : null, status, child, ageMissing, adultFrom, stays: [],
       };
       [[c.in1, c.out1, '', 1], [c.in2, c.out2, ' (العودة)', 2]].forEach(([a, b, label, si]) => {
         if (a < 0) return;
@@ -240,7 +244,7 @@ export const caseKey = (sheet, name, reportNo) => `${sheet}|${normKey(name)}|${S
 export function loadFixes() {
   return new Map(q.all('SELECT f.*, u.full_name AS by_name FROM case_fixes f LEFT JOIN users u ON u.id = f.updated_by').map((f) => [f.case_key, f]));
 }
-const FIX_FIELDS = ['category', 's1_in', 's1_out', 's1_skip', 's2_in', 's2_out', 's2_skip', 'note'];
+const FIX_FIELDS = ['category', 'adult_from', 's1_in', 's1_out', 's1_skip', 's2_in', 's2_out', 's2_skip', 'note'];
 /** يحفظ تعديلاً (يُدمج مع التعديل السابق لنفس الحالة) */
 export function saveFix({ key, name, sheet, reportNo, ...fields }, userId) {
   const old = q.get('SELECT * FROM case_fixes WHERE case_key = ?', key) || {};
@@ -265,23 +269,33 @@ export function monthReport(parsed, period) {
       const lo = Math.max(st.in, start);
       const hi = Math.min(st.out ?? end, end);
       if (hi < lo) continue;
-      const line = {
-        name: cs.name, in: lo, out: st.out != null && st.out <= end ? st.out : null, reportNo: cs.reportNo,
-        days: hi - lo + 1, child: cs.child, yellow: cs.ageMissing, cityMissing: !!cs.cityMissing,
-        sheet: cs.sheet, row: cs.row, status: cs.status, age: cs.age, key: cs.key, fixed: !!cs.fix, note: cs.fix?.note || '', staysFixed: !!st.fixed, ret: !!st.ret, clipped: !!st.clipped,
-      };
-      if (cs.ignored) continue;
-      if (!cs.dar) {
-        const k = cs.cityRaw || '(بدون مدينة)';
-        const u = unknown.get(k) || { cityRaw: cs.cityRaw, sheet: cs.sheet, cases: 0, days: 0 };
-        u.cases++; u.days += line.days; unknown.set(k, u);
-        continue;
-      }
-      byDar.get(cs.dar).push(line);
+      const realOut = st.out != null && st.out <= end ? st.out : null;
+      // بلغت 18 أثناء الإقامة: جزء طفل (حتى اليوم السابق للبلوغ) وجزء بالغ (من يوم البلوغ)
+      const af = cs.adultFrom;
+      const parts = af == null ? [{ lo, hi, out: realOut, child: cs.child }]
+        : [{ lo, hi: Math.min(hi, af - 1), out: af - 1 < hi ? af - 1 : realOut, child: true }, { lo: Math.max(lo, af), hi, out: realOut, child: false }].filter((p) => p.hi >= p.lo);
+      parts.forEach((p, pi) => {
+        const line = {
+          name: cs.name, in: p.lo, out: p.out, reportNo: cs.reportNo,
+          days: p.hi - p.lo + 1, child: p.child, yellow: cs.ageMissing, cityMissing: !!cs.cityMissing,
+          sheet: cs.sheet, row: cs.row, status: cs.status, age: cs.age, key: cs.key, fixed: !!cs.fix, note: cs.fix?.note || '', staysFixed: !!st.fixed, ret: !!st.ret, clipped: !!st.clipped,
+          // لنموذج تعديل الحالة: الإقامة كاملة والفئة المحفوظة
+          sortIn: lo, stay: st.ret ? 2 : 1, stayIn: st.in, stayOut: st.out, category: cs.fix?.category || '', adultFrom: af, splitPart: parts.length > 1 ? pi + 1 : 0,
+        };
+        if (cs.ignored) return;
+        if (!cs.dar) {
+          const k = cs.cityRaw || '(بدون مدينة)';
+          const u = unknown.get(k) || { cityRaw: cs.cityRaw, sheet: cs.sheet, cases: 0, days: 0 };
+          if (pi === 0) u.cases++;
+          u.days += line.days; unknown.set(k, u);
+          return;
+        }
+        byDar.get(cs.dar).push(line);
+      });
     }
   }
   const dars = DARS.map((dar) => {
-    const lines = byDar.get(dar).sort((a, b) => a.in - b.in || a.sheet.localeCompare(b.sheet) || a.row - b.row);
+    const lines = byDar.get(dar).sort((a, b) => a.sortIn - b.sortIn || a.sheet.localeCompare(b.sheet) || a.row - b.row || a.stay - b.stay || a.splitPart - b.splitPart);
     const adult = lines.filter((l) => !l.child).reduce((s, l) => s + l.days, 0);
     const child = lines.filter((l) => l.child).reduce((s, l) => s + l.days, 0);
     return { dar, lines, adult, child, yellow: lines.filter((l) => l.yellow).length };

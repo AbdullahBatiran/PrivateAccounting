@@ -602,6 +602,13 @@ test('الخدمات التطوعية: الرفع يدخل ورقة الخدما
   assert.deepEqual([f.field, f.original_name], ['contract', 'عقد تطوع ريم.pdf']);
   const page = await admin.get('/admin/report?tab=volunteers');
   assert.match(page.text, /ريم الزهراني/);
+  // عقد وحده بلا اسم ولا عائد مالي: يدخل التقرير باسم من اسم الملف، والعائد يُكمَّل لاحقاً
+  await admin.get('/upload');
+  const r2 = await admin.upload({ branch_id: String(branchId), period: CUR, payee: '', amount: '', expense_date: `${YEAR}-01-21` }, 'عقد تطوع سلمى العتيبي (2).pdf');
+  assert.equal(r2.status, 200, r2.text);
+  const v2 = db.prepare('SELECT * FROM volunteer_services WHERE submission_id = ?').get(r2.json.id);
+  assert.deepEqual([v2.volunteer, v2.financial_return], ['سلمى العتيبي', null]);
+  assert.equal(db.prepare("SELECT field FROM report_files WHERE entity_type = 'volunteer' AND entity_id = ?").get(v2.id).field, 'contract');
 });
 
 test('قراءة الفواتير بدقة: الحروف المتباعدة والأرقام المقسومة، والإجمالي والتاريخ واسم المورد', async () => {

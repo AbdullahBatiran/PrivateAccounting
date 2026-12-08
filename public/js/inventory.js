@@ -42,6 +42,8 @@
     const tpl = rows()[0];
     const tr = tpl.cloneNode(true);
     tr.querySelectorAll('input').forEach((inp) => { inp.value = ''; inp.className = inp.className.replace(/\b(bad|mismatch)\b/g, '').trim(); });
+    // صنف جديد: بدايته تُكتب (ليست مرحّلة)
+    tr.querySelectorAll('input[readonly]').forEach((inp) => { inp.readOnly = false; inp.removeAttribute('title'); inp.classList.remove('carried'); });
     if (values) FIELDS.forEach((f, i) => { tr.querySelector(`[name="${f}"]`).value = values[i] || ''; });
     tbody.appendChild(tr);
     checkRow(tr);

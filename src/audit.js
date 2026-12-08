@@ -33,6 +33,8 @@ export const ACTION_LABELS = {
   category_create: 'إضافة تصنيف',
   category_update: 'تعديل تصنيف',
   inventory_submit: 'إرسال جرد مخزون',
+  inventory_upload: 'رفع ملف جرد مخزون (للمراجعة)',
+  inventory_carry: 'ترحيل المتبقي إلى بداية الشهر التالي',
   inventory_reopen: 'إعادة فتح جرد مخزون',
   inventory_edit: 'تعديل جرد مخزون (المشرف)',
   inventory_delete: 'حذف جرد مخزون',

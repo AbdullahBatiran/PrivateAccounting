@@ -39,7 +39,7 @@ function client() {
   let cookie = '';
   let csrf = '';
   const c = {
-    async req(method, url, { form } = {}) {
+    async req(method, url, { form, fd } = {}) {
       const h = {};
       if (cookie) h.cookie = cookie;
       let body;
@@ -49,6 +49,7 @@ function client() {
         for (const [k, v] of Object.entries({ _csrf: csrf, ...form })) for (const item of [].concat(v)) sp.append(k, item);
         body = sp.toString();
       }
+      if (fd) { fd.append('_csrf', csrf); body = fd; }
       const res = await fetch(base + url, { method, headers: h, body, redirect: 'manual' });
       for (const s of res.headers.getSetCookie?.() || []) {
         const [kv] = s.split(';');
@@ -268,4 +269,84 @@ test('قائمة أصناف الدار تُلصق من Google Sheets وتظهر 
   assert.match(r.text, /value="لبنه بالكيلو"/);
   r = await sara.get(`/admin/inventory/items?city=${ids.other}`);
   assert.equal(r.status, 403);
+});
+
+test('المشرفة ترفع جرد دار من ملف Excel: يُعبّأ النموذج للمراجعة ثم يُرسل', async () => {
+  const P = `${YEAR}-02`;
+  const xlsx = (aoa) => new Blob([XLSX.write((() => { const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'جرد'); return wb; })(), { type: 'buffer', bookType: 'xlsx' })]);
+  const send = (aoa, city = ids.other, period = P) => { const fd = new FormData(); fd.append('city_id', String(city)); fd.append('period', period); fd.append('file', xlsx(aoa), 'جرد الدار.xlsx'); return admin.req('POST', '/admin/inventory/upload', { fd }); };
+  let r = await admin.get('/admin/inventory');
+  assert.match(r.text, /رفع جرد دار من ملف Excel/);
+  // ملف فيه الكمية الموجودة فقط: بداية الشهر = المتبقي، المشتراة والمستخدمة 0
+  r = await send([['جرد دار أخرى'], ['المجموعة', 'اسم الصنف', 'الوحدة', 'الكمية الموجودة', 'ملاحظات'], ['معلبات', 'تونة الخير', 'كرتون', 2, ''], ['', 'قشطة حلا', 'كرتون', '1/2', 'قريبة الانتهاء'], ['الإجمالي', '', '', 2.5, '']]);
+  assert.equal(r.status, 200);
+  assert.match(r.text, /قُرئ <b>2<\/b> صنف/);
+  assert.match(r.text, /الملف ليس فيه: <b>بداية الشهر، المشتراة، المستخدمة<\/b>/);
+  assert.match(r.text, /value="قشطة حلا"/);
+  assert.equal((r.text.match(/name="l_grp" value="معلبات"/g) || []).length, 2); // خلية المجموعة المدمجة
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_counts WHERE city_id = ? AND period = ?').get(ids.other, P).n, 0); // لم يُحفظ شيء
+  assert.ok(db.prepare("SELECT 1 FROM audit_log WHERE action = 'inventory_upload'").get());
+  // كل الأعمدة موجودة: تُقرأ كما هي، ثم يُرسل الجرد
+  r = await send([['الصنف', 'الوحدة', 'بداية الشهر', 'المشتراة', 'المستخدمة', 'المتبقية'], ['رز', 'كيس', 5, 2, 3, 4]]);
+  assert.match(r.text, /name="l_open" value="5"/);
+  assert.match(r.text, /name="l_rem" value="4"/);
+  r = await admin.post('/inventory', countForm(ids.other, P, [['', 'رز', 'كيس', '5', '2', '3', '4']], { employee_name: 'المشرفة' }));
+  assert.equal(r.status, 302);
+  // جرد مُرسل للشهر نفسه: لا يُعبّأ نموذج جديد
+  r = await send([['اسم الصنف', 'المتبقية'], ['رز', 1]]);
+  assert.equal(r.status, 302);
+  assert.match(r.location, /^\/inventory\/\d+$/);
+  // ملف بلا عمود الصنف
+  r = await send([['شيء', 'آخر'], [1, 2]], ids.other, `${YEAR}-03`);
+  assert.equal(r.status, 302);
+  assert.match(r.location, /\/admin\/inventory/);
+  // الموظفة لا تستطيع
+  const fd = new FormData(); fd.append('city_id', String(ids.city)); fd.append('period', P);
+  r = await sara.req('POST', '/admin/inventory/upload', { fd });
+  assert.equal(r.status, 403);
+});
+
+test('حساب الدار يرفع جرد داره من ملف Excel، ولا يرفع لدار أخرى', async (t) => {
+  if (CUR.slice(5) < '02') return t.skip('يحتاج شهرين مفتوحين');
+  const P = `${YEAR}-02`;
+  const xlsx = () => new Blob([XLSX.write((() => { const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['اسم الصنف', 'الوحدة', 'المتبقية'], ['عدس', 'كيس', 3]]), 'جرد'); return wb; })(), { type: 'buffer', bookType: 'xlsx' })]);
+  const send = (city) => { const fd = new FormData(); fd.append('city_id', String(city)); fd.append('period', P); fd.append('file', xlsx(), 'جرد.xlsx'); return sara.req('POST', '/inventory/upload', { fd }); };
+  let r = await sara.get('/inventory');
+  assert.match(r.text, /رفع جرد من ملف Excel/);
+  assert.match(r.text, new RegExp(`name="city_id" value="${ids.city}"`));
+  r = await send(ids.city);
+  assert.equal(r.status, 200);
+  assert.match(r.text, /قُرئ <b>1<\/b> صنف/);
+  assert.match(r.text, /value="عدس"/);
+  assert.match(r.text, /action="\/inventory"/);
+  r = await send(ids.other);
+  assert.equal(r.status, 302);
+  assert.match(r.location, /^\/inventory/);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM inventory_counts WHERE city_id = ? AND period = ?').get(ids.other, P).n, 1); // جرد المشرفة فقط
+});
+
+test('المتبقي يترحّل تلقائياً إلى بداية الشهر التالي، ويتحدّث لو عُدّل الشهر السابق بعده', async (t) => {
+  if (CUR.slice(5) < '03') return t.skip('يحتاج ثلاثة أشهر مفتوحة');
+  const live = (p) => db.prepare('SELECT * FROM inventory_counts WHERE city_id = ? AND period = ? AND reopened_at IS NULL').get(ids.other, p);
+  const opening = (p, name) => db.prepare('SELECT opening FROM inventory_lines WHERE count_id = ? AND name = ?').get(live(p).id, name)?.opening;
+  // جرد فبراير للدار الأخرى: رز متبقيه 4. جرد مارس يكتب بداية خاطئة (9) وصنفاً جديداً (سكر)
+  await admin.get(`/inventory/new?city=${ids.other}&period=${YEAR}-03`);
+  let r = await admin.post('/inventory', countForm(ids.other, `${YEAR}-03`, [['', 'رز', 'كيس', '9', '1', '2', '3'], ['', 'سكر', 'كيس', '2', '0', '0', '2']], { employee_name: 'المشرفة' }));
+  assert.equal(r.status, 302);
+  assert.equal(opening(`${YEAR}-03`, 'رز'), 4); // من متبقي فبراير لا مما كُتب
+  assert.equal(opening(`${YEAR}-03`, 'سكر'), 2); // صنف جديد: كما كُتب
+  // نموذج التعديل: بداية الرز مقفلة
+  r = await admin.get(`/admin/inventory/${live(`${YEAR}-03`).id}/edit`);
+  assert.match(r.text, /name="l_open" value="4" class="w-qty carried"[^>]*readonly/);
+  assert.match(r.text, /تُرحَّل تلقائياً من المتبقي في جرد/);
+  // تعديل فبراير (المتبقي 6) يحدّث بداية مارس تلقائياً
+  const feb = live(`${YEAR}-02`);
+  await admin.get(`/admin/inventory/${feb.id}/edit`);
+  r = await admin.post(`/admin/inventory/${feb.id}/edit`, countForm(ids.other, `${YEAR}-02`, [['', 'رز', 'كيس', '5', '4', '3', '6']], { employee_name: 'المشرفة' }));
+  assert.equal(r.status, 302);
+  assert.equal(opening(`${YEAR}-03`, 'رز'), 6);
+  assert.equal(opening(`${YEAR}-03`, 'سكر'), 2);
+  const log = db.prepare("SELECT summary, details FROM audit_log WHERE action = 'inventory_carry' ORDER BY id DESC").get();
+  assert.match(log.summary, /ترحيل المتبقي إلى بداية الشهر .* \(1 صنف\)/);
+  assert.match(log.details, /رز/);
 });

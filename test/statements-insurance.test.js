@@ -230,7 +230,7 @@ test('صفحة بيان التأمينات: رفع، معاينة، الجديد
   const rowOf = (ref) => Number(ref.replace(/\D/g, ''));
   // أول صف فيه النص (الأعلى)
   const find = (txt) => Object.keys(ws).filter((k) => !k.startsWith('!') && ws[k]?.v === txt).sort((a, b) => rowOf(a) - rowOf(b))[0] || null;
-  assert.equal(at('B2').v, 'بيان بمبالغ تأمينات موظفات جمعية حماية الأسرة الأهلية عن شهر نوفمبر 2026 م');
+  assert.equal(at('B2').v, 'بيان بمبالغ تأمينات موظفات جمعية حماية الأسرة الخيرية عن شهر نوفمبر 2026 م');
   assert.ok(ws['!merges'].some((m) => XLSX.utils.encode_range(m) === 'B2:D3'));
   assert.equal(at('B5').v, 'قسم الإدارة');
   assert.deepEqual([at('B6').v, at('C6').v, at('D6').v], ['م', 'الإسم', 'الراتب ']);

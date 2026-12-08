@@ -11,6 +11,18 @@
   </div>
 </div>
 
+<div class="card" id="upload">
+  <h2><%- icon('upload') %> رفع جرد دار من ملف Excel</h2>
+  <p class="muted small">اختاري الدار والشهر وارفعي ملف الجرد: أعمدة <b>اسم الصنف</b> و<b>الوحدة</b> والكميات (بداية الشهر، المشتراة، المستخدمة، المتبقية) بأي ترتيب، والمجموعة والملاحظات اختيارية. يكفي عمود الكمية الموجودة فقط، والباقي يُكمَّل من آخر جرد للدار. تظهر الأصناف في نموذج الجرد لتراجعيها ثم ترسليه — لا يُحفظ شيء قبل الإرسال.</p>
+  <form method="post" action="/admin/inventory/upload" enctype="multipart/form-data" class="row-form">
+    <input type="hidden" name="_csrf" value="<%= csrf %>">
+    <select name="city_id" required aria-label="الدار"><option value="">الدار…</option><% cities.forEach(function (c) { %><option value="<%= c.id %>"><%= c.name %></option><% }) %></select>
+    <select name="period" required aria-label="الشهر"><% months.filter(function (m) { return m <= cur; }).forEach(function (m) { %><option value="<%= m %>" <%= m === period ? 'selected' : '' %>><%= fmtPeriod(m) %></option><% }) %></select>
+    <input type="file" name="file" accept=".xlsx,.xls,.csv" required>
+    <button class="btn btn-primary" type="submit"><%- icon('upload') %> رفع ومراجعة</button>
+  </form>
+</div>
+
 <div class="card">
   <div class="card-head"><h2><%- icon('calendar') %> متابعة الإرسال</h2></div>
   <p class="muted small">✓ = أرسلت الدار جرد الشهر (اضغط لفتحه). <span class="legend"><i class="lg has"></i> مُرسل <i class="lg none"></i> لم يُرسل <i class="lg cur"></i> الشهر الحالي</span></p>

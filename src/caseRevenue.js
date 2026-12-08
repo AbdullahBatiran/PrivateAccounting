@@ -50,7 +50,7 @@ export function monthRevenue(report, edits, signed, rates = getRates()) {
       gross: sum((x) => x.gross), deductDays: sum((x) => x.deductDays), deduct: sum((x) => x.deduct), casesNet,
       fixedGross: r2(rates.fixedGross), fixedNet, fixedVat: r2(rates.fixedGross - fixedNet),
       total: r2(casesNet + fixedNet),
-      cases: new Set(lines.map((l) => l.key)).size, stays: lines.length,
+      cases: new Set(lines.map((l) => l.key)).size, stays: lines.filter((l) => l.splitPart !== 2).length,
       signedCount: regions.filter((x) => x.signed).length, regionCount: regions.length,
     },
   };

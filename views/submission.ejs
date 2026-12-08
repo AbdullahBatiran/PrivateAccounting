@@ -9,7 +9,7 @@
         <a href="<%= buildUrl('/admin/browse', { branch: sub.branch_id }) %>"><%= sub.branch_name %></a> ‹
         <a href="<%= buildUrl('/admin/browse', { branch: sub.branch_id, year: sub.period.slice(0,4), month: Number(sub.period.slice(5)) }) %>"><%= fmtPeriod(sub.period) %></a>
       <% } else { %>
-        <a href="/my">رفعاتي</a>
+        <a href="/my">السجل</a>
       <% } %>
     </div>
     <h1>الإرسال #<%= sub.id %> <span class="muted">— <%= sub.city_name %> / <%= sub.branch_name %> — <%= fmtPeriod(sub.period) %></span></h1>

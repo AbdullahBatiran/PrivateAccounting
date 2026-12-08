@@ -6,11 +6,11 @@
   </div>
   <a class="btn btn-ghost" href="/files/<%= r.file_id %>/view" target="_blank" rel="noopener"><%- icon('eye') %> فتح الملف</a>
 </div>
-<p class="muted small">صحّحي أي خانة قرأها النظام خطأ. الفاتورة تُحسب ضريبية إذا كان "اسم العميل" فيه اسم الجمعية و"الرقم الضريبي للعميل" هو رقم الجمعية. التاريخ بصيغة سنة-شهر-يوم.</p>
+<p class="muted small">صحّحي أي خانة قرأها النظام خطأ. الفاتورة تُحسب ضريبية إذا كان "اسم العميل" فيه اسم الجمعية و"الرقم الضريبي للعميل" هو رقم الجمعية. التاريخ بصيغة سنة-شهر-يوم. إذا قبلتِ فاتورة لا تطابق الشروط (مثلاً اسم الجمعية مكتوب بخطأ) اختاري في «تُحسب ضريبية»: نعم، بقبولي.</p>
 <form method="post" class="card">
   <input type="hidden" name="_csrf" value="<%= csrf %>">
   <div class="table-scroll"><table class="table inv-table">
-    <thead><tr><th>صفحة</th><th>النوع</th><th>التاريخ</th><th>الشركة</th><th>رقمها الضريبي</th><th>رقم الفاتورة</th><th>الوصف</th><th>قبل الضريبة</th><th>الضريبة</th><th>الإجمالي</th><th>اسم العميل</th><th>رقمه الضريبي</th><th>ملاحظات</th><th>حذف</th></tr></thead>
+    <thead><tr><th>صفحة</th><th>النوع</th><th>التاريخ</th><th>الشركة</th><th>رقمها الضريبي</th><th>رقم الفاتورة</th><th>الوصف</th><th>قبل الضريبة</th><th>الضريبة</th><th>الإجمالي</th><th>اسم العميل</th><th>رقمه الضريبي</th><th>ملاحظات</th><th>التصوير</th><th>مراجعة</th><th>تُحسب ضريبية</th><th>حذف</th></tr></thead>
     <tbody>
     <% items.forEach(function (x, i) { %>
       <tr class="<%= x.tax ? 'row-green' : x.kind === 'expense_record' ? 'row-yellow' : '' %>">
@@ -27,6 +27,9 @@
         <td><input name="i_customer_name" value="<%= x.customer_name %>"></td>
         <td><input name="i_customer_vat" value="<%= x.customer_vat %>" size="15" dir="ltr"></td>
         <td><input name="i_notes" value="<%= x.notes %>"></td>
+        <td><select name="i_scan"><option value="">كامل</option><% Object.entries(SCAN_LABELS).forEach(function ([k, l]) { %><option value="<%= k %>" <%= k === x.scan ? 'selected' : '' %>><%= l %></option><% }) %></select></td>
+        <td><select name="i_review"><option value="0">—</option><option value="1" <%= x.review ? 'selected' : '' %>>تحتاج مراجعة</option></select><input type="hidden" name="i_reviewed" value="<%= x.reviewed ? 1 : 0 %>"></td>
+        <td><select name="i_tax_ok" title="فاتورة لا تطابق شروط الفاتورة الضريبية وتقبلينها ضريبية"><option value="0">تلقائي</option><option value="1" <%= x.tax_ok ? 'selected' : '' %>>نعم، بقبولي</option></select></td>
         <td><select name="i_remove"><option value="0">—</option><option value="1">حذف</option></select></td>
       </tr>
     <% }) %>

@@ -3,6 +3,7 @@
 //   الإضافات = أصول السجل المشتراة في السنة (إهلاكها من شهر الشراء)، والاستبعادات = أصول السجل المستبعدة في السنة،
 //   وإهلاك رصيد أول المدة = النسبة × (تكلفة أول المدة − المستبعد − تكلفة أصول مهلكة بالكامل)، بحد أقصى صافي القيمة.
 import { q, db } from './db.js';
+import { similarity } from './assetReport.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS fixed_asset_groups (
@@ -24,6 +25,13 @@ CREATE TABLE IF NOT EXISTS fixed_assets (
 );
 CREATE INDEX IF NOT EXISTS fixed_assets_grp ON fixed_assets(grp) WHERE deleted_at IS NULL;
 `);
+// مجمع إهلاك الأصل القديم من كشف قيود (تقرير الأصول): asset_code كود الأصل في قيود، open_accum مجمع إهلاكه في 31/12/open_year
+{
+  const cols = new Set(q.all('PRAGMA table_info(fixed_assets)').map((c) => c.name));
+  for (const [name, type] of [['asset_code', 'TEXT'], ['open_accum', 'REAL'], ['open_year', 'INTEGER']]) {
+    if (!cols.has(name)) db.exec(`ALTER TABLE fixed_assets ADD COLUMN ${name} ${type}`);
+  }
+}
 
 // مجموعات إيضاح القوائم المالية ونسب الإهلاك (كما في قوائم 2025)
 export const DEFAULT_GROUPS = [
@@ -32,7 +40,7 @@ export const DEFAULT_GROUPS = [
   { key: 'cars', name: 'سيارات', rate: 20 },
   { key: 'equipment', name: 'أجهزة وآلات وعدد', rate: 10 },
   { key: 'signs', name: 'لوحات إعلانية', rate: 10 },
-  { key: 'shelters', name: 'تجهيز الدور', rate: 10 },
+  { key: 'shelters', name: 'تجهيز الدور', rate: 15 },
 ];
 {
   const ins = db.prepare('INSERT OR IGNORE INTO fixed_asset_groups (key, name, rate, sort) VALUES (?,?,?,?)');
@@ -89,6 +97,24 @@ export function assetAccum(a, rate, year) {
 }
 
 /**
+ * إهلاك أصل قديم (ضمن الرصيد المعتمد) له مجمع إهلاك من كشف قيود في 31/12/open_year:
+ * يكمل بالقسط الثابت سنة كاملة كل سنة بعدها (نسبة مجموعته × التكلفة)، بحد أقصى صافي القيمة، ولا إهلاك من سنة الاستبعاد.
+ * @returns {{dep, accum, nbv} | null} (يضاف إليها prior في netFixedAssets)
+ */
+export function oldAssetDep(a, rate, year) {
+  if (a.open_accum == null || !a.open_year || year < a.open_year) return null;
+  const dy = yearOf(a.disposed_date);
+  let acc = r2(a.open_accum); let dep = null;
+  // أصل مهلك بالكامل بقيمة دفترية 1 ريال (طريقة قيود): يبقى الريال ولا يُهلك
+  const floor = r2(a.cost - a.open_accum) === 1 ? 1 : 0;
+  for (let y = a.open_year + 1; y <= year; y++) {
+    const d = (!a.depreciable || !rate || (dy && y >= dy)) ? 0 : r2(Math.max(0, Math.min(a.cost * (rate / 100), a.cost - acc - floor)));
+    acc = r2(acc + d); if (y === year) dep = d;
+  }
+  return { dep, accum: acc, nbv: r2(a.cost - acc) };
+}
+
+/**
  * نموذج صافي الأصول الثابتة لسنة: سطر لكل مجموعة + الإجمالي.
  * @returns {{ year, baseline, rows: [...], total, perAsset: Map }} أو { year, baseline: null } إن لم يُدخل رصيد معتمد
  */
@@ -142,8 +168,16 @@ export function netFixedAssets(year) {
   const perAsset = new Map(assets.filter(after).map((a) => {
     const t = assetDepTable(a, rateOf.get(a.grp) || 0, year);
     const acc = assetAccum(a, rateOf.get(a.grp) || 0, year);
-    return [a.id, { dep: r2(t.get(year) || 0), accum: acc, nbv: r2(a.cost - acc) }];
+    const dep = r2(t.get(year) || 0);
+    return [a.id, { prior: r2(acc - dep), dep, accum: acc, nbv: r2(a.cost - acc) }];
   }));
+  // الأصول القديمة التي لها مجمع إهلاك من كشف قيود
+  for (const a of assets) {
+    if (after(a)) continue;
+    const p = oldAssetDep(a, rateOf.get(a.grp) || 0, year);
+    // إهلاك الأعوام السابقة = مجمع الإهلاك حتى نهاية السنة السابقة (من كشف قيود + ما بعده)
+    if (p) perAsset.set(a.id, { ...p, prior: r2(p.accum - (p.dep || 0)), old: true });
+  }
   return { year, baseline: base.year, rows, total, perAsset };
 }
 
@@ -200,4 +234,46 @@ export function importRegister(rows, userId) {
     }
   }
   return { added, updated };
+}
+
+/**
+ * يطابق صفوف "تقرير الأصول" من قيود مع أصول السجل ويسجّل لكل أصل: كوده في قيود، تاريخ التشغيل (بداية الإهلاك)،
+ * ومجمع إهلاكه في 31/12/year. المطابقة: بكود قيود إن سبق تسجيله، وإلا بالتكلفة نفسها (بالهللة) ثم بأقرب اسم.
+ * لا يغيّر الاسم ولا التكلفة ولا المجموعة.
+ * @returns {{ matched: Array<{asset, row}>, unmatched: Array<row> }}
+ */
+export function matchAssetReport(rows) {
+  const pool = activeAssets();
+  const used = new Set();
+  const matched = []; const unmatched = [];
+  // الصفوف ذات المرشح الأقل أولاً حتى لا يأخذ صف أصلاً هو الوحيد لصف آخر
+  const cands = (row) => pool.filter((a) => !used.has(a.id) && Math.abs(a.cost - row.cost) < 0.005);
+  const byCode = (row) => (row.code ? pool.find((a) => !used.has(a.id) && a.asset_code === row.code) : null);
+  const order = rows.map((row, i) => ({ row, i, n: byCode(row) ? 0 : cands(row).length })).sort((x, y) => x.n - y.n || x.i - y.i);
+  for (const { row } of order) {
+    let a = byCode(row);
+    if (!a) {
+      const list = cands(row).map((c) => ({ c, s: similarity(c.name, row.name) })).sort((x, y) => y.s - x.s);
+      if (list.length && (list[0].s >= 0.3 || (list.length === 1 && list[0].s >= 0.15))) a = list[0].c;
+    }
+    if (a) { used.add(a.id); matched.push({ asset: a, row }); } else unmatched.push(row);
+  }
+  return { matched, unmatched };
+}
+
+/** علامة في ملاحظات الأصل: مجمع إهلاكه محدد بقرار المشرفة */
+export const KEEP_ACCUM_NOTE = '[مجمع الإهلاك بقرار المشرفة]';
+const KEEP_ACCUM = /\[مجمع الإهلاك بقرار المشرفة\]/;
+export function applyAssetReport(matched, year) {
+  const now = new Date().toISOString();
+  let changed = 0;
+  for (const { asset: a, row } of matched) {
+    if (KEEP_ACCUM.test(a.notes || '')) continue; // مجمع حددته المشرفة يدوياً: لا يُستبدل بإعادة الاستيراد
+    const same = a.asset_code === row.code && a.open_year === year && r2(a.open_accum) === r2(row.accum) && (!row.start || a.dep_start === row.start);
+    if (same) continue;
+    q.run(`UPDATE fixed_assets SET asset_code = ?, dep_start = COALESCE(?, dep_start), purchase_date = COALESCE(purchase_date, ?),
+             open_accum = ?, open_year = ?, updated_at = ? WHERE id = ?`, row.code, row.start, row.start, r2(row.accum), year, now, a.id);
+    changed++;
+  }
+  return changed;
 }

@@ -510,6 +510,11 @@ db.exec(`CREATE TABLE IF NOT EXISTS asset_counts (
   // من أي شهر يبدأ الاسم (الأشهر قبله تبقى باسم النموذج)
   if (!cols.has('supervisor_from')) db.exec('ALTER TABLE case_templates ADD COLUMN supervisor_from TEXT');
 }
+// حالة بلغت 18 أثناء الإقامة: طفل قبل هذا التاريخ وبالغ ابتداءً منه
+{
+  const cols = new Set(db.prepare('PRAGMA table_info(case_fixes)').all().map((c) => c.name));
+  if (!cols.has('adult_from')) db.exec('ALTER TABLE case_fixes ADD COLUMN adult_from TEXT');
+}
 {
   const cols = new Set(db.prepare('PRAGMA table_info(volunteer_services)').all().map((c) => c.name));
   if (!cols.has('submission_id')) db.exec('ALTER TABLE volunteer_services ADD COLUMN submission_id INTEGER REFERENCES submissions(id)');

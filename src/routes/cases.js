@@ -176,10 +176,42 @@ router.post('/admin/cases/fix', (req, res) => {
   } else if (what === 'category') {
     const cat = str(req.body.category, 10);
     if (!['child', 'adult'].includes(cat)) return go('error', 'اختاري الفئة');
-    fields.category = cat;
+    Object.assign(fields, { category: cat, adult_from: null });
+  } else if (what === 'case') {
+    // تعديل حالة من جدول الدار: الفئة (أو بالغة ابتداءً من تاريخ) وتاريخا الإقامة
+    const labels = [];
+    const cat = str(req.body.category, 10);
+    if (cat === 'split') {
+      const af = ymd(str(req.body.adult_from, 20));
+      if (!ISO.test(af)) return go('error', 'اكتبي تاريخ البلوغ (أول يوم تُحسب فيه بالغة) بصيغة سنة/شهر/يوم، مثل 2026/11/15');
+      Object.assign(fields, { category: null, adult_from: af });
+      labels.push(`بالغة ابتداءً من ${af}`);
+    } else if (cat === 'child' || cat === 'adult') {
+      Object.assign(fields, { category: cat, adult_from: null });
+      labels.push(`الفئة: ${cat === 'child' ? 'طفل' : 'بالغ'}`);
+    } else if (cat === 'sheet') {
+      Object.assign(fields, { category: null, adult_from: null });
+      labels.push('الفئة كما في الشيت');
+    } else return go('error', 'اختاري الفئة');
+    const si = str(req.body.stay, 1) === '2' ? 2 : 1;
+    const din = ymd(str(req.body.in, 20)); const dout = ymd(str(req.body.out, 20));
+    if (req.body.skip === '1') {
+      Object.assign(fields, { [`s${si}_skip`]: 1, [`s${si}_in`]: null, [`s${si}_out`]: null });
+      labels.push('استبعاد الإقامة');
+    } else if (din !== str(req.body.orig_in, 20) || dout !== str(req.body.orig_out, 20)) {
+      if (!ISO.test(din)) return go('error', 'اكتبي تاريخ الدخول بصيغة سنة/شهر/يوم، مثل 2026/10/05');
+      if (dout && !ISO.test(dout)) return go('error', 'تاريخ الخروج غير صحيح: اكتبيه بصيغة سنة/شهر/يوم');
+      if (dout && dout < din) return go('error', 'تاريخ الخروج قبل تاريخ الدخول');
+      const today = new Date().toISOString().slice(0, 10);
+      if (din > today || (dout && dout > today)) return go('error', `التاريخ بعد اليوم (${dout > today ? dout : din}): تأكدي من السنة`);
+      Object.assign(fields, { [`s${si}_in`]: din, [`s${si}_out`]: dout || null, [`s${si}_skip`]: null });
+      labels.push(`تاريخ الإقامة: ${din} ← ${dout || 'بدون خروج'}`);
+    }
+    fields.label = labels.join('، ');
   } else if (what !== 'note') return go('error', 'نوع التعديل غير معروف');
+  const caseLabel = fields.label; delete fields.label;
   saveFix({ key, name, sheet, reportNo: str(req.body.report_no, 60), ...fields }, req.user.id);
-  const label = what === 'stay' ? (req.body.skip === '1' ? 'استبعاد إقامة' : 'تصحيح تاريخ إقامة') : what === 'category' ? `تحديد الفئة: ${fields.category === 'child' ? 'طفل' : 'بالغ'}` : 'رد على تنبيه';
+  const label = what === 'case' ? `تعديل حالة (${caseLabel})` : what === 'stay' ? (req.body.skip === '1' ? 'استبعاد إقامة' : 'تصحيح تاريخ إقامة') : what === 'category' ? `تحديد الفئة: ${fields.category === 'child' ? 'طفل' : 'بالغ'}` : 'رد على تنبيه';
   audit(req, { action: 'cases_fix', entityType: 'cases', summary: `${label} — ${name} (${sheet})`, details: { ...(fields.note ? { الرد: fields.note } : {}) } });
   go('success', `تم الحفظ: ${label} للحالة ${name}`);
 });

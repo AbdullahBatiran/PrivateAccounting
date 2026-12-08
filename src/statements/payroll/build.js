@@ -176,7 +176,7 @@ export function buildBayan(period, lines) {
     totV: { font: f({ b: true }), border: 'thin', numFmt: ACC, align: { h: 'right', v: 'center' } },
     dash: { font: f(), border: 'thin', align: { h: 'center' } },
   };
-  sh.merge('B2:D3', `بيان بمبالغ رواتب موظفات جمعية حماية الأسرة الأهلية عن شهر ${monthName(period)} ${yearOf(period)} م`, S.title);
+  sh.merge('B2:D3', `بيان بمبالغ رواتب موظفات جمعية حماية الأسرة الخيرية عن شهر ${monthName(period)} ${yearOf(period)} م`, S.title);
   sh.height(2, 18); sh.height(3, 18);
   let r = 5; let serial = 0; const totals = {}; const rowOf = new Map();
   model.sections.forEach((s, si) => {

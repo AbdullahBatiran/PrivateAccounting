@@ -70,7 +70,14 @@ test('الموازنة: بنود لكل برنامج، ومقارنة بالفع
 
   r = await req('GET', `/admin/budget/excel?year=${YEAR}`);
   const wb = XLSX.read(r.buf, { type: 'buffer' });
-  assert.deepEqual(wb.SheetNames, ['الملخص', 'البنود']);
+  // نفس أوراق نموذج الجمعية، ثم تفصيل الدور والملخص والبنود
+  assert.deepEqual(wb.SheetNames, ['مصروفات المشاريع', 'المصروفات العمومية', 'مصروفات المساعدات الإجتماعية', 'مصروفات دار الايواء', 'جدول التدفق النقدي', 'الايرادات', 'تفصيل دور الإيواء', 'الملخص والفعلي', 'البنود']);
+  const shl = wb.Sheets['مصروفات دار الايواء'];
+  assert.match(shl.B2.v, new RegExp(`نموذج  مصروفات دار الايواء التقديرية للعام المالي ${YEAR}م`));
+  assert.deepEqual([shl.B4.v, shl.C4.v, shl.D4.v, shl.E3.v, shl.G3.v], ['التقدير', 'الفعلي', 'الإنحراف', 'البيــــــــــــــــــــــان', 'الإجمالي']);
+  assert.deepEqual([shl.E6.v, shl.G6.v, shl.G7.f], ['إعاشة الدار', 1000, 'SUM(G6:G6)']);
+  assert.equal(wb.Sheets['جدول التدفق النقدي'].D8.f, `'مصروفات دار الايواء'!G7`);
+  assert.equal(wb.Sheets['الايرادات'].B5.v, 'تبرعات');
   assert.deepEqual([wb.Sheets['البنود'].E3.v, wb.Sheets['البنود'].F3.v, wb.Sheets['البنود'].E4.v, wb.Sheets['البنود'].F4.v], ['تبرعات عامة', 5000, 'إعاشة الدار', 1000]);
 
   await req('GET', `/admin/budget?year=${YEAR + 1}`);
@@ -105,8 +112,8 @@ test('الموازنة: برامج وأنشطة المقر الرئيسي كل �
   await req('POST', '/admin/budget/line', { year: String(YEAR), section: 'expense', city_id: String(hq), sub_kind: 'برامج وأنشطة', sub: 'برنامج التوعية', item: 'إعلانات', amount: '1000' });
   await req('GET', `/admin/budget?year=${YEAR}`);
   // القسم يُحفظ ولو بلا اسم برنامج/إدارة
-  await req('POST', '/admin/budget/line', { year: String(YEAR), section: 'expense', city_id: String(hq), sub_kind: 'إدارة', category: 'التأمينات الطبية', amount: '700' });
-  assert.equal(db.prepare("SELECT sub_kind FROM budget_lines WHERE category = 'التأمينات الطبية'").get().sub_kind, 'إدارة');
+  await req('POST', '/admin/budget/line', { year: String(YEAR), section: 'expense', city_id: String(hq), sub_kind: 'إدارة', category: 'التأمين الطبي', amount: '700' });
+  assert.equal(db.prepare("SELECT sub_kind FROM budget_lines WHERE category = 'التأمين الطبي'").get().sub_kind, 'إدارة');
   await req('GET', `/admin/budget?year=${YEAR}`);
   // بند قديم بلا قسم يظهر في «بنود لم يُحدَّد قسمها» حتى تُحدِّده
   await req('POST', '/admin/budget/line', { year: String(YEAR), section: 'expense', city_id: String(hq), item: 'قرطاسية المقر', amount: '300' });
@@ -114,7 +121,7 @@ test('الموازنة: برامج وأنشطة المقر الرئيسي كل �
   assert.equal(p.budget, 4500);
   // بترتيب الإدخال داخل كل قسم
   assert.deepEqual(p.kinds.map((k) => [k.kind, k.budget, k.lines.map((l) => l.item || l.category)]), [
-    ['إدارة', 1200, ['إدارة الموارد البشرية', 'التأمينات الطبية']],
+    ['إدارة', 1200, ['إدارة الموارد البشرية', 'التأمين الطبي']],
     ['برامج وأنشطة', 3000, ['برنامج التوعية', 'إعلانات']],
     ['', 300, ['قرطاسية المقر']],
   ]);
@@ -213,6 +220,15 @@ test('الموازنة: استيراد ملف Excel (نموذج الجمعية) 
   assert.equal(sum.totals.revBudget, 15400);
   assert.equal(sum.totals.expBudget, 2800.26);
   assert.ok(db.prepare("SELECT 1 FROM audit_log WHERE summary LIKE 'استيراد الموازنة التقديرية%استُبدلت%'").get());
+  // كل أوراق النموذج فيها بنود النظام في مكانها، والتدفق النقدي يطابق المجاميع
+  r = await req('GET', `/admin/budget/excel?year=${Y}`);
+  const out = XLSX.read(r.buf, { type: 'buffer' });
+  const rows = (n) => XLSX.utils.sheet_to_json(out.Sheets[n], { header: 'A', defval: '' }).filter((x) => x.E && typeof x.G === 'number' && !/الإجم/.test(x.E)).map((x) => [x.E, x.G]);
+  assert.deepEqual(rows('مصروفات المشاريع'), [['رواتب قسم الانشطه', 1000], ['برنامج تجريبي', 500.26]]);
+  assert.deepEqual(rows('المصروفات العمومية').map((x) => x[1]), [300, 200]);
+  assert.deepEqual(rows('مصروفات المساعدات الإجتماعية').map((x) => x[1]), [700, 100]);
+  assert.deepEqual(rows('مصروفات دار الايواء'), []); // مجلد «دور الإيواء» خارج الموازنة (مثل صفحة الموازنة)
+  assert.equal(out.Sheets['جدول التدفق النقدي'].D11.v, Math.round((15400 - 2800.26) * 100) / 100);
 
   // ملف ليس Excel يُرفض
   loc = await upload(Buffer.from('x'), 'موازنة.pdf');
@@ -223,7 +239,7 @@ test('الموازنة: قائمة التصنيفات المعتمدة، وإض�
   const cityId = db.prepare("SELECT id FROM cities WHERE name = 'دار جدة'").get().id;
   const Y = YEAR + 3;
   let r = await req('GET', `/admin/budget?year=${Y}`);
-  for (const c of ['الرواتب والأجور', 'التأمينات الطبية', 'عاملات وحراسات أمنية', 'دعم الايواء', 'مساعدات أثاث وأجهزة (ليست أصول)', 'مساعدات القضايا القانونية للحالات']) assert.ok(r.text.includes(`<option >${c}</option>`) || r.text.includes(`<option>${c}</option>`), c);
+  for (const c of ['الرواتب والأجور', 'التأمين الطبي', 'عاملات وحراسات أمنية', 'دعم الايواء', 'مساعدات أثاث وأجهزة (ليست أصول)', 'مساعدات القضايا القانونية للحالات']) assert.ok(r.text.includes(`<option >${c}</option>`) || r.text.includes(`<option>${c}</option>`), c);
   assert.match(r.text, /<option value="__new">\+ إضافة تصنيف…<\/option>/);
   assert.match(r.text, /data-cat-select/);
   // تصنيف جديد تكتبه المشرفة يُحفظ ويظهر في كل القوائم

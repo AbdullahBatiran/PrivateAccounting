@@ -19,6 +19,22 @@
   <% if (cur < months[0]) { %>
     <div class="alert alert-warn"><%- icon('calendar') %><span>يبدأ إدخال جرد هذه السنة من <b><%= fmtPeriod(months[0]) %></b>.</span></div>
   <% } %>
+  <% const openMonths = months.filter(function (m) { return m <= cur; }); %>
+  <% if (openMonths.length) { %>
+  <div class="card" id="upload">
+    <h2><%- icon('upload') %> رفع جرد من ملف Excel</h2>
+    <p class="muted small">اختر الشهر وارفع ملف الجرد: أعمدة <b>اسم الصنف</b> و<b>الوحدة</b> والكميات (بداية الشهر، المشتراة، المستخدمة، المتبقية) بأي ترتيب. تظهر الأصناف في نموذج الجرد لتراجعها ثم ترسله — لا يُحفظ شيء قبل الإرسال.</p>
+    <form method="post" action="/inventory/upload" enctype="multipart/form-data" class="row-form">
+      <input type="hidden" name="_csrf" value="<%= csrf %>">
+      <% if (cities.length === 1) { %><input type="hidden" name="city_id" value="<%= cities[0].id %>"><% } else { %>
+      <select name="city_id" required aria-label="الدار"><option value="">الدار…</option><% cities.forEach(function (c) { %><option value="<%= c.id %>"><%= c.name %></option><% }) %></select>
+      <% } %>
+      <select name="period" required aria-label="الشهر"><% openMonths.forEach(function (m) { %><option value="<%= m %>" <%= m === cur ? 'selected' : '' %>><%= fmtPeriod(m) %></option><% }) %></select>
+      <input type="file" name="file" accept=".xlsx,.xls,.csv" required>
+      <button class="btn btn-primary" type="submit"><%- icon('upload') %> رفع ومراجعة</button>
+    </form>
+  </div>
+  <% } %>
   <% cities.forEach(function (city) { %>
     <div class="card">
       <h2><%- icon('pin') %> <%= city.name %></h2>

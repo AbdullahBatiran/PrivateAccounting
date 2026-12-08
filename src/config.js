@@ -25,7 +25,7 @@ export const config = {
   maxFileMB: Number(process.env.MAX_FILE_MB || 100),
   maxFilesPerUpload: Number(process.env.MAX_FILES_PER_UPLOAD || 20),
   timeZone: process.env.APP_TZ || Intl.DateTimeFormat().resolvedOptions().timeZone,
-  appName: process.env.APP_NAME || 'نظام الملفات المحاسبية',
+  appName: process.env.APP_NAME || 'القسم المالي',
   // شريط تحذير أعلى كل صفحة (للنسخ التجريبية حتى لا تُخلط بالنظام الأساسي)
   banner: process.env.APP_BANNER || '',
   // مجلد الملفات الشهرية على سطح المكتب: <المجلد>\<السنة>\<رقم الشهر><اسمه>\فواتير <الشهر>

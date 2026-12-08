@@ -188,7 +188,7 @@
   </div>
   <% } %>
 
-  <div class="card">
+  <div class="card" id="days" data-collapsible>
     <div class="card-head">
       <h2><%- icon('excel') %> الأيام لكل منطقة ودار</h2>
       <div class="head-actions">
@@ -268,13 +268,38 @@
   <details class="card case-dar" id="dar-<%= d.dar %>">
     <summary><b>دار <%= d.dar %></b> — <%= d.lines.length %> إقامة، بالغين <%= d.adult %> يوم، أطفال <%= d.child %> يوم<% if (d.yellow) { %> <span class="tag tag-yellow">⚠ <%= d.yellow %> بدون عمر</span><% } %></summary>
     <div class="table-scroll"><table class="table">
-      <thead><tr><th>#</th><th>الاسم</th><th>الدخول</th><th>الخروج</th><th>رقم البلاغ</th><th>الأيام</th><th>الفئة</th><th>المصدر</th></tr></thead>
+      <thead><tr><th>#</th><th>الاسم</th><th>الدخول</th><th>الخروج</th><th>رقم البلاغ</th><th>الأيام</th><th>الفئة</th><th>المصدر</th><th></th></tr></thead>
       <tbody>
       <% d.lines.forEach(function (l, i) { %>
         <tr<% if (l.yellow) { %> class="row-yellow" title="العمر فارغ في الشيت: الفئة من الحالة الاجتماعية (<%= l.status || 'فارغة' %>)"<% } %>>
           <td><%= i + 1 %></td><td><%= l.name %></td><td dir="ltr"><%= fmtDay(l.in) %></td><td dir="ltr"><%= l.out == null ? '-' : fmtDay(l.out) %></td>
           <td dir="ltr"><%= l.reportNo %></td><td><%= l.days %></td><td><%= l.child ? 'طفل' : 'بالغ' %></td>
-          <td class="muted small"><%= l.sheet %> — سطر <%= l.row %><%= l.cityMissing ? ' (بدون مدينة)' : '' %><% if (l.ret) { %> <span class="tag">عودة</span><% } %><% if (l.clipped) { %> <span class="tag tag-yellow" title="الإقامة الأولى بلا خروج أو تتداخل مع العودة: انتهت في اليوم السابق للعودة حتى لا تُحسب الأيام مرتين">انتهت قبل العودة</span><% } %><% if (l.fixed) { %> <span class="tag">مُصحّحة</span><% } %><% if (l.note) { %><div class="case-note"><%= l.note %></div><% } %></td>
+          <td class="muted small"><%= l.sheet %> — سطر <%= l.row %><%= l.cityMissing ? ' (بدون مدينة)' : '' %><% if (l.ret) { %> <span class="tag">عودة</span><% } %><% if (l.clipped) { %> <span class="tag tag-yellow" title="الإقامة الأولى بلا خروج أو تتداخل مع العودة: انتهت في اليوم السابق للعودة حتى لا تُحسب الأيام مرتين">انتهت قبل العودة</span><% } %><% if (l.fixed) { %> <span class="tag">مُصحّحة</span><% } %><% if (l.adultFrom != null) { %> <span class="tag tag-yellow" title="طفلة قبل هذا التاريخ وبالغة ابتداءً منه">بالغة من <%= fmtDay(l.adultFrom) %></span><% } %><% if (l.note) { %><div class="case-note"><%= l.note %></div><% } %></td>
+          <td><button type="button" class="btn btn-sm btn-ghost" data-toggle-next aria-expanded="false"><%- icon('edit') %> تعديل</button></td>
+        </tr>
+        <% const sel = l.adultFrom != null ? 'split' : (l.category || 'sheet'); const ph = 'سنة‎/‎شهر‎/‎يوم'; const slash = (v) => v ? v.replace(/-/g, '/') : ''; %>
+        <tr class="case-edit-row" hidden>
+          <td colspan="9">
+            <form method="post" action="/admin/cases/fix" class="fix-form case-edit-form">
+              <%- hidden(l) %><input type="hidden" name="what" value="case"><input type="hidden" name="anchor" value="dar-<%= d.dar %>"><input type="hidden" name="stay" value="<%= l.stay %>">
+              <input type="hidden" name="orig_in" value="<%= isoDay(l.stayIn) %>"><input type="hidden" name="orig_out" value="<%= l.stayOut == null ? '' : isoDay(l.stayOut) %>">
+              <label class="small">الفئة
+                <select name="category" data-split-select>
+                  <option value="sheet" <%= sel === 'sheet' ? 'selected' : '' %>>كما في الشيت<%= l.age != null ? ' (العمر ' + l.age + ')' : '' %></option>
+                  <option value="child" <%= sel === 'child' ? 'selected' : '' %>>طفل طوال الإقامة</option>
+                  <option value="adult" <%= sel === 'adult' ? 'selected' : '' %>>بالغ طوال الإقامة</option>
+                  <option value="split" <%= sel === 'split' ? 'selected' : '' %>>طفلة ثم بالغة ابتداءً من تاريخ…</option>
+                </select>
+              </label>
+              <label class="small" data-split-date <%= sel === 'split' ? '' : 'hidden' %>>بالغة ابتداءً من <input name="adult_from" value="<%= l.adultFrom != null ? slash(isoDay(l.adultFrom)) : '' %>" dir="ltr" class="date-ymd" placeholder="<%= ph %>" inputmode="numeric" maxlength="10" autocomplete="off"></label>
+              <label class="small">الدخول<%= l.ret ? ' (العودة)' : '' %> <input name="in" value="<%= slash(isoDay(l.stayIn)) %>" dir="ltr" class="date-ymd" placeholder="<%= ph %>" inputmode="numeric" maxlength="10" autocomplete="off"></label>
+              <label class="small">الخروج <input name="out" value="<%= l.stayOut == null ? '' : slash(isoDay(l.stayOut)) %>" dir="ltr" class="date-ymd" placeholder="بدون خروج" inputmode="numeric" maxlength="10" autocomplete="off"></label>
+              <label class="checkbox small"><input type="checkbox" name="skip" value="1"> لا تُحسب هذه الإقامة</label>
+              <input name="note" value="<%= l.note %>" placeholder="ملاحظة المشرفة أو سبب التعديل (اختياري)" maxlength="500">
+              <button class="btn btn-sm btn-primary" type="submit"><%- icon('check') %> حفظ</button>
+              <span class="muted small">التعديل يبقى للحالة في كل الأشهر، ويُلغى من «التصحيحات والردود المحفوظة».</span>
+            </form>
+          </td>
         </tr>
       <% }) %>
       </tbody>
@@ -290,7 +315,7 @@
   <div class="table-scroll"><table class="table">
     <thead><tr><th>الحالة</th><th>التعديل</th><th>الرد</th><th>بواسطة</th><th></th></tr></thead>
     <tbody>
-    <% fixes.forEach(function (f) { const parts = []; if (f.category) parts.push('الفئة: ' + (f.category === 'child' ? 'طفل' : 'بالغ')); [1, 2].forEach(function (i) { const lbl = i === 2 ? 'إقامة العودة' : 'الإقامة'; if (f['s' + i + '_skip']) parts.push(lbl + ': لا تُحسب'); else if (f['s' + i + '_in']) parts.push(lbl + ': ' + f['s' + i + '_in'] + ' ← ' + (f['s' + i + '_out'] || 'بدون خروج')); }); %>
+    <% fixes.forEach(function (f) { const parts = []; if (f.category) parts.push('الفئة: ' + (f.category === 'child' ? 'طفل' : 'بالغ')); if (f.adult_from) parts.push('بالغة ابتداءً من ' + f.adult_from); [1, 2].forEach(function (i) { const lbl = i === 2 ? 'إقامة العودة' : 'الإقامة'; if (f['s' + i + '_skip']) parts.push(lbl + ': لا تُحسب'); else if (f['s' + i + '_in']) parts.push(lbl + ': ' + f['s' + i + '_in'] + ' ← ' + (f['s' + i + '_out'] || 'بدون خروج')); }); %>
       <tr>
         <td><b><%= f.name %></b><div class="muted small"><%= f.sheet %><%= f.report_no ? ' — ' + f.report_no : '' %></div></td>
         <td class="small" dir="rtl"><%= parts.join(' | ') || 'رد فقط' %></td>

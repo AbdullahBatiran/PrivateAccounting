@@ -124,3 +124,56 @@ test('الأصول الثابتة: رصيد معتمد ثم إهلاك بالق�
   assert.deepEqual(x.SheetNames, ['صافي الأصول الثابتة', String(YEAR), 'سجل الأصول']);
   assert.ok(db.prepare("SELECT 1 FROM audit_log WHERE action = 'fixed_asset_import'").get());
 });
+
+test('إهلاك الأصول القديمة من "تقرير الأصول" في قيود: مطابقة بالتكلفة والاسم ثم إكمال القسط الثابت', async () => {
+  // أصلان قديمان (بلا تاريخ شراء = ضمن الرصيد المعتمد) بنفس التكلفة واسمين مختلفين، وثالث لا يوجد في التقرير
+  const add = (name, cost) => db.prepare("INSERT INTO fixed_assets (name, category, grp, cost) VALUES (?, 'تجهيزات الدور', 'shelters', ?)").run(name, cost);
+  add('ثلاجة دار تجريبية', 4000); add('كاميرات دار تجريبية', 4000); add('سرير تجريبي', 1000);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
+    ['تقرير الأصول - اجمالى'],
+    ['م', 'كود الأصل', 'اسم الأصل', 'المجموعة', 'تاريخ التشغيل', 'القيمة الأولية', 'الإهلاك الأولي', 'الإهلاك', 'الإضافة', 'الاستبعاد', 'القيمة الحالية'],
+    [1, 901, 'كاميرات دار تجريبيه', 'تجهيزات الدور', `${YEAR - 1}/09/01`, '4,000.00', '', '200.00', '', '', '3,800.00'],
+    [2, 902, 'ثلجة دار تجريبية', 'تجهيزات الدور', `${YEAR - 1}/10/01`, 4000, '', 150, '', '', 3850],
+    [3, 903, 'أصل غير موجود', 'تجهيزات الدور', `${YEAR - 1}/10/01`, 777, '', 10, '', '', 767],
+  ]), 'Sheet1');
+  await req('GET', `/admin/assets?year=${YEAR}`);
+  const fd = new FormData(); fd.append('_csrf', csrf); fd.append('year', String(YEAR)); fd.append('acc_year', String(YEAR - 1));
+  fd.append('file', new Blob([XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' })]), 'تقرير الأصول.xlsx');
+  const res = await fetch(`${base}/admin/assets/fixed/dep-report`, { method: 'POST', headers: { cookie }, body: fd, redirect: 'manual' });
+  assert.equal(res.status, 302);
+  const get = (name) => db.prepare('SELECT * FROM fixed_assets WHERE name = ?').get(name);
+  assert.deepEqual([get('كاميرات دار تجريبية').asset_code, get('كاميرات دار تجريبية').open_accum, get('كاميرات دار تجريبية').dep_start], ['901', 200, `${YEAR - 1}-09-01`]);
+  assert.deepEqual([get('ثلاجة دار تجريبية').asset_code, get('ثلاجة دار تجريبية').open_accum, get('ثلاجة دار تجريبية').open_year], ['902', 150, YEAR - 1]);
+  assert.equal(get('سرير تجريبي').open_accum, null);
+  // السنة: سنة كاملة بنسبة المجموعة (10% × 4000 = 400)، والسنة التالية كذلك
+  let fa = netFixedAssets(YEAR);
+  assert.deepEqual(fa.perAsset.get(get('كاميرات دار تجريبية').id), { dep: 400, accum: 600, nbv: 3400, prior: 200, old: true });
+  assert.equal(fa.perAsset.get(get('سرير تجريبي').id), undefined);
+  fa = netFixedAssets(YEAR + 1);
+  assert.deepEqual(fa.perAsset.get(get('ثلاجة دار تجريبية').id), { dep: 400, accum: 950, nbv: 3050, prior: 550, old: true });
+  const log = db.prepare("SELECT summary, details FROM audit_log WHERE action = 'fixed_asset_import' ORDER BY id DESC").get();
+  assert.match(log.summary, /2 أصل مطابق/);
+  assert.match(log.details, /أصل غير موجود/);
+  const r = await req('GET', `/admin/assets?year=${YEAR}`);
+  assert.match(r.text, /أصول قديمة لها مجمع إهلاك من قيود: <b>2<\/b>/);
+  // عمود إهلاك الأعوام السابقة قبل إهلاك السنة، ثم مجمع الإهلاك = مجموعهما
+  assert.match(r.text, new RegExp(`<th>إهلاك الأعوام السابقة</th><th>إهلاك ${YEAR}</th><th>مجمع الإهلاك</th>`));
+  const x = await req('GET', `/admin/assets/net.xlsx?year=${YEAR}`);
+  assert.equal(x.status, 200);
+  const reg = XLSX.read(x.buf, { type: 'buffer' }).Sheets['سجل الأصول'];
+  assert.equal(reg.I2.v, 'إهلاك الأعوام السابقة');
+  const camRow = Object.keys(reg).find((k) => /^D\d+$/.test(k) && reg[k].v === 'كاميرات دار تجريبية').slice(1);
+  assert.deepEqual([reg[`I${camRow}`].v, reg[`J${camRow}`].v, reg[`K${camRow}`].v], [200, 400, 600]);
+});
+
+test('أصل قديم مجمعه = التكلفة − 1 بقرار المشرفة: يبقى بقيمة ريال ولا يُهلك، ولا يستبدله استيراد قيود', async () => {
+  const { KEEP_ACCUM_NOTE, matchAssetReport, applyAssetReport } = await import('../src/fixedAssets.js');
+  const id = Number(db.prepare(`INSERT INTO fixed_assets (name, category, grp, cost, asset_code, open_accum, open_year, notes)
+    VALUES ('طابعة قديمة تجريبية', 'أجهزة', 'equipment', 300, '9301', 299, ?, ?)`).run(YEAR - 1, `${KEEP_ACCUM_NOTE} مستبعد في قيود`).lastInsertRowid);
+  for (const y of [YEAR, YEAR + 3]) assert.deepEqual(netFixedAssets(y).perAsset.get(id), { dep: 0, accum: 299, nbv: 1, prior: 299, old: true });
+  const { matched } = matchAssetReport([{ code: '9301', name: 'طابعة قديمة تجريبية', cost: 300, accum: 120, start: null }]);
+  assert.equal(matched.length, 1);
+  assert.equal(applyAssetReport(matched, YEAR - 1), 0);
+  assert.equal(db.prepare('SELECT open_accum FROM fixed_assets WHERE id = ?').get(id).open_accum, 299);
+});

@@ -1,0 +1,4 @@
+<form method="post" action="/admin/invoices/read/<%= readId %>/item/<%= idx %>" class="inline">
+  <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="act" value="<%= act %>"><input type="hidden" name="back" value="<%= back %>">
+  <button class="btn btn-sm btn-ghost" type="submit"<% if (typeof confirmText !== 'undefined' && confirmText) { %> data-confirm="<%= confirmText %>"<% } %>><%- icon(ic) %> <%= label %></button>
+</form>

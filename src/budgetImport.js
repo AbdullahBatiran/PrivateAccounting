@@ -20,7 +20,7 @@ export function guessCategory(item, fallback = 'أخرى') {
     [/نهايه (ال)?خدمه/, 'مصروفات نهاية الخدمة'],
     [/اجازات|اجازه/, 'مصروفات اجازات'],
     [/رواتب|اجور|مكافا/, 'الرواتب والأجور'],
-    [/تامين.*(صحي|طبي)|(صحي|طبي).*تامين/, 'التأمينات الطبية'],
+    [/تامين.*(صحي|طبي)|(صحي|طبي).*تامين/, 'التأمين الطبي'],
     [/تامين/, 'التأمينات الاجتماعية'],
     [/محمله/, 'مصروفات محملة على النشاط'],
     [/مساعدات.*(قضايا|قانوني)/, 'مساعدات القضايا القانونية للحالات'],
@@ -133,8 +133,11 @@ export function parseBudgetWorkbook(buf, opts = {}) {
   const progs = programs();
   const lines = []; const warnings = []; const skipped = []; const checks = [];
   let year = null;
+  // ملف نزّلته من النظام فيه ورقة "البنود": هي المرجع، وأوراق النموذج فيه ملخص لها فلا تُستورد مرتين
+  const aoaOf = (name) => XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, defval: '', raw: true });
+  const hasSystem = wb.SheetNames.some((n) => readSystemSheet(aoaOf(n), progs));
   for (const name of wb.SheetNames) {
-    const aoa = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, defval: '', raw: true });
+    const aoa = aoaOf(name);
     if (!aoa.some((r) => r.some((c) => c !== ''))) continue;
     const y = aoa.slice(0, 6).flat().map((c) => String(c).match(/\b(20\d{2})\b/)?.[1]).find(Boolean);
     if (y && !year) year = Number(y);
@@ -144,6 +147,7 @@ export function parseBudgetWorkbook(buf, opts = {}) {
       sys.missing.forEach((m) => warnings.push(`البرنامج "${m}" غير موجود في النظام، فلم تُستورد بنوده.`));
       continue;
     }
+    if (hasSystem) continue;
     const form = readFormSheet(aoa);
     if (!form) { if (!/الملخص/.test(name)) skipped.push(`${clean(name)}: لم يُعثر فيها على عمودي "البيان" و"الإجمالي"`); continue; }
     const tg = targetOfSheet(name, form.title, progs, opts.year ?? year);

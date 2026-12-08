@@ -281,7 +281,7 @@ const num = (n) => Number(Number(n).toFixed(2));
 export function writeXlsx(m) {
   const wb = new RichBook({ defaultFont: { name: 'Arial', sz: 11 } });
   const sh = wb.sheet('ورقة1', { rtl: true, cols: [null, 5.63, 26.75, 11, 9] });
-  sh.merge('B2:D3', `بيان بمبالغ تأمينات موظفات جمعية حماية الأسرة الأهلية عن شهر ${m.month} ${m.year} م`, ST.title);
+  sh.merge('B2:D3', `بيان بمبالغ تأمينات موظفات جمعية حماية الأسرة الخيرية عن شهر ${m.month} ${m.year} م`, ST.title);
   let r = 5;
   const totalRows = {}; let cityFrom = null; let cityTo = null;
   m.sections.forEach((s, si) => {

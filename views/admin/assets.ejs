@@ -42,12 +42,19 @@
 
 <div class="card" id="fa-register" data-collapsible>
   <h2><%- icon('box') %> سجل الأصول الثابتة <span class="muted small">(<%= registerCount %> أصل — تكلفة القائم: <%= fmtAmount(registerTotal) %>)</span></h2>
-  <p class="muted small">الإهلاك لكل أصل يُحسب للأصول المضافة بعد الرصيد المعتمد (من تاريخ شرائها)؛ الأصول الأقدم إهلاكها ضمن رصيد مجموعتها. للأصل المستبعد اكتبي تاريخ الاستبعاد بدل حذفه.</p>
-  <div class="grid-2">
+  <% const oldWith = register.filter(function (a) { return a.open_accum != null; }).length; %>
+  <p class="muted small">الإهلاك لكل أصل: الأصول المضافة بعد الرصيد المعتمد من تاريخ شرائها، والأصول القديمة من مجمع إهلاكها في كشف قيود (يُكمل بنسبة مجموعتها سنوياً). الأصل القديم بلا كشف يبقى إهلاكه ضمن رصيد مجموعته. للأصل المستبعد اكتبي تاريخ الاستبعاد بدل حذفه.<% if (oldWith) { %> أصول قديمة لها مجمع إهلاك من قيود: <b><%= oldWith %></b>.<% } %></p>
+  <div class="grid-3">
     <form method="post" action="/admin/assets/fixed/import" enctype="multipart/form-data" class="inline-form">
       <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="year" value="<%= year %>">
       <label class="field"><span>استيراد سجل الأصول (Excel بأعمدة: الرقم المرجعي، اسم الأصل، تصنيف الأصل، تاريخ الشراء، سعر الشراء)</span><input type="file" name="file" accept=".xlsx,.xls" required></label>
       <button class="btn btn-sm" type="submit"><%- icon('upload') %> استيراد</button>
+    </form>
+    <form method="post" action="/admin/assets/fixed/dep-report" enctype="multipart/form-data" class="inline-form">
+      <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="year" value="<%= year %>">
+      <label class="field"><span>إهلاك الأصول القديمة: «تقرير الأصول - إجمالي» من قيود (PDF أو Excel) — يُطابَق كل أصل مع السجل بالتكلفة والاسم</span><input type="file" name="file" accept=".pdf,.xlsx,.xls" required></label>
+      <label class="field"><span>مجمع الإهلاك في التقرير حتى 31/12/</span><input name="acc_year" value="<%= fa.baseline || year - 1 %>" size="5" dir="ltr" inputmode="numeric" required></label>
+      <button class="btn btn-sm" type="submit"><%- icon('upload') %> استيراد الإهلاك</button>
     </form>
     <form method="get" action="/admin/assets#fa-register" class="inline-form">
       <input type="hidden" name="year" value="<%= year %>">
@@ -55,7 +62,7 @@
     </form>
   </div>
   <div class="table-scroll"><table class="table fa-reg">
-    <thead><tr><th>المرجع</th><th>اسم الأصل</th><th>التصنيف</th><th>المجموعة</th><th>تاريخ الشراء</th><th>التكلفة</th><th>الموقع</th><th>مستبعد في</th><th>إهلاك <%= year %></th><th>مجمع الإهلاك</th><th>صافي القيمة</th><th></th></tr></thead>
+    <thead><tr><th>المرجع</th><th>اسم الأصل</th><th>التصنيف</th><th>المجموعة</th><th>تاريخ الشراء</th><th>التكلفة</th><th>الموقع</th><th>مستبعد في</th><th>إهلاك الأعوام السابقة</th><th>إهلاك <%= year %></th><th>مجمع الإهلاك</th><th>صافي القيمة</th><th></th></tr></thead>
     <tbody>
     <% register.forEach(function (a) { const p = fa.perAsset.get(a.id); const fid = 'fa' + a.id; %>
       <tr id="<%= fid %>" class="bl-locked <%= a.disposed_date ? 'fa-disposed' : '' %>" data-bl-row>
@@ -67,8 +74,9 @@
         <td><input form="f<%= fid %>" name="cost" value="<%= a.cost %>" dir="ltr" size="9" inputmode="decimal" readonly aria-label="التكلفة"></td>
         <td><input form="f<%= fid %>" name="location" value="<%= a.location || '' %>" readonly aria-label="الموقع"></td>
         <td><input form="f<%= fid %>" type="date" name="disposed_date" value="<%= a.disposed_date || '' %>" readonly aria-label="تاريخ الاستبعاد"></td>
-        <td><%= p ? fmtAmount(p.dep) : '' %></td>
-        <td><%= p ? fmtAmount(p.accum) : '' %></td>
+        <td<% if (p && p.old) { %> title="مجمع الإهلاك في كشف قيود حتى 31/12/<%= a.open_year %>: <%= fmtAmount(a.open_accum) %>"<% } %>><%= p ? fmtAmount(p.prior) : '' %></td>
+        <td><%= p && p.dep != null ? fmtAmount(p.dep) : '' %></td>
+        <td<% if (p) { %> title="إهلاك الأعوام السابقة + إهلاك <%= year %><%= p.old && a.asset_code ? ' — كود الأصل في قيود ' + a.asset_code : '' %>"<% } %>><%= p ? fmtAmount(p.accum) : '' %></td>
         <td><%= p ? fmtAmount(p.nbv) : '' %><% if (!p) { %><span class="muted small">ضمن الرصيد المعتمد</span><% } %></td>
         <td class="nowrap">
           <form id="f<%= fid %>" method="post" action="/admin/assets/fixed" class="inline">

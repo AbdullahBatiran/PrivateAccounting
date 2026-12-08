@@ -40,12 +40,16 @@
 
   function apply() {
     const k = kind();
-    payeeLabel.innerHTML = LABELS[k][0] + REQ;
+    // الخدمات التطوعية: يكفي رفع العقد (الاسم من اسم الملف، والعائد المالي يُكمَّل في التقرير)
+    const vol = k === 'volunteer';
+    payeeLabel.innerHTML = LABELS[k][0] + (vol ? ' <small class="muted">(اختياري: يؤخذ من اسم الملف)</small>' : REQ);
+    form.querySelector('[name="payee"]').required = !vol;
+    const amt = form.querySelector('[name="amount"]'); if (amt) amt.required = !vol;
     dateLabel.innerHTML = LABELS[k][1] + REQ;
     orderOnly.hidden = k !== 'order';
     // التبرع: القيمة حسب محضر التسعير
     const donation = /^donation_/.test(k);
-    if (amountLabel) amountLabel.innerHTML = (donation ? 'قيمة التبرع (حسب محضر التسعير)' : k === 'volunteer' ? 'العائد المالي التقديري' : 'مبلغ التحويل') + REQ;
+    if (amountLabel) amountLabel.innerHTML = (donation ? 'قيمة التبرع (حسب محضر التسعير)' : k === 'volunteer' ? 'العائد المالي التقديري' : 'مبلغ التحويل') + (vol ? ' <small class="muted">(اختياري)</small>' : REQ);
     const volOnly = box.querySelector('[data-volunteer-only]');
     if (volOnly) volOnly.hidden = k !== 'volunteer';
     reason.required = k === 'order';

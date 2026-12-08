@@ -148,6 +148,13 @@ test('صفحة أمر صرف: الكتابة والرفع التلقائي وا�
 
   // مشرفة أخرى: ترى الأمر لكن لا تصل للتوقيع ولا تستخدمه ولا تعدّل الأمر
   await loginAs('admin2');
+  // أول أمر لمشرفة أخرى: تأخذ أسماء الموقّعات الثابتة من آخر أمر في النظام، بدون توقيع غيرها، والقسم مطوي
+  r = await req('GET', '/payment-orders/new');
+  assert.match(r.text, /value="مديرة تجريبية"/);
+  assert.match(r.text, /value="رئيسة تجريبية"/);
+  assert.match(r.text, /<details class="po-signers-box" >/);
+  assert.match(r.text, /تعديل الموقّعين/);
+  assert.doesNotMatch(r.text, new RegExp(`option value="${sig.id}"`));
   r = await req('GET', `/payment-orders/signatures/${sig.id}/image`);
   assert.equal(r.status, 404);
   r = await req('GET', `/payment-orders/${id}`);

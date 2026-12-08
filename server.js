@@ -63,7 +63,7 @@ export function createApp() {
   });
 
   app.use('/static', express.static(path.join(config.root, 'public'), { maxAge: '1h' }));
-  app.get('/favicon.ico', (_req, res) => res.redirect('/static/favicon.svg'));
+  app.get('/favicon.ico', (_req, res) => res.redirect('/static/favicon.png'));
 
   // بيان التطبيق: يسمح بتثبيت الموقع كتطبيق مستقل من Chrome/Edge وعلى الجوال
   app.get('/manifest.webmanifest', (_req, res) => {
@@ -77,14 +77,13 @@ export function createApp() {
       start_url: '/',
       scope: '/',
       display: 'standalone',
-      background_color: '#f4f6f5',
-      theme_color: '#0b3b37',
+      background_color: '#f5f5ef',
+      theme_color: '#4f5d16',
       icons: [
         { src: '/static/icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
         { src: '/static/icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
         { src: '/static/icons/icon-maskable-192.png', sizes: '192x192', type: 'image/png', purpose: 'maskable' },
         { src: '/static/icons/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
-        { src: '/static/favicon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
       ],
     }));
   });

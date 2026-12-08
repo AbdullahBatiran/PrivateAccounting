@@ -30,7 +30,7 @@
 <% if (alerts.length) { %>
 <div class="card" id="alerts" data-collapsible>
   <h2><%- icon('alert') %> تنبيه: فواتير غير ضريبية رفعتها الموظفات (<%= alerts.length %>)</h2>
-  <p class="muted small">هذي الفواتير ما عليها اسم الجمعية ورقمها الضريبي، فما تدخل تقرير الضريبة. بعد ما تراجعينها اضغطي "تمت المراجعة" ويختفي التنبيه.</p>
+  <p class="muted small">هذي الفواتير ما عليها اسم الجمعية ورقمها الضريبي، فما تدخل تقرير الضريبة. بعد ما تراجعينها اضغطي "تمت المراجعة" ويختفي التنبيه. وإذا قبلتِ فاتورة منها (مثلاً اسم الجمعية مكتوب بخطأ إملائي) اضغطي "احتسابها ضريبية" فتدخل تقرير الضريبة.</p>
   <div class="table-scroll"><table class="table">
     <thead><tr><th>التاريخ</th><th>الدار</th><th>الشركة</th><th>الإجمالي</th><th>السبب</th><th></th></tr></thead>
     <tbody>
@@ -40,6 +40,7 @@
         <td class="small"><%= nonTaxReason(x) %></td>
         <td class="nowrap">
           <a class="btn btn-sm btn-ghost" href="/admin/invoices/submission/<%= x.submissionId %>"><%- icon('eye') %> الإرسال</a>
+          <%- include('../partials/inv-item-act', { readId: x.readId, idx: x.idx, act: 'tax_ok', ic: 'check', label: 'احتسابها ضريبية', back: `/admin/vat?year=${year}&q=${quarter}#alerts`, confirmText: 'تُحسب هذه الفاتورة ضريبية وتدخل ضريبتها تقرير الاسترداد؟' }) %>
           <form method="post" action="/admin/vat/ack/<%= x.readId %>" class="inline">
             <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="year" value="<%= year %>"><input type="hidden" name="q" value="<%= quarter %>">
             <button class="btn btn-sm btn-ghost" type="submit"><%- icon('check') %> تمت المراجعة</button>
@@ -76,7 +77,7 @@
   <summary><b>فواتير غير ضريبية في الربع (<%= data.nonTax.length %>)</b> — لا تدخل التقرير</summary>
   <div class="table-scroll"><table class="table">
     <thead><tr><th>التاريخ</th><th>الشركة</th><th>الإجمالي</th><th>السبب</th><th>الدار</th><th></th></tr></thead>
-    <tbody><% data.nonTax.forEach(function (x) { %><tr><td dir="ltr"><%= x.date %></td><td><%= x.supplier_name %></td><td><%= fmtAmount(x.total) %></td><td class="small"><%= nonTaxReason(x) %></td><td class="small"><%= x.city %></td><td><a class="btn btn-sm btn-ghost" href="/admin/invoices/read/<%= x.readId %>/edit"><%- icon('edit') %></a></td></tr><% }) %></tbody>
+    <tbody><% data.nonTax.forEach(function (x) { %><tr><td dir="ltr"><%= x.date %></td><td><%= x.supplier_name %></td><td><%= fmtAmount(x.total) %></td><td class="small"><%= nonTaxReason(x) %></td><td class="small"><%= x.city %></td><td class="nowrap"><a class="btn btn-sm btn-ghost" href="/admin/invoices/read/<%= x.readId %>/edit"><%- icon('edit') %></a> <%- include('../partials/inv-item-act', { readId: x.readId, idx: x.idx, act: 'tax_ok', ic: 'check', label: 'احتسابها ضريبية', back: `/admin/vat?year=${year}&q=${quarter}`, confirmText: 'تُحسب هذه الفاتورة ضريبية وتدخل ضريبتها تقرير الاسترداد؟' }) %></td></tr><% }) %></tbody>
   </table></div>
 </details>
 <% } %>

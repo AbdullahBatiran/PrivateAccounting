@@ -18,7 +18,7 @@
 
 <% const g = greeting(o.addressee_gender); const signers = o.signers.filter(function (s) { return s.title || s.name; }); %>
 <div class="po-paper">
-  <img class="po-logo" src="/static/img/po-logo.png" alt="جمعية حماية الأسرة الأهلية">
+  <img class="po-logo" src="/static/img/po-logo.png?v=2" alt="جمعية حماية الأسرة الخيرية">
   <h2 class="po-title">اعتماد أمر صرف</h2>
   <p class="po-to"><span><%= g[0] %> <%= o.addressee_name %></span><span><%= g[1] %></span></p>
   <p><%= o.addressee_title || DEFAULT_ADDRESSEE_TITLE %></p>
