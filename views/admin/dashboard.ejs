@@ -87,21 +87,4 @@
   <% } %>
 </div>
 
-<div class="two-col">
-  <div class="card">
-    <h2><%- icon('upload') %> آخر الرفعات</h2>
-    <% if (!recent.length) { %><p class="muted">لا توجد رفعات بعد.</p><% } %>
-    <div class="sub-list compact">
-      <% recent.forEach(function (s) { %><%- include('../partials/sub-row', { s, showUploader: true }) %><% }) %>
-    </div>
-  </div>
-  <div class="card">
-    <h2><%- icon('alert') %> فروع لم ترفع عن <%= fmtPeriod(cur) %> (<%= missing.length %>)</h2>
-    <% if (!missing.length) { %><p class="muted"><%- icon('check') %> جميع الفروع رفعت هذا الشهر.</p><% } else { %>
-      <ul class="missing-list">
-        <% missing.forEach(function (b) { %><li><a href="<%= buildUrl('/admin/browse', { branch: b.id }) %>"><%= b.city_name %> / <%= b.name %></a></li><% }) %>
-      </ul>
-    <% } %>
-  </div>
-</div>
 <%- include('../partials/foot') %>

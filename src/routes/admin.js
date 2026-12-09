@@ -49,18 +49,11 @@ router.get('/admin', (req, res) => {
     users: q.get(`SELECT COUNT(*) AS n FROM users WHERE is_active = 1 AND role = 'uploader'`).n,
     branches: branches.length,
   };
-  const recent = q.all(
-    `SELECT s.*, b.name AS branch_name, c.name AS city_name, cat.name AS category_name, u.full_name AS uploader_name
-       FROM submissions s JOIN branches b ON b.id = s.branch_id JOIN cities c ON c.id = b.city_id
-       LEFT JOIN categories cat ON cat.id = s.category_id JOIN users u ON u.id = s.uploaded_by
-      WHERE s.deleted_at IS NULL ORDER BY s.created_at DESC LIMIT 8`,
-  );
-  attachFiles(recent);
   const reportAll = reportRows({ year });
   res.render('admin/dashboard', {
     report: { totals: reportTotals(reportAll), latest: reportAll.slice(-8).reverse() },
     title: 'لوحة المتابعة', year, years: yearsList(), months, cur, grid,
-    cities: groupByCity(branches), missing, stats, recent,
+    cities: groupByCity(branches), missing, stats,
     needsBranches: branches.length === 0,
     needsUsers: stats.users === 0,
   });
