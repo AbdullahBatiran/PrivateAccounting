@@ -10,6 +10,7 @@
 // النمط: { font: { name, sz, b, i, u, color }, fill: 'RRGGBB', border: 'thin'|'medium'|'thick'|'double'|{ top, bottom, left, right, color },
 //          numFmt: '#,##0.00', align: { h: 'center'|'right'|'left', v: 'center'|'top', wrap: true, rtl: true } }
 import XLSX from 'xlsx';
+import { selfReferencing } from './xlsxWriter.js';
 
 const CFB = XLSX.CFB;
 export const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -112,7 +113,8 @@ class RichSheet {
     const o = this.opt;
     const rows = [...new Set([...this.rows.keys(), ...this.heights.keys()])].sort((a, b) => a - b).map((r) => {
       const cells = [...(this.rows.get(r) || new Map()).entries()].sort((a, b) => a[0] - b[0]).map(([c, x]) => {
-        const ref = addr(r, c); const s = x.s ? ` s="${x.s}"` : ''; const v = x.value;
+        const ref = addr(r, c); const s = x.s ? ` s="${x.s}"` : ''; let v = x.value;
+        if (v && typeof v === 'object' && v.f != null && selfReferencing(ref, String(v.f).replace(/^=/, ''))) v = { ...v, f: null, v: Number(v.v) || 0 };
         if (v && typeof v === 'object' && v.f != null) return `<c r="${ref}"${s}${typeof v.v === 'string' ? ' t="str"' : ''}><f>${esc(String(v.f).replace(/^=/, ''))}</f>${v.v != null ? `<v>${esc(v.v)}</v>` : ''}</c>`;
         if (v == null || v === '') return `<c r="${ref}"${s}/>`;
         if (typeof v === 'number') return Number.isFinite(v) ? `<c r="${ref}"${s}><v>${v}</v></c>` : `<c r="${ref}"${s}/>`;

@@ -80,8 +80,25 @@ const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 </styleSheet>`;
 
 const colName = (c) => XLSX.utils.encode_col(c);
+
+/**
+ * هل الصيغة تشير إلى خليتها نفسها (مرجع دائري)؟ يحدث عندما تكون القائمة فارغة: صف الإجمالي يقع في أول صف
+ * للبيانات فيصبح SUM(F5:F4) شاملاً لخليته، فيُظهر Excel تحذير «المرجع الدائري». في هذه الحالة تُكتب القيمة فقط
+ */
+export function selfReferencing(ref, f) {
+  const me = XLSX.utils.decode_cell(String(ref).replace(/\$/g, ''));
+  for (const m of String(f).matchAll(/(!)?\$?([A-Z]{1,3})\$?(\d+):\$?([A-Z]{1,3})\$?(\d+)/g)) {
+    if (m[1]) continue; // مرجع في ورقة أخرى
+    const a = XLSX.utils.decode_cell(m[2] + m[3]); const b = XLSX.utils.decode_cell(m[4] + m[5]);
+    if (b.r < a.r || b.c < a.c) return true; // نطاق مقلوب = لا توجد بيانات
+    if (me.r >= a.r && me.r <= b.r && me.c >= a.c && me.c <= b.c) return true;
+  }
+  return false;
+}
+
 function cellXml(ref, cell) {
   const s = cell.s ? ` s="${cell.s}"` : '';
+  if (cell.f != null && selfReferencing(ref, cell.f)) cell = { ...cell, f: null, v: Number(cell.v) || 0 };
   if (cell.f != null) return `<c r="${ref}"${s}${typeof cell.v === 'string' ? ' t="str"' : ''}><f>${esc(cell.f)}</f>${cell.v != null ? `<v>${esc(cell.v)}</v>` : ''}</c>`;
   if (cell.v == null || cell.v === '') return `<c r="${ref}"${s}/>`;
   if (typeof cell.v === 'number') return `<c r="${ref}"${s}><v>${cell.v}</v></c>`;
