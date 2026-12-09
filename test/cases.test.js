@@ -312,6 +312,30 @@ test('صفحة تقارير الحالات: رفع، ربط مدينة، نما�
   assert.ok(db.prepare('SELECT 1 FROM desktop_files WHERE path = ?').get(path.join(target, 'فاتورة شهر أكتوبر- جميع المدن.xlsx')));
   const kept = path.join(dataDir, 'backups', 'desktop-replaced');
   assert.equal(fs.readFileSync(path.join(kept, fs.readdirSync(kept)[0], 'فاتورة شهر أكتوبر- جميع المدن.xlsx'), 'utf8'), 'قديم');
+  // ملف مفتوح في Excel (مقفول): رسالة واضحة باسم الملف بدل "خطأ في الخادم"، ولا يُحفظ أي ملف
+  if (process.platform === 'win32') {
+    const invoice = path.join(target, 'فاتورة شهر أكتوبر- جميع المدن.xlsx');
+    const before = fs.readFileSync(path.join(target, 'تقرير بيان حالات أكتوبر (جدة).xlsx'));
+    fs.writeFileSync(path.join(target, 'تقرير بيان حالات أكتوبر (جدة).xlsx'), 'نسخة قديمة');
+    const { spawn } = await import('node:child_process');
+    const holder = spawn('powershell', ['-NoProfile', '-Command', '$f=[IO.File]::Open($env:LOCK_FILE,"Open","ReadWrite","None"); Start-Sleep 20; $f.Close()'], { env: { ...process.env, LOCK_FILE: invoice }, stdio: 'ignore' });
+    const isBusy = () => { try { fs.closeSync(fs.openSync(invoice, 'r+')); return false; } catch { return true; } };
+    for (let i = 0; i < 100 && !isBusy(); i++) await new Promise((res) => setTimeout(res, 100));
+    try {
+      assert.ok(isBusy(), 'الملف لم يُقفل');
+      r = await req('POST', '/admin/cases/save-desktop', { period: P });
+      assert.equal(r.status, 302);
+      r = await req('GET', `/admin/cases?period=${P}`);
+      assert.match(r.text, /هذا الملف مفتوح في Excel على الجهاز: «فاتورة شهر أكتوبر- جميع المدن\.xlsx»/);
+      assert.match(r.text, /لم يُحفظ أي ملف/);
+      assert.equal(fs.readFileSync(path.join(target, 'تقرير بيان حالات أكتوبر (جدة).xlsx'), 'utf8'), 'نسخة قديمة'); // لم يُكتب شيء
+    } finally {
+      holder.kill();
+      for (let i = 0; i < 50 && isBusy(); i++) await new Promise((res) => setTimeout(res, 100));
+    }
+    await req('POST', '/admin/cases/save-desktop', { period: P });
+    assert.deepEqual(fs.readFileSync(path.join(target, 'تقرير بيان حالات أكتوبر (جدة).xlsx')), before);
+  }
 
   // الإيرادات: رأس الصفحة، ورفع مستخلص عسير الموقّع (Word) يعتمد أيامه
   r = await req('GET', `/admin/cases?period=${P}`);

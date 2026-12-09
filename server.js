@@ -2,7 +2,7 @@ import express from 'express';
 import path from 'node:path';
 import { config } from './src/config.js';
 import './src/db.js';
-import { cookieParser, loadSession, csrfProtect, cleanupSessions } from './src/auth.js';
+import { cookieParser, loadSession, csrfProtect, cleanupSessions, flash } from './src/auth.js';
 import { cleanupTmpDir } from './src/files.js';
 import { viewHelpers } from './src/util.js';
 import { icon } from './src/icons.js';
@@ -126,6 +126,15 @@ export function createApp() {
   app.use((err, req, res, _next) => {
     console.error(err);
     if (res.headersSent) return res.destroy();
+    // ملف على الجهاز مفتوح في Excel (أو برنامج آخر) فلا يمكن استبداله
+    if (['EBUSY', 'EPERM'].includes(err?.code) && err.path) {
+      const message = `الملف «${path.basename(String(err.path))}» مفتوح في Excel أو برنامج آخر على الجهاز، فلم يُستبدل. أغلقيه ثم أعيدي المحاولة.`;
+      const ref = req.get('referer');
+      let back = null;
+      try { const u = new URL(ref); if (u.host === req.get('host')) back = u.pathname + u.search; } catch { /* بلا رابط رجوع */ }
+      if (back && req.session) { flash(req, 'error', message); return res.redirect(back); }
+      return res.status(409).render('error', { title: 'الملف مفتوح', message });
+    }
     res.status(500).render('error', { title: 'خطأ في الخادم', message: 'حدث خطأ غير متوقع. حاول مرة أخرى، وإذا تكرر أبلغ المشرف.' });
   });
   return app;

@@ -316,6 +316,15 @@ function monthFolder(period) {
   return path.join(monthDir, inv);
 }
 
+/** هل الملف موجود ومقفول (مفتوح في Excel أو برنامج آخر)؟ */
+function isLocked(file) {
+  if (!fs.existsSync(file)) return false;
+  try { fs.closeSync(fs.openSync(file, 'r+')); return false; } catch (e) {
+    if (['EBUSY', 'EPERM', 'EACCES'].includes(e.code)) return true;
+    throw e;
+  }
+}
+
 /** يحفظ ملفات الشهر في مجلده على سطح المكتب، ويزيل ملفات النظام القديمة التي لم تعد مطلوبة */
 export function saveMonthToDesktop(period, override = null) {
   const up = activeUpload(period);
@@ -329,6 +338,11 @@ export function saveMonthToDesktop(period, override = null) {
   const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
   const track = (target, buf) => q.run(`INSERT INTO desktop_files (path, sha256, period) VALUES (?,?,?)
     ON CONFLICT(path) DO UPDATE SET sha256 = excluded.sha256, period = excluded.period, saved_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')`, target, sha(buf), period);
+  // ملف مفتوح في Excel مقفول ولا يمكن استبداله: نتوقف قبل كتابة أي ملف ونذكر اسمه
+  const locked = parts.filter((p) => isLocked(path.join(dir, p.name))).map((p) => p.name);
+  if (locked.length) {
+    throw new UserError(`${locked.length > 1 ? 'هذه الملفات مفتوحة' : 'هذا الملف مفتوح'} في Excel على الجهاز: ${locked.map((n) => `«${n}»`).join('، ')}. أغلقيه${locked.length > 1 ? 'ا' : ''} ثم اضغطي «حفظ في سطح المكتب» مرة أخرى — لم يُحفظ أي ملف.`);
+  }
   let replaced = 0;
   const written = new Set();
   for (const p of parts) {
