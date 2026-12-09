@@ -32,6 +32,45 @@
     if (!box) return;
     s.addEventListener('change', () => { box.hidden = s.value !== 'split'; if (!box.hidden) $('input', box).focus(); });
   });
+  // صفحة مشتركة بين المشرفات (التسويات البنكية): تتحدث تلقائياً لما تغيّر أي مشرفة شيئاً فيها
+  const live = $('[data-live-stamp]');
+  if (live && window.fetch) {
+    let stamp = live.getAttribute('data-live-stamp');
+    let busy = false;
+    // لا نعيد تحميل الصفحة وسط كتابة أو اختيار ملف: نعرض زر تحديث بدلاً من ذلك
+    const typing = () => {
+      const a = document.activeElement;
+      return (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.type !== 'submit')
+        || $$('input[type=file]').some((f) => f.files && f.files.length);
+    };
+    const check = async () => {
+      if (busy || document.hidden) return;
+      busy = true;
+      try {
+        const r = await fetch(live.getAttribute('data-live-url'), { headers: { Accept: 'application/json' }, cache: 'no-store' });
+        if (r.ok) {
+          const j = await r.json();
+          if (j.stamp && j.stamp !== stamp) {
+            stamp = j.stamp;
+            live.hidden = false;
+            if (typing()) {
+              live.innerHTML = '<span>تحدّثت هذه التسوية (رُفع ملف أو تغيّر تصنيف). </span>';
+              const b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-sm btn-primary'; b.textContent = 'عرض النتائج الجديدة';
+              b.addEventListener('click', () => location.reload());
+              live.append(b);
+            } else {
+              live.textContent = 'تحدّثت هذه التسوية — جاري عرض النتائج الجديدة…';
+              setTimeout(() => location.reload(), 600);
+            }
+          }
+        }
+      } catch { /* انقطاع مؤقت: نحاول في المرة القادمة */ }
+      busy = false;
+    };
+    setInterval(check, 15000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+  }
+
   // رابط يشير إلى مربع مطوي (details): يُفتح بعد الحفظ والرجوع إليه
   try {
     const t = location.hash && document.getElementById(decodeURIComponent(location.hash.slice(1)));

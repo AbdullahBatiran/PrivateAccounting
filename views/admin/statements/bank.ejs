@@ -7,6 +7,7 @@
   const bq = isAhli ? '&bank=ahli' : '';
   const BIG = (typeof profile !== 'undefined' && profile ? profile.big : 5000).toLocaleString('en-US');
 %>
+<div class="alert alert-info live-note" data-live-stamp="<%= stamp %>" data-live-url="/admin/statements/bank/stamp?period=<%= period %><%= bq %>" role="status" hidden></div>
 <div class="page-head">
   <h1><%- icon('excel') %> التسويات البنكية — <%= BK.label %> — <%= fmtPeriod(period) %></h1>
   <form method="get" action="/admin/statements/bank" class="inline period-pick">

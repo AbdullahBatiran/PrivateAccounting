@@ -61,6 +61,17 @@ const versions = (period, kind, bank = 'albilad') => q.all(
 const parsedOf = (row) => (row ? JSON.parse(row.parsed) : null);
 const decisionsFor = (period) => new Map(q.all('SELECT bank_key, decision FROM bank_rec_decisions WHERE period = ?', period).map((d) => [d.bank_key, d.decision]));
 
+/**
+ * بصمة آخر تغيير في تسوية شهر وبنك: تتغير عند رفع ملف أو حذفه، أو تصنيف إيداع،
+ * أو (للأهلي) تعديل سندات العضوية — لتتحدث الصفحة المفتوحة عند كل المشرفات في نفس الوقت
+ */
+export function recStamp(period, bankKey) {
+  const u = q.get('SELECT COUNT(*) n, MAX(id) mx, MAX(deleted_at) del FROM bank_rec_uploads WHERE period = ? AND bank = ?', period, bankKey);
+  const d = q.get('SELECT COUNT(*) n, MAX(updated_at) mx FROM bank_rec_decisions WHERE period = ?', period);
+  const m = bankKey === 'ahli' ? q.get('SELECT COUNT(*) n, MAX(id) mx, MAX(COALESCE(updated_at, created_at)) up, MAX(deleted_at) del FROM membership_vouchers') : null;
+  return crypto.createHash('sha1').update(JSON.stringify([u, d, m])).digest('hex').slice(0, 16);
+}
+
 /** كل ما تحتاجه الصفحة وملف Excel لشهر */
 export function loadPeriod(period, bankKey = 'albilad') {
   const bankV = versions(period, 'bank', bankKey); const qoyodV = versions(period, 'qoyod', bankKey);
@@ -123,7 +134,14 @@ router.get(BASE, (req, res) => {
   res.render('admin/statements/bank', {
     title: 'التسويات البنكية', period, monthNames: MONTHS_AR, years: yearChoices(period), ...data, loadError,
     fileName: fileNameFor(period, BANKS[bankKey].file), desktopPath, fmtAmount, fmtPeriod, fmtDateTime, bankKey, BANKS,
+    stamp: recStamp(period, bankKey),
   });
+});
+
+// الصفحة المفتوحة تسأل كل قليل: هل تغيّرت التسوية؟ (رفع/حذف/تصنيف من أي مشرفة)
+router.get(`${BASE}/stamp`, (req, res) => {
+  const period = pickPeriod(str(req.query.period, 7));
+  res.set('Cache-Control', 'no-store').json({ stamp: recStamp(period, pickBank(str(req.query.bank, 10))) });
 });
 
 // ---------- رفع الملفين ----------

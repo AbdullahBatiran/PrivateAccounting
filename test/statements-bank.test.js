@@ -353,3 +353,26 @@ test('صفحة التسويات البنكية: الرفع، النسخ، الق
   assert.match(r.text, /حُذف/);
   assert.match(r.text, /أُضيف/);
 });
+
+test('التسويات البنكية تتحدث عند كل المشرفات: البصمة تتغير مع كل رفع وحذف وتصنيف', async () => {
+  // يعتمد على تسجيل الدخول والملفات المرفوعة في الاختبار السابق
+  const stampOf = async (q = '') => JSON.parse((await req('GET', `/admin/statements/bank/stamp?period=${P}${q}`)).buf.toString()).stamp;
+  let r = await req('GET', `/admin/statements/bank?period=${P}`);
+  const s0 = await stampOf();
+  assert.match(s0, /^[0-9a-f]{16}$/);
+  assert.match(r.text, new RegExp(`data-live-stamp="${s0}"`));
+  assert.equal(await stampOf(), s0); // بلا تغيير: نفس البصمة
+  // تصنيف إيداع
+  const key = parseAlbiladItems(bankPages()).rows.find((x) => x.credit === 400).key;
+  await req('POST', '/admin/statements/bank/decision', { period: P, key, decision: 'donation' });
+  const s1 = await stampOf();
+  assert.notEqual(s1, s0);
+  // حذف نسخة من الملفات
+  const id = db.prepare("SELECT id FROM bank_rec_uploads WHERE period = ? AND kind = 'qoyod' AND deleted_at IS NULL ORDER BY id DESC").get(P).id;
+  await req('GET', `/admin/statements/bank?period=${P}`);
+  r = await req('POST', `/admin/statements/bank/upload/${id}/delete`, { period: P });
+  assert.equal(r.status, 302);
+  assert.notEqual(await stampOf(), s1);
+  // الأهلي بصمة مستقلة
+  assert.notEqual(await stampOf('&bank=ahli'), await stampOf());
+});
