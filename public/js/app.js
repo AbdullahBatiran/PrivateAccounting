@@ -71,6 +71,9 @@
     document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
   }
 
+  // زر «رجوع للصفحة السابقة» (صفحة الخطأ)
+  $$('[data-history-back]').forEach((b) => b.addEventListener('click', () => { if (history.length > 1) history.back(); else location.href = '/'; }));
+
   // رابط يشير إلى مربع مطوي (details): يُفتح بعد الحفظ والرجوع إليه
   try {
     const t = location.hash && document.getElementById(decodeURIComponent(location.hash.slice(1)));

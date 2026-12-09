@@ -27,6 +27,7 @@ import { userNotices } from './src/notices.js';
 import { resumeQueue as resumeInvoiceReads } from './src/invoices.js';
 import { fmtQty } from './src/inventory.js';
 import { scheduleBackups } from './src/backup.js';
+import { errorReport } from './src/errorInfo.js';
 
 export function createApp() {
   const app = express();
@@ -122,20 +123,23 @@ export function createApp() {
     res.status(404).render('error', { title: 'الصفحة غير موجودة', message: 'الرابط الذي طلبته غير موجود.' });
   });
 
+  // كل خطأ يُشرح بالضبط: ما المشكلة، وكيف تُحل، وأين حدثت، مع رمز يُبحث به في سجل الخادم
   // eslint-disable-next-line no-unused-vars
   app.use((err, req, res, _next) => {
-    console.error(err);
+    const info = errorReport(err, req);
+    console.error(`[خطأ ${info.ref}] ${req.method} ${req.originalUrl} — ${req.user?.username || 'زائر'} — ${info.title}`, err);
     if (res.headersSent) return res.destroy();
-    // ملف على الجهاز مفتوح في Excel (أو برنامج آخر) فلا يمكن استبداله
-    if (['EBUSY', 'EPERM'].includes(err?.code) && err.path) {
-      const message = `الملف «${path.basename(String(err.path))}» مفتوح في Excel أو برنامج آخر على الجهاز، فلم يُستبدل. أغلقيه ثم أعيدي المحاولة.`;
-      const ref = req.get('referer');
+    // مشكلة من خارج البرنامج (ملف مفتوح، إنترنت…) أثناء حفظ أو رفع: نرجع لنفس الصفحة ومعها الشرح
+    if (info.userFixable && req.method !== 'GET' && req.session) {
       let back = null;
-      try { const u = new URL(ref); if (u.host === req.get('host')) back = u.pathname + u.search; } catch { /* بلا رابط رجوع */ }
-      if (back && req.session) { flash(req, 'error', message); return res.redirect(back); }
-      return res.status(409).render('error', { title: 'الملف مفتوح', message });
+      try { const u = new URL(req.get('referer')); if (u.host === req.get('host')) back = u.pathname + u.search; } catch { /* بلا رابط رجوع */ }
+      if (back) { flash(req, 'error', `${info.problem} ${info.fix} (رمز الخطأ ${info.ref})`); return res.redirect(back); }
     }
-    res.status(500).render('error', { title: 'خطأ في الخادم', message: 'حدث خطأ غير متوقع. حاول مرة أخرى، وإذا تكرر أبلغ المشرف.' });
+    const admin = !!req.user?.isAdmin;
+    res.status(info.userFixable ? 409 : 500).render('error', {
+      title: info.title, message: info.problem,
+      info: { ...info, tech: admin ? info.tech : '', where: admin ? info.where : '', at: new Date() },
+    });
   });
   return app;
 }

@@ -493,3 +493,21 @@ test('تعديل أي حالة من جدول الدار: بالغة ابتداء
   assert.deepEqual(lines().map((l) => [l.days, l.child]), [[31, true]]);
   assert.ok(db.prepare("SELECT 1 FROM audit_log WHERE action = 'cases_fix' AND summary LIKE '%بالغة ابتداءً من 2026-10-21%'").get());
 });
+
+test('صفحة الخطأ تذكر المشكلة بالضبط: ملف غير موجود على القرص', async () => {
+  // يعتمد على تسجيل الدخول في الاختبار الأول
+  const uid = db.prepare("SELECT id FROM users WHERE username = 'admin'").get().id;
+  const id = Number(db.prepare("INSERT INTO case_uploads (period, original_name, stored_name, size, sha256, uploaded_by, deleted_at) VALUES ('2026-01', 'قديم.xlsx', 'missing-file.xlsx', 1, 'x', ?, NULL)").run(uid).lastInsertRowid);
+  try {
+    const r = await req('GET', `/admin/cases/source/${id}`);
+    assert.equal(r.status, 409);
+    assert.match(r.text, /ملف أو مجلد غير موجود/);
+    assert.match(r.text, /لم يُعثر على «missing-file\.xlsx»/);
+    assert.match(r.text, /صفحة «تقارير الحالات» — فتح الصفحة/);
+    assert.match(r.text, /رمز الخطأ/);
+    assert.match(r.text, /التفاصيل التقنية/); // المشرفة ترى التفاصيل
+    assert.doesNotMatch(r.text, /حدث خطأ غير متوقع/);
+  } finally {
+    db.prepare('DELETE FROM case_uploads WHERE id = ?').run(id);
+  }
+});

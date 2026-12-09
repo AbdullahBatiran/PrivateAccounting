@@ -1,8 +1,28 @@
 <%- include('partials/head') %>
-<div class="card narrow center-card">
+<div class="card narrow center-card<%= typeof info !== 'undefined' && info ? ' error-card' : '' %>">
   <div class="empty-icon"><%- icon('alert') %></div>
   <h1><%= title %></h1>
-  <p class="muted"><%= message %></p>
-  <p><a class="btn" href="/">العودة للرئيسية</a></p>
+  <% if (typeof info !== 'undefined' && info) { %>
+    <dl class="meta-list error-info">
+      <div><dt>المشكلة</dt><dd><%= info.problem %></dd></div>
+      <div><dt>الحل</dt><dd><%= info.fix %></dd></div>
+      <div><dt>أين حدثت</dt><dd><%= info.place %></dd></div>
+      <div><dt>الوقت</dt><dd dir="ltr"><%= fmtDateTime(info.at.toISOString()) %></dd></div>
+      <div><dt>رمز الخطأ</dt><dd dir="ltr"><b><%= info.ref %></b></dd></div>
+    </dl>
+    <% if (info.tech) { %>
+      <details class="error-tech"<%= info.userFixable ? '' : ' open' %>>
+        <summary class="small">التفاصيل التقنية (للمشرفات)</summary>
+        <pre dir="ltr"><%= info.tech %><%= info.where ? '\n@ ' + info.where : '' %></pre>
+      </details>
+    <% } %>
+    <p class="form-actions center">
+      <button class="btn" type="button" data-history-back><%- icon('restore') %> رجوع للصفحة السابقة</button>
+      <a class="btn btn-ghost" href="/">العودة للرئيسية</a>
+    </p>
+  <% } else { %>
+    <p class="muted"><%= message %></p>
+    <p><a class="btn" href="/">العودة للرئيسية</a></p>
+  <% } %>
 </div>
 <%- include('partials/foot') %>
