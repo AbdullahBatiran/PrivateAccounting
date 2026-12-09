@@ -21,7 +21,7 @@ router.get('/admin/income', (req, res) => {
   // أول فتح للسنة، أو مضى على آخر قراءة أكثر من 12 ساعة: تُقرأ قيود في الخلفية
   if (hasKey() && !st.running && (st.year !== year || !st.at || Date.now() - Date.parse(st.at) > 12 * 3600e3)) syncYear(year);
   res.render('admin/income', {
-    title: 'قائمة الدخل', year, years: yearsList(year), data: incomeStatement(year, caseRevenueFor),
+    title: 'التحليل المالي للدور', year, years: yearsList(year), data: incomeStatement(year, caseRevenueFor),
     CATEGORIES, MONTHS_AR, fmtAmount, keyOk: hasKey(), sync: syncStatus(),
   });
 });
@@ -106,7 +106,7 @@ router.get('/admin/income/excel', (req, res) => {
   rv.set(j, 2, { v: 'الإيراد الثابت (بدون الضريبة)', s: S.name }, 22);
   d.totals.fixed.forEach((v, m) => rv.set(j, 3 + m, { v, s: S.money }));
   rv.set(j, 15, { f: `SUM(D${j}:O${j})`, v: d.totals.fixedTotal, s: S.moneyT });
-  audit(req, { action: 'export_excel', summary: `تنزيل قائمة الدخل ${year}` });
-  res.set({ 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': contentDisposition('attachment', `قائمة الدخل ${year}.xlsx`) });
+  audit(req, { action: 'export_excel', summary: `تنزيل التحليل المالي للدور ${year}` });
+  res.set({ 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': contentDisposition('attachment', `التحليل المالي للدور ${year}.xlsx`) });
   res.send(buildXlsx([sh, ex, rv]));
 });

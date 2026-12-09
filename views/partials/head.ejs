@@ -35,7 +35,7 @@
       <% navItem('/payment-orders', 'file', 'أمر صرف', /^\/payment-orders/) %>
       <% navItem('/membership', 'users', 'سندات اشتراك العضوية', /^\/membership/) %>
       <% group('التقارير والقوائم') %>
-      <% navItem('/admin/income', 'excel', 'قائمة الدخل', /^\/admin\/income/) %>
+      <% navItem('/admin/income', 'excel', 'التحليل المالي للدور', /^\/admin\/income/) %>
       <% navItem('/admin/budget', 'grid', 'الموازنة التقديرية', /^\/admin\/budget/) %>
       <% navItem('/admin/vat', 'excel', 'تقارير الضريبة الربعية', /^\/admin\/(vat|invoices)/) %>
       <% navItem('/admin/local-content', 'pin', 'المحتوى المحلي', /^\/admin\/local-content/) %>
@@ -77,6 +77,8 @@
 </header>
 <% } %>
 <main class="<%= typeof wide !== 'undefined' && wide ? 'container wide' : 'container' %>">
+<%# ترويسة الجمعية عند الطباعة أو الحفظ PDF (لا تظهر على الشاشة) %>
+<div class="print-brand" aria-hidden="true"><img src="/static/img/po-logo.png" alt=""><span class="print-band"></span></div>
 <% if (typeof notices !== 'undefined' && notices.length) { %>
   <div class="flashes notices">
   <% notices.forEach(function (n) { %>

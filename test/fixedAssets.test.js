@@ -1,3 +1,4 @@
+process.env.XLSX_BRAND ??= '0'; // أماكن الخلايا تُفحص بدون ترويسة الجمعية (للترويسة اختبارها الخاص: xlsxBrand.test.js)
 // اختبار الأصول الثابتة: الرصيد المعتمد، الإهلاك بالقسط الثابت، الإضافات والاستبعادات، استيراد السجل، ونموذج صافي الأصول الثابتة
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -98,6 +99,16 @@ test('الأصول الثابتة: رصيد معتمد ثم إهلاك بالق�
   assert.equal(row('land').dep, 0);
   assert.equal(fa.total.nbvEnd, Math.round((fa.total.costEnd - fa.total.accumEnd) * 100) / 100);
   assert.equal(fa.perAsset.get(db.prepare("SELECT id FROM fixed_assets WHERE name = 'خزانة جديدة'").get().id).nbv, 1140);
+  // نهاية «سجل الأصول الثابتة»: صف إجمالي التكلفة والإهلاك وصافي القيمة للأصول المعروضة
+  {
+    const page = (await req('GET', `/admin/assets?year=${YEAR}`)).text;
+    const foot = page.match(/<tr class="fa-reg-total">([\s\S]*?)<\/tr>/)?.[1] || '';
+    const nums = [...foot.matchAll(/<b>([\d,.-]+)<\/b>/g)].map((m) => Number(m[1].replace(/,/g, '')));
+    const reg = db.prepare('SELECT id, cost FROM fixed_assets WHERE deleted_at IS NULL').all();
+    const sum = (k) => Math.round(reg.reduce((s, a) => s + (fa.perAsset.get(a.id)?.[k] || 0), 0) * 100) / 100;
+    assert.equal(nums.length, 5, foot);
+    assert.deepEqual(nums, [Math.round(reg.reduce((s, a) => s + a.cost, 0) * 100) / 100, sum('prior'), sum('dep'), sum('accum'), sum('nbv')]);
+  }
 
   // نموذج السنة القادمة: يبدأ من نهاية هذه السنة
   fa = netFixedAssets(YEAR + 1);

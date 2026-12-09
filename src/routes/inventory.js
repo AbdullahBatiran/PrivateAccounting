@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import XLSX from 'xlsx';
+import { brandXlsx } from '../xlsxBrand.js';
 import { q, tx } from '../db.js';
 import { requireLogin, requireAdmin, flash, csrfOk } from '../auth.js';
 import { audit } from '../audit.js';
@@ -11,6 +12,9 @@ import {
   parseLines, summarize, lineDiff, parseItemList, MAX_LINES, activeDars, fmtQty, parseInventorySheet,
   carryFrom, applyCarry, refreshNextOpening,
 } from '../inventory.js';
+import { consumptionAnalysis, HIGH, LOW } from '../inventoryAnalysis.js';
+import { caseStatsFor } from './cases.js';
+import { newSheet, buildXlsx, S } from '../xlsxWriter.js';
 
 export const router = Router();
 router.use('/inventory', requireLogin);
@@ -200,6 +204,52 @@ router.get('/inventory/:id', (req, res, next) => {
 });
 
 // ======================= المشرف =======================
+// ---------- تحليل الاستهلاك حسب عدد الحالات ----------
+function analysisParams(req) {
+  const year = pickYear(req);
+  const months = inventoryMonths(year);
+  const ok = (p) => /^\d{4}-\d{2}$/.test(p || '');
+  let from = ok(req.query.from) ? req.query.from : months[0];
+  let to = ok(req.query.to) ? req.query.to : months.at(-1);
+  if (from > to) [from, to] = [to, from];
+  return { year, months, from, to, city: toInt(req.query.city), item: str(req.query.item, 200) };
+}
+
+router.get('/admin/inventory/analysis', (req, res) => {
+  const p = analysisParams(req);
+  const a = consumptionAnalysis({ from: p.from, to: p.to, caseStats: caseStatsFor });
+  const dar = a.dars.find((d) => d.cityId === p.city) || null;
+  const item = a.items.find((i) => i.key === p.item) || null;
+  res.render('inventory/analysis', { title: 'تحليل استهلاك المخزون', ...p, years: systemYears(), a, dar, item, HIGH, LOW });
+});
+
+router.get('/admin/inventory/analysis.xlsx', (req, res) => {
+  const p = analysisParams(req);
+  const a = consumptionAnalysis({ from: p.from, to: p.to, caseStats: caseStatsFor });
+  const range = `${fmtPeriod(p.from)} — ${fmtPeriod(p.to)}`;
+  const statusTxt = (s) => ({ high: 'مرتفع', low: 'منخفض', normal: 'طبيعي' }[s] || '—');
+  const sh = newSheet('ملخص الدور', [2, 20, 12, 14, 14, 14, 12, 12, 12]);
+  sh.set(2, 1, { v: `تحليل استهلاك المخزون حسب عدد الحالات — ${range}`, s: S.title }, 26);
+  ['الدار', 'الأشهر المجرودة', 'حالة × شهر', 'متوسط الحالات شهرياً', 'أيام الإقامة', 'الأصناف', 'مرتفعة', 'منخفضة'].forEach((t, i) => sh.set(4, 1 + i, { v: t, s: S.head }, 28));
+  let r = 5;
+  for (const d of a.dars) {
+    [d.name, d.months.length, d.caseMonths, d.avgCases ?? '', d.days || '', d.items.length, d.high.length, d.low.length].forEach((v, i) => sh.set(r, 1 + i, { v, s: i ? S.cell : S.name }, 22));
+    r++;
+  }
+  const det = newSheet('تفاصيل الأصناف', [2, 18, 28, 10, 12, 12, 12, 16, 16, 10, 10]);
+  det.set(2, 1, { v: `استهلاك الحالة الواحدة شهرياً لكل صنف مقارنة بمتوسط الدور — ${range}`, s: S.title }, 26);
+  ['الدار', 'الصنف', 'الوحدة', 'المستخدم', 'المشترى', 'حالة × شهر', 'لكل حالة شهرياً', 'متوسط الدور', 'النسبة', 'التقييم'].forEach((t, i) => det.set(4, 1 + i, { v: t, s: S.head }, 28));
+  r = 5;
+  for (const d of a.dars) for (const it of d.items) {
+    [d.name, it.name, it.unit, it.used, it.purchased, it.caseMonths, it.rate ?? '', it.avg ?? '', it.ratio != null ? `${Math.round(it.ratio * 100)}%` : '', statusTxt(it.status)]
+      .forEach((v, i) => det.set(r, 1 + i, { v, s: i === 1 ? S.name : it.status === 'high' && i === 9 ? S.cellY : S.cell }, 22));
+    r++;
+  }
+  audit(req, { action: 'inventory_export', summary: `تنزيل تحليل استهلاك المخزون (${range})` });
+  res.set({ 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': contentDisposition('attachment', `تحليل استهلاك المخزون ${p.from} إلى ${p.to}.xlsx`) });
+  res.send(buildXlsx([sh, det]));
+});
+
 router.get('/admin/inventory', (req, res) => {
   const year = pickYear(req);
   const months = inventoryMonths(year);
@@ -384,7 +434,7 @@ router.get('/admin/inventory/export.xlsx', (req, res) => {
   XLSX.utils.book_append_sheet(wb, ws1, 'الملخص');
   XLSX.utils.book_append_sheet(wb, ws2, 'التفاصيل');
   wb.Workbook = { Views: [{ RTL: true }] };
-  const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+  const buf = brandXlsx(XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' })); // قالب الجمعية
   audit(req, { action: 'inventory_export', summary: `تصدير جرد المخزون لسنة ${year} إلى Excel` });
   res.set({
     'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

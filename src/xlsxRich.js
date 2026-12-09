@@ -11,6 +11,7 @@
 //          numFmt: '#,##0.00', align: { h: 'center'|'right'|'left', v: 'center'|'top', wrap: true, rtl: true } }
 import XLSX from 'xlsx';
 import { selfReferencing } from './xlsxWriter.js';
+import { brandXlsx } from './xlsxBrand.js';
 
 const CFB = XLSX.CFB;
 export const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -158,7 +159,7 @@ ${o.autoFilter ? `<autoFilter ref="${o.autoFilter}"/>` : ''}${this.merges.length
 export class RichBook {
   constructor({ defaultFont } = {}) { this.styles = new Styles(defaultFont); this.sheets = []; }
   sheet(name, opt) { const s = new RichSheet(this, name, opt); this.sheets.push(s); return s; }
-  build() {
+  build({ brand = true } = {}) {
     const cfb = CFB.utils.cfb_new();
     const add = (p, s) => CFB.utils.cfb_add(cfb, p, Buffer.from(s, 'utf8'));
     const safeName = (n, i) => (String(n).replace(/[\\/?*[\]:]/g, ' ').slice(0, 31) || `ورقة ${i + 1}`);
@@ -189,6 +190,7 @@ export class RichBook {
       }
     });
     add('xl/styles.xml', this.styles.xml());
-    return Buffer.from(CFB.write(cfb, { type: 'buffer', fileType: 'zip', compression: true }));
+    const out = Buffer.from(CFB.write(cfb, { type: 'buffer', fileType: 'zip', compression: true }));
+    return brand ? brandXlsx(out) : out; // قالب الجمعية
   }
 }

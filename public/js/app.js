@@ -19,7 +19,8 @@
     const b = e.target.closest('[data-toggle-next]');
     if (!b) return;
     const row = b.closest('tr');
-    const next = row && row.nextElementSibling;
+    // data-toggle-next="tbody": يفتح/يطوي مجموعة الصفوف (tbody) التالية، مثل تفاصيل الدور في ملخص الموازنة
+    const next = b.dataset.toggleNext === 'tbody' ? b.closest('tbody')?.nextElementSibling : row && row.nextElementSibling;
     if (!next) return;
     next.hidden = !next.hidden;
     b.setAttribute('aria-expanded', String(!next.hidden));

@@ -1,3 +1,4 @@
+process.env.XLSX_BRAND ??= '0'; // أماكن الخلايا تُفحص بدون ترويسة الجمعية (للترويسة اختبارها الخاص: xlsxBrand.test.js)
 // اختبار شامل للصلاحيات وسير العمل. التشغيل: npm test
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';

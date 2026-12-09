@@ -1,3 +1,4 @@
+process.env.XLSX_BRAND ??= '0'; // أماكن الخلايا تُفحص بدون ترويسة الجمعية (للترويسة اختبارها الخاص: xlsxBrand.test.js)
 // شرح أخطاء الخادم: كل خطأ يذكر المشكلة بالضبط والحل والمكان
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

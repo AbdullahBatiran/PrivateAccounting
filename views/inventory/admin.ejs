@@ -7,6 +7,7 @@
         <% years.forEach(function (y) { %><option value="<%= y %>" <%= y === year ? 'selected' : '' %>><%= y %></option><% }) %>
       </select>
     </form>
+    <a class="btn" href="<%= buildUrl('/admin/inventory/analysis', { year }) %>"><%- icon('chart') %> تحليل الاستهلاك حسب عدد الحالات</a>
     <a class="btn btn-primary" href="<%= buildUrl('/admin/inventory/export.xlsx', { year }) %>"><%- icon('excel') %> تصدير Excel (سنة <%= year %>)</a>
   </div>
 </div>

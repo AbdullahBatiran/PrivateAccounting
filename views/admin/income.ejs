@@ -1,6 +1,6 @@
 <%- include('../partials/head', { wide: true }) %>
 <div class="page-head">
-  <h1><%- icon('excel') %> قائمة الدخل — دور الإيواء <%= year %></h1>
+  <h1><%- icon('excel') %> التحليل المالي للدور <%= year %></h1>
   <div class="head-actions">
     <form method="get" action="/admin/income" class="inline period-pick">
       <select name="year" data-autosubmit aria-label="السنة"><% years.forEach(function (y) { %><option value="<%= y %>" <%= y === year ? 'selected' : '' %>><%= y %></option><% }) %></select>

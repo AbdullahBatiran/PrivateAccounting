@@ -1,3 +1,4 @@
+process.env.XLSX_BRAND ??= '0'; // أماكن الخلايا تُفحص بدون ترويسة الجمعية (للترويسة اختبارها الخاص: xlsxBrand.test.js)
 // اختبار قائمة الدخل: المصروفات من سطور قيود المحفوظة (قراءة فقط) والإيرادات من المستخلصات
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -71,7 +72,7 @@ test('قائمة الدخل: تصنيف البنود، وربط الدور با�
   await req('POST', '/setup', { code: authMod.setupCode, full_name: 'المشرفة', username: 'admin', password: 'Admin12345', password2: 'Admin12345' });
   let r = await req('GET', `/admin/income?year=${YEAR}`);
   assert.equal(r.status, 200);
-  assert.match(r.text, /قائمة الدخل — دور الإيواء/);
+  assert.match(r.text, /التحليل المالي للدور \d{4}/);
   assert.match(r.text, /مفتاح قيود غير موجود/);
   r = await req('GET', `/admin/income/excel?year=${YEAR}`);
   const wb = XLSX.read(r.buf, { type: 'buffer' });

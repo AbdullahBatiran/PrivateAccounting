@@ -1,3 +1,4 @@
+process.env.XLSX_BRAND ??= '0'; // أماكن الخلايا تُفحص بدون ترويسة الجمعية (للترويسة اختبارها الخاص: xlsxBrand.test.js)
 // اختبار جرد المخزون: الصلاحيات، القفل بعد الإرسال، السنة، الملخص، إعادة الفتح. التشغيل: npm test
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -349,4 +350,42 @@ test('المتبقي يترحّل تلقائياً إلى بداية الشهر 
   const log = db.prepare("SELECT summary, details FROM audit_log WHERE action = 'inventory_carry' ORDER BY id DESC").get();
   assert.match(log.summary, /ترحيل المتبقي إلى بداية الشهر .* \(1 صنف\)/);
   assert.match(log.details, /رز/);
+});
+
+test('تحليل الاستهلاك حسب عدد الحالات: معدل الحالة شهرياً ومقارنته بمتوسط الدور', async () => {
+  const { consumptionAnalysis, caseDarsOf } = await import('../src/inventoryAnalysis.js');
+  assert.deepEqual(caseDarsOf('دار جده'), ['جدة']);
+  assert.deepEqual(caseDarsOf('دار عسير'), ['أبها', 'بيشة']); // دار عسير = أبها وبيشة في تقرير الحالات
+  assert.deepEqual(caseDarsOf('دار سكاكا'), ['سكاكا']);
+  // شهر خارج بقية الاختبارات: دار التجربة حالتان، والدار الأخرى 6 حالات (العدد الذي كتبته الدار)
+  const P = `${Number(YEAR) - 1}-06`;
+  const uid = db.prepare("SELECT id FROM users WHERE username = 'admin'").get().id;
+  const addCount = (city, cases, lines) => {
+    const id = Number(db.prepare('INSERT INTO inventory_counts (city_id, period, count_date, employee_name, cases_count, submitted_by) VALUES (?,?,?,?,?,?)').run(city, P, `${P}-28`, 'اختبار', cases, uid).lastInsertRowid);
+    lines.forEach(([name, unit, used], i) => db.prepare('INSERT INTO inventory_lines (count_id, sort, name, unit, opening, purchased, used, remaining) VALUES (?,?,?,?,?,?,?,?)').run(id, i, name, unit, 20, 5, used, 25 - used));
+  };
+  addCount(ids.city, 2, [['حليب', 'علبة', 12], ['سكر', 'كيس', 2], ['زيت', 'لتر', 3]]);
+  addCount(ids.other, 6, [['حليب', 'علبة', 6], ['سكر', 'كيس', 6]]);
+  const a = consumptionAnalysis({ from: P, to: P, caseStats: () => null });
+  const test1 = a.dars.find((d) => d.cityId === ids.city);
+  const other = a.dars.find((d) => d.cityId === ids.other);
+  const it = (d, n) => d.items.find((x) => x.name === n);
+  // حليب: 12 ÷ 2 = 6 للحالة، و 6 ÷ 6 = 1، والمتوسط (12+6) ÷ (2+6) = 2.25
+  assert.deepEqual([it(test1, 'حليب').rate, it(other, 'حليب').rate, it(test1, 'حليب').avg], [6, 1, 2.25]);
+  assert.deepEqual([it(test1, 'حليب').status, it(other, 'حليب').status], ['high', 'low']);
+  assert.equal(it(test1, 'سكر').status, 'normal'); // 1 للحالة عند الدارين
+  assert.equal(it(test1, 'زيت').status, null); // صنف عند دار واحدة: بلا تقييم
+  assert.deepEqual([test1.caseMonths, test1.source, test1.high.length, other.low.length], [2, 'dar', 1, 1]);
+  assert.equal(a.top[0].name, 'حليب');
+  // الصفحة والتنزيل
+  let r = await admin.get(`/admin/inventory/analysis?year=${YEAR}`);
+  assert.equal(r.status, 200);
+  assert.match(r.text, /تحليل استهلاك المخزون حسب عدد الحالات/);
+  r = await admin.get(`/admin/inventory?year=${YEAR}`);
+  assert.match(r.text, /href="\/admin\/inventory\/analysis\?year=\d{4}"/);
+  r = await admin.get(`/admin/inventory/analysis.xlsx?year=${YEAR}`);
+  assert.equal(r.status, 200);
+  assert.deepEqual(XLSX.read(r.buf, { type: 'buffer' }).SheetNames, ['ملخص الدور', 'تفاصيل الأصناف']);
+  r = await sara.get(`/admin/inventory/analysis?year=${YEAR}`);
+  assert.notEqual(r.status, 200); // للمشرفات فقط
 });

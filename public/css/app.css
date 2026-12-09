@@ -781,7 +781,16 @@ td:has(> .noinv-toggle input:checked) .attach-btn { display: none; }
   .mv-paper { margin: 0 auto; box-shadow: none; }
   .po-paper { margin: 0 auto; box-shadow: none; border: 0; }
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  /* ترويسة الجمعية الملونة في كل صفحة تُطبع أو تُحفظ PDF (السند وأمر الصرف لهما ترويستهما) */
+  .print-brand, .print-foot { display: block !important; }
+  body:has(.mv-paper) .print-brand, body:has(.mv-paper) .print-foot, body:has(.po-paper) .print-brand, body:has(.po-paper) .print-foot { display: none !important; }
 }
+.print-brand, .print-foot { display: none; }
+.print-brand { margin: 0 0 14px; }
+.print-brand img { height: 78px; width: auto; display: block; margin-inline-start: 0; }
+.print-band { display: block; height: 5px; margin-top: 6px; background: linear-gradient(to left, #8B2C94 0 70%, #7AB648 70% 100%); }
+.print-foot { margin-top: 18px; font-size: 9pt; color: #555; text-align: center; }
+.print-foot .print-band { margin: 0 0 6px; }
 
 /* المحتوى المحلي: كل خانة قابلة للتعديل */
 .lc-table input, .lc-table select { font: inherit; font-size: .84rem; padding: .25rem .4rem; }
@@ -816,3 +825,11 @@ td:has(> .noinv-toggle input:checked) .attach-btn { display: none; }
 .error-tech { text-align: left; margin: .6rem 0 0; }
 .error-tech summary { text-align: right; cursor: pointer; color: var(--muted); }
 .error-tech pre { white-space: pre-wrap; word-break: break-word; background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: .6rem .75rem; font-size: .8rem; margin: .4rem 0 0; }
+.budget-group td { background: var(--primary-50); }
+.budget-group .btn-sm { margin-inline-start: .5rem; }
+.budget-group-items td { background: #fafaf5; }
+.fa-reg tfoot td { background: var(--primary-50); border-top: 2px solid var(--primary-100); white-space: nowrap; }
+/* تحليل استهلاك المخزون */
+.ratio-bar { width: 110px; height: 12px; vertical-align: middle; }
+.insights { margin: 0; padding-inline-start: 1.2rem; line-height: 2; }
+tr.row-selected td { background: var(--primary-50); }

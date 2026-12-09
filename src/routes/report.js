@@ -13,6 +13,7 @@ import {
   reportRows, reportTotals, parseReportFilters, ordersCityId, ORDERS_NAME, ORDERS_SETTING, STATUS, attachmentsFor, monthName, EXPENSE_TYPES,
 } from '../expenses.js';
 import { isEnabled as qoyodEnabled, cachedAccounts, hasKey as qoyodKey, getMap as qoyodMap } from '../qoyod.js';
+import { brandXlsx } from '../xlsxBrand.js';
 import { custodyOver } from '../notices.js';
 
 export const router = Router();
@@ -373,7 +374,8 @@ router.get('/admin/report/export.xlsx', (req, res) => {
     XLSX.utils.book_append_sheet(wb, ws, name);
   }
   wb.Workbook = { Views: [{ RTL: true }] };
-  const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+  const raw = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+  const buf = brandXlsx(raw); // قالب الجمعية
   audit(req, { action: 'report_export', summary: `تصدير التقرير المالي إلى Excel (${filterLabel(f)})` });
   res.set({
     'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

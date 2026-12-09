@@ -1,5 +1,6 @@
 // كاتب ملفات Excel (xlsx) صغير مع التنسيق: تعبئة الخلايا والحدود وتنسيق التواريخ والمبالغ (SheetJS المجاني لا يكتب التنسيق)
 import XLSX from 'xlsx';
+import { brandXlsx } from './xlsxBrand.js';
 
 const CFB = XLSX.CFB;
 export const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -123,7 +124,7 @@ ${sh.merges.length ? `<mergeCells count="${sh.merges.length}">${sh.merges.map((m
 }
 
 /** يبني ملف xlsx من أوراق */
-export function buildXlsx(sheets) {
+export function buildXlsx(sheets, { brand = true } = {}) {
   const cfb = CFB.utils.cfb_new();
   const add = (p, s) => CFB.utils.cfb_add(cfb, p, Buffer.from(s, 'utf8'));
   const safeName = (n, i) => (String(n).replace(/[\\/?*[\]:]/g, ' ').slice(0, 31).trim() || `ورقة ${i + 1}`);
@@ -138,7 +139,8 @@ export function buildXlsx(sheets) {
   add('xl/styles.xml', STYLES);
   sheets.forEach((sh, i) => add(`xl/worksheets/sheet${i + 1}.xml`, sheetXml(sh)));
   // يُحذف المجلد الجذري الذي يضيفه CFB تلقائياً قبل الكتابة بصيغة zip
-  return Buffer.from(CFB.write(cfb, { type: 'buffer', fileType: 'zip', compression: true }));
+  const out = Buffer.from(CFB.write(cfb, { type: 'buffer', fileType: 'zip', compression: true }));
+  return brand ? brandXlsx(out) : out; // قالب الجمعية: الشعار والشريط الملون وسطر التواصل
 }
 
 export function newSheet(name, cols) {

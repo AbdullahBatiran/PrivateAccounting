@@ -1,3 +1,4 @@
+process.env.XLSX_BRAND ??= '0'; // أماكن الخلايا تُفحص بدون ترويسة الجمعية (للترويسة اختبارها الخاص: xlsxBrand.test.js)
 // ملفات Excel: صف الإجمالي في قائمة فارغة لا يصبح مرجعاً دائرياً (تحذير Excel)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

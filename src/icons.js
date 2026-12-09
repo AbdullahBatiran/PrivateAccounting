@@ -35,6 +35,7 @@ const P = {
   menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
   filter: '<path d="M3 5h18l-7 8.5V20l-4-2v-4.5Z"/>',
   box: '<path d="M21 8 12 3 3 8v8l9 5 9-5Z"/><path d="m3 8 9 5 9-5"/><path d="M12 13v8"/>',
+  chart: '<path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 5-6"/>',
 };
 
 export function icon(name, cls = '') {

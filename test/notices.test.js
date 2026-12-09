@@ -1,3 +1,4 @@
+process.env.XLSX_BRAND ??= '0'; // أماكن الخلايا تُفحص بدون ترويسة الجمعية (للترويسة اختبارها الخاص: xlsxBrand.test.js)
 // اختبار إشعارات الموظفة: تجاوز حد العهدة، وتذكير الجرد آخر الشهر
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';

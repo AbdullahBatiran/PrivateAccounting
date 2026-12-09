@@ -1,3 +1,4 @@
+process.env.XLSX_BRAND ??= '0'; // أماكن الخلايا تُفحص بدون ترويسة الجمعية (للترويسة اختبارها الخاص: xlsxBrand.test.js)
 // اختبار تقارير الحالات: قراءة بيان الدور، حساب الأيام، والملفات الناتجة. التشغيل: npm test
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';

@@ -1,3 +1,4 @@
+process.env.XLSX_BRAND ??= '0'; // أماكن الخلايا تُفحص بدون ترويسة الجمعية (للترويسة اختبارها الخاص: xlsxBrand.test.js)
 // بيان تأمينات الموظفات: قراءة الفاتورة التفصيلية (بيانات وهمية)، مطابقة الأسماء مع بيان الشهر السابق، الإجمالي = مستحقات الشهر، والملف
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -280,7 +281,9 @@ test('صفحة بيان التأمينات: رفع، معاينة، الجديد
 
   // الحفظ في مجلد رواتب نوفمبر (المؤقت)
   r = await req('GET', '/admin/statements/insurance?period=2026-11');
+  process.env.XLSX_BRAND = '1'; // يُحفظ بترويسة الجمعية، ويُقرأ الشهر التالي كما هو
   r = await req('POST', '/admin/statements/insurance/save', { period: '2026-11' });
+  process.env.XLSX_BRAND = '0';
   assert.equal(r.status, 302);
   assert.ok(fs.existsSync(path.join(nov, 'بيان تأمينات الموظفات نوفمبر.xlsx')));
 

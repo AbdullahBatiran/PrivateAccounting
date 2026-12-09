@@ -1,3 +1,4 @@
+process.env.XLSX_BRAND ??= '0'; // أماكن الخلايا تُفحص بدون ترويسة الجمعية (للترويسة اختبارها الخاص: xlsxBrand.test.js)
 // كاتب Excel الغني: ملف صالح يُقرأ، بقيمه ومعادلاته ودمجه وتعليقاته
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

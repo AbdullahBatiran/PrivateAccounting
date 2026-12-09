@@ -2,6 +2,7 @@ import { Router } from 'express';
 import fs from 'node:fs';
 import { ZipArchive } from 'archiver';
 import XLSX from 'xlsx';
+import { brandXlsx } from '../xlsxBrand.js';
 import { q, tx } from '../db.js';
 import { requireLogin, requireAdmin, flash, hashPassword, passwordProblem, destroyUserSessions } from '../auth.js';
 import { audit, diff, ACTION_LABELS, CHANGE_ACTIONS } from '../audit.js';
@@ -172,7 +173,7 @@ router.get('/admin/export.xlsx', (req, res) => {
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'الإرسالات');
   wb.Workbook = { Views: [{ RTL: true }] };
-  const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+  const buf = brandXlsx(XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' })); // قالب الجمعية
   audit(req, { action: 'export_excel', summary: `تصدير قائمة ${rows.length} إرسال إلى Excel (${filterLabel(f)})` });
   res.set({
     'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

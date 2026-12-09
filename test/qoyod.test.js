@@ -1,3 +1,4 @@
+process.env.XLSX_BRAND ??= '0'; // أماكن الخلايا تُفحص بدون ترويسة الجمعية (للترويسة اختبارها الخاص: xlsxBrand.test.js)
 // الربط مع قيود: يُختبر على خادم قيود وهمي (لا يتصل بحساب حقيقي). التشغيل: npm test
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';

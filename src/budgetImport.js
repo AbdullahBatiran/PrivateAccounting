@@ -139,7 +139,8 @@ export function parseBudgetWorkbook(buf, opts = {}) {
   for (const name of wb.SheetNames) {
     const aoa = aoaOf(name);
     if (!aoa.some((r) => r.some((c) => c !== ''))) continue;
-    const y = aoa.slice(0, 6).flat().map((c) => String(c).match(/\b(20\d{2})\b/)?.[1]).find(Boolean);
+    // أول 6 صفوف فيها كتابة (ملف النظام يبدأ بترويسة الجمعية: شعار وشريط بلا نص)
+    const y = aoa.filter((r) => r.some((c) => c !== '')).slice(0, 6).flat().map((c) => String(c).match(/\b(20\d{2})\b/)?.[1]).find(Boolean);
     if (y && !year) year = Number(y);
     const sys = readSystemSheet(aoa, progs);
     if (sys) {

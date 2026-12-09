@@ -1,3 +1,4 @@
+process.env.XLSX_BRAND ??= '0'; // أماكن الخلايا تُفحص بدون ترويسة الجمعية (للترويسة اختبارها الخاص: xlsxBrand.test.js)
 // اختبار بيان ومسير الرواتب: الحساب، ملف البنك، بيان الرواتب، الاستيراد من ملفات الشهر، الترحيل، الإضافي، الجديدات (بيانات مخترعة)
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -173,6 +174,8 @@ test('الصفحة: استيراد من ملفات أكتوبر، ترحيل ن�
   assert.equal(r.status, 302);
 
   // ملفات أكتوبر في مجلد سطح المكتب (المؤقت): المسير وملف البنك والبيان
+  // ملفات الشهر السابق بترويسة الجمعية (كما يحفظها النظام فعلاً): الاستيراد يقرؤها كما هي
+  process.env.XLSX_BRAND = '1';
   const lines = EMPS.map(lineOf);
   const octDir = path.join(process.env.MONTHLY_DIR, '2026', '10أكتوبر', 'رواتب أكتوبر');
   fs.mkdirSync(octDir, { recursive: true });
@@ -181,6 +184,7 @@ test('الصفحة: استيراد من ملفات أكتوبر، ترحيل ن�
   fs.writeFileSync(path.join(octDir, 'ملف البنك للمنتهية عقودهم (أكتوبر).xlsx'), Buffer.from('x'));
   const bayanLines = lines.map((l) => ({ ...l, name_ar: EMPS.find((e) => e.nid === l.national_id).bayanName || l.name_ar }));
   fs.writeFileSync(path.join(octDir, 'بيان رواتب الموظفات (أكتوبر).xlsx'), build.buildBayan(OCT, bayanLines).buf);
+  process.env.XLSX_BRAND = '0';
 
   r = await req('GET', `/admin/statements/payroll?period=${NOV}`);
   assert.equal(r.status, 200);

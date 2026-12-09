@@ -1,3 +1,4 @@
+process.env.XLSX_BRAND ??= '0'; // أماكن الخلايا تُفحص بدون ترويسة الجمعية (للترويسة اختبارها الخاص: xlsxBrand.test.js)
 // اختبار الموازنة التقديرية: البنود لكل برنامج، والمقارنة بالفعلي من التقرير المالي، والتنزيل
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -67,6 +68,21 @@ test('الموازنة: بنود لكل برنامج، ومقارنة بالفع
   assert.deepEqual([p.budget, p.actual, p.remaining, p.pct, p.near], [1000, 900, 100, 90, true]);
   assert.deepEqual(p.q, [0, 900, 0, 0]);
   assert.equal(sum.totals.revBudget, 5000);
+  // نافذة الملخص: الدور مجموعة في سطر واحد، وكل دار تحته في تفاصيل مطوية
+  await req('POST', '/admin/cities', { name: 'دار تبوك' });
+  const tabuk = db.prepare(`SELECT id FROM cities WHERE name = 'دار تبوك'`).get().id;
+  await req('GET', `/admin/budget?year=${YEAR}`);
+  await req('POST', '/admin/budget/line', { year: String(YEAR), section: 'expense', city_id: String(tabuk), category: 'الإعاشة والكسوة', item: 'إعاشة تبوك', amount: '3000', notes: '' });
+  const g = budgetSummary(YEAR).summaryRows.find((x) => x.isGroup);
+  assert.deepEqual([g.name, g.members.length, g.budget, g.actual, g.remaining, g.pct], ['الدور', 2, 4000, 900, 3100, 22.5]);
+  assert.deepEqual(g.q, [0, 900, 0, 0]);
+  assert.equal(budgetSummary(YEAR).summaryRows.filter((x) => /^دار /.test(x.name)).length, 0);
+  r = await req('GET', `/admin/budget?year=${YEAR}`);
+  assert.match(r.text, /<b>الدور<\/b> <span class="muted small">\(2 دار\)<\/span>/);
+  assert.match(r.text, /<tbody class="budget-group-items" hidden>[\s\S]*?دار جدة[\s\S]*?دار تبوك[\s\S]*?<\/tbody>/);
+  // تُزال الدار الإضافية حتى لا تتغير بقية الاختبار
+  db.prepare("DELETE FROM budget_lines WHERE item = 'إعاشة تبوك'").run();
+  db.prepare('UPDATE cities SET is_active = 0 WHERE id = ?').run(tabuk);
 
   r = await req('GET', `/admin/budget/excel?year=${YEAR}`);
   const wb = XLSX.read(r.buf, { type: 'buffer' });
@@ -210,8 +226,11 @@ test('الموازنة: استيراد ملف Excel (نموذج الجمعية) 
   await req('POST', `${loc}/apply`, { mode: 'add' });
   assert.equal(budgetSummary(Y).totals.revBudget, 15400);
 
-  // ملف النظام نفسه (بعد التنزيل) يُستورد باستبدال البنود: نفس المجاميع
+  // ملف النظام نفسه (بعد التنزيل، بترويسة الجمعية: الشعار والشريط وسطر التواصل) يُستورد باستبدال البنود: نفس المجاميع
+  process.env.XLSX_BRAND = '1';
   r = await req('GET', `/admin/budget/excel?year=${Y}`);
+  process.env.XLSX_BRAND = '0';
+  assert.ok(XLSX.read(r.buf, { type: 'buffer', bookFiles: true }).keys.some((k) => /brand-logo\.png$/.test(k)), 'الملف بترويسة الجمعية');
   loc = await upload(r.buf, `الموازنة التقديرية ${Y}.xlsx`);
   r = await req('GET', loc);
   assert.match(r.text, /استبدال بنود/);

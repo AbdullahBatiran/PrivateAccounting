@@ -1,0 +1,126 @@
+<%- include('../partials/head', { wide: true }) %>
+<%
+  const tagOf = function (s) { return s === 'high' ? '<span class="tag tag-red">مرتفع</span>' : s === 'low' ? '<span class="tag tag-yellow">منخفض</span>' : s === 'normal' ? '<span class="tag tag-green">طبيعي</span>' : '<span class="muted small">—</span>'; };
+  const q3 = function (n) { return n == null ? '—' : fmtQty(n); };
+  const pct = function (r) { return r == null ? '—' : Math.round(r * 100) + '%'; };
+  // مؤشر مقارنة بالمتوسط (0 إلى 3 أضعاف): أخضر قرب المتوسط، وأحمر للمرتفع
+  const bar = function (r) { if (r == null) return ''; return '<meter class="ratio-bar" min="0" max="3" low="' + LOW + '" high="' + HIGH + '" optimum="1" value="' + Math.min(3, r) + '" title="' + pct(r) + ' من المتوسط"></meter>'; };
+  const srcTxt = { report: 'تقرير الحالات', dar: 'أدخلته الدار مع الجرد', mixed: 'تقرير الحالات وما أدخلته الدار' };
+  const link = function (extra) { return buildUrl('/admin/inventory/analysis', Object.assign({ year: year, from: from, to: to }, extra)); };
+%>
+<div class="page-head">
+  <h1><%- icon('chart') %> تحليل استهلاك المخزون حسب عدد الحالات</h1>
+  <div class="head-actions">
+    <a class="btn" href="<%= buildUrl('/admin/inventory', { year }) %>"><%- icon('box') %> جرد المخزون</a>
+    <a class="btn btn-primary" href="<%= buildUrl('/admin/inventory/analysis.xlsx', { year, from, to }) %>"><%- icon('excel') %> تنزيل Excel</a>
+  </div>
+</div>
+
+<div class="card">
+  <form method="get" action="/admin/inventory/analysis" class="row-form">
+    <label class="field"><span>السنة</span><select name="year" data-autosubmit><% years.forEach(function (y) { %><option <%= y === year ? 'selected' : '' %>><%= y %></option><% }) %></select></label>
+    <label class="field"><span>من شهر</span><select name="from"><% months.forEach(function (m) { %><option value="<%= m %>" <%= m === from ? 'selected' : '' %>><%= fmtPeriod(m) %></option><% }) %></select></label>
+    <label class="field"><span>إلى شهر</span><select name="to"><% months.forEach(function (m) { %><option value="<%= m %>" <%= m === to ? 'selected' : '' %>><%= fmtPeriod(m) %></option><% }) %></select></label>
+    <% if (dar) { %><input type="hidden" name="city" value="<%= dar.cityId %>"><% } %>
+    <button class="btn btn-primary" type="submit"><%- icon('search') %> تحليل</button>
+  </form>
+  <p class="muted small">لكل صنف: <b>استهلاك الحالة الواحدة شهرياً</b> = الكمية المستخدمة ÷ (عدد حالات الدار في كل شهر مجرود مجموعاً). يُقارن بمتوسط الدور التي لديها نفس الصنف (بنفس الاسم والوحدة):
+    <span class="tag tag-red">مرتفع</span> <%= Math.round(HIGH * 100) %>% من المتوسط فأكثر، <span class="tag tag-yellow">منخفض</span> <%= Math.round(LOW * 100) %>% فأقل، ولا تقييم إن كان الصنف عند دار واحدة فقط.
+    عدد الحالات من <b>تقرير الحالات</b> لنفس الشهر، وإن لم يُرفع فمن العدد الذي كتبته الدار مع الجرد.</p>
+</div>
+
+<% if (!a.dars.length) { %>
+  <div class="card empty-state"><p class="muted">لا توجد جرودات مرسلة في هذه الفترة.</p></div>
+<% } else { %>
+
+<% if (a.top.length) { %>
+<div class="card">
+  <h2><%- icon('alert') %> أبرز ما يستحق المراجعة</h2>
+  <ul class="insights">
+    <% a.top.forEach(function (t) { %>
+      <li><a href="<%= link({ city: t.cityId }) %>#dar"><b><%= t.dar %></b></a>: <b><%= t.name %></b> — <%= q3(t.rate) %> <%= t.unit %> للحالة شهرياً، أي <b><%= pct(t.ratio) %></b> من متوسط الدور (<%= q3(t.avg) %>)</li>
+    <% }) %>
+  </ul>
+</div>
+<% } %>
+
+<div class="card">
+  <h2><%- icon('grid') %> ملخص الدور</h2>
+  <div class="table-scroll"><table class="table">
+    <thead><tr><th>الدار</th><th>الأشهر المجرودة</th><th>حالة × شهر</th><th>متوسط الحالات شهرياً</th><th>أيام الإقامة</th><th>الأصناف</th><th>استهلاك مرتفع</th><th>منخفض</th><th>مصدر عدد الحالات</th><th></th></tr></thead>
+    <tbody>
+    <% a.dars.forEach(function (d) { %>
+      <tr<%- dar && dar.cityId === d.cityId ? ' class="row-selected"' : '' %>>
+        <td><b><%= d.name %></b></td>
+        <td><%= d.months.length %></td>
+        <td><%= d.caseMonths || '—' %></td>
+        <td><%= d.avgCases ?? '—' %></td>
+        <td><%= d.days || '—' %></td>
+        <td><%= d.items.length %></td>
+        <td><%= d.high.length ? '' : '' %><% if (d.high.length) { %><span class="tag tag-red"><%= d.high.length %></span><% } else { %>0<% } %></td>
+        <td><% if (d.low.length) { %><span class="tag tag-yellow"><%= d.low.length %></span><% } else { %>0<% } %></td>
+        <td class="small"><%= srcTxt[d.source] || 'غير متوفر' %><% if (d.missingCases.length) { %><div class="muted">بلا عدد حالات: <%= d.missingCases.map(fmtPeriod).join('، ') %></div><% } %></td>
+        <td><a class="btn btn-sm" href="<%= link({ city: d.cityId }) %>#dar">التفاصيل</a></td>
+      </tr>
+    <% }) %>
+    </tbody>
+  </table></div>
+</div>
+
+<% if (dar) { %>
+<div class="card" id="dar">
+  <h2><%- icon('box') %> <%= dar.name %>: استهلاك كل صنف للحالة الواحدة</h2>
+  <p class="muted small">
+    <% dar.months.forEach(function (m, i) { %><%= i ? ' · ' : '' %><%= fmtPeriod(m.period) %>: <b><%= m.cases ?? '—' %></b> حالة<%= m.days ? ' (' + m.days + ' يوم إقامة)' : '' %><% }) %>
+  </p>
+  <div class="table-scroll"><table class="table">
+    <thead><tr><th>الصنف</th><th>الوحدة</th><th>المستخدم</th><th>المشترى</th><th>لكل حالة شهرياً</th><th>متوسط الدور</th><th>مقارنة بالمتوسط</th><th>التقييم</th><th>الشهري</th></tr></thead>
+    <tbody>
+    <% dar.items.forEach(function (it) { %>
+      <tr>
+        <td><a href="<%= link({ city: dar.cityId, item: it.key }) %>#item"><%= it.name %></a><% if (it.grp) { %> <span class="muted small"><%= it.grp %></span><% } %></td>
+        <td><%= it.unit %></td>
+        <td><%= q3(it.used) %></td>
+        <td><%= q3(it.purchased) %></td>
+        <td><b><%= q3(it.rate) %></b></td>
+        <td><%= it.darsWithItem > 1 ? q3(it.avg) : '—' %></td>
+        <td class="nowrap"><%- it.darsWithItem > 1 ? bar(it.ratio) + ' <span class="small">' + pct(it.ratio) + '</span>' : '<span class="muted small">صنف لدى هذه الدار فقط</span>' %></td>
+        <td><%- tagOf(it.status) %></td>
+        <td class="small muted"><% it.monthly.forEach(function (m, i) { %><%= i ? ' · ' : '' %><%= fmtPeriod(m.period).split(' ')[0] %>: <%= fmtQty(m.used) %><% }) %></td>
+      </tr>
+    <% }) %>
+    </tbody>
+  </table></div>
+</div>
+<% } %>
+
+<div class="card" id="item">
+  <h2><%- icon('search') %> مقارنة صنف بين الدور</h2>
+  <form method="get" action="/admin/inventory/analysis#item" class="row-form">
+    <input type="hidden" name="year" value="<%= year %>"><input type="hidden" name="from" value="<%= from %>"><input type="hidden" name="to" value="<%= to %>">
+    <% if (dar) { %><input type="hidden" name="city" value="<%= dar.cityId %>"><% } %>
+    <label class="field"><span>الصنف</span><select name="item" data-autosubmit>
+      <option value="">اختاري صنفاً…</option>
+      <% a.items.forEach(function (i) { %><option value="<%= i.key %>" <%= item && item.key === i.key ? 'selected' : '' %>><%= i.name %> (<%= i.unit %>) — <%= i.dars.length %> دار</option><% }) %>
+    </select></label>
+  </form>
+  <% if (item) { %>
+  <p class="muted small">متوسط الدور: <b><%= q3(item.avg) %> <%= item.unit %></b> للحالة شهرياً.</p>
+  <div class="table-scroll"><table class="table">
+    <thead><tr><th>الدار</th><th>المستخدم</th><th>المشترى</th><th>حالة × شهر</th><th>لكل حالة شهرياً</th><th>مقارنة بالمتوسط</th><th>التقييم</th></tr></thead>
+    <tbody>
+    <% item.dars.forEach(function (x) { %>
+      <tr>
+        <td><a href="<%= link({ city: x.cityId, item: item.key }) %>#dar"><b><%= x.name %></b></a></td>
+        <td><%= q3(x.used) %></td><td><%= q3(x.purchased) %></td><td><%= x.caseMonths || '—' %></td>
+        <td><b><%= q3(x.rate) %></b></td>
+        <td class="nowrap"><%- bar(x.ratio) %> <span class="small"><%= pct(x.ratio) %></span></td>
+        <td><%- tagOf(x.status) %></td>
+      </tr>
+    <% }) %>
+    </tbody>
+  </table></div>
+  <% } %>
+</div>
+<% } %>
+<%- include('../partials/foot') %>

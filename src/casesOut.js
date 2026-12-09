@@ -2,6 +2,7 @@
 import XLSX from 'xlsx';
 import { serialFromDay, fmtDay, monthBounds, DARS } from './cases.js';
 import { S, buildXlsx, newSheet, esc } from './xlsxWriter.js';
+import { brandDocx } from './docxBrand.js';
 
 const CFB = XLSX.CFB;
 
@@ -232,7 +233,8 @@ export function fillExtract(buf, { period, reportNo, adult, child, reportDate: r
   if (missing.length) throw new Error('نموذج المستخلص لا يحتوي الخانات المتوقعة (رقم التقرير، الفترة، أيام البالغين والأطفال)');
   const clean = stripSignatures(out);
   entry.content = Buffer.from(note ? addNote(clean, note) : clean, 'utf8');
-  return Buffer.from(CFB.write(cfb, { type: 'buffer', fileType: 'zip', compression: true }));
+  // قالب الجمعية: الشعار الملوّن في رأس الصفحة، و«الخيرية» بدل «الأهلية»
+  return brandDocx(Buffer.from(CFB.write(cfb, { type: 'buffer', fileType: 'zip', compression: true })));
 }
 
 /** يضيف فقرة "ملاحظات:" في آخر المستخلص بنفس خط ملاحظات النموذج */

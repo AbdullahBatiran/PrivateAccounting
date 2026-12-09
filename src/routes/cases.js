@@ -48,6 +48,16 @@ export function caseRevenueFor(period) {
   try { return monthRevenue(loadReport(up, period).report, extractEdits(period), signedFor(period)); } catch { return null; }
 }
 
+/** عدد الحالات وأيام الإقامة لكل دار في شهر (من تقرير الحالات)، أو null إن لم يُرفع بيان الدور لذلك الشهر */
+export function caseStatsFor(period) {
+  const up = activeUpload(period);
+  if (!up) return null;
+  try {
+    const { report } = loadReport(up, period);
+    return new Map(report.dars.map((d) => [d.dar, { cases: new Set(d.lines.map((l) => l.key)).size, days: d.adult + d.child }]));
+  } catch { return null; }
+}
+
 // أشهر للاختيار: من بداية سنوات النظام السابقة حتى الشهر الحالي
 /** السنوات في قائمة الاختيار: من 2024 حتى السنة القادمة، مع سنة الشهر المعروض */
 function yearChoices(period) {

@@ -17,7 +17,7 @@ const PAGES = [
   [/^\/admin\/budget/, 'الموازنة التقديرية'],
   [/^\/admin\/(vat|invoices)/, 'تقارير الضريبة الربعية'],
   [/^\/admin\/local-content/, 'المحتوى المحلي'],
-  [/^\/admin\/income/, 'قائمة الدخل'],
+  [/^\/admin\/income/, 'التحليل المالي للدور'],
   [/^\/admin\/users/, 'المستخدمون'],
   [/^\/admin\/settings|^\/admin\/branches/, 'الفروع والإعدادات'],
   [/^\/admin\/backups/, 'النسخ الاحتياطية'],

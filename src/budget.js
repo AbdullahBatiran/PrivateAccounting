@@ -106,12 +106,28 @@ export function budgetSummary(year) {
       over: budget > 0 && a.total > budget, near: budget > 0 && a.total <= budget && a.total >= budget * 0.9,
     };
   });
+  // نافذة الملخص: الدور كلها في سطر واحد (مجموعها)، وتفاصيل كل دار تحته عند الطلب
+  const isDar = (p) => /^دار\s/.test(p.name.trim());
+  const dars = progs.filter(isDar);
+  const summaryRows = [];
+  for (const p of progs) {
+    if (!isDar(p)) { summaryRows.push(p); continue; }
+    if (p !== dars[0]) continue;
+    const sumOf = (k) => r2(dars.reduce((s, d) => s + (Number(d[k]) || 0), 0));
+    const budget = sumOf('budget'); const actual = sumOf('actual');
+    summaryRows.push({
+      isGroup: true, name: 'الدور', members: dars, budget, actual, prevActual: sumOf('prevActual'),
+      q: [0, 1, 2, 3].map((i) => r2(dars.reduce((s, d) => s + (d.q[i] || 0), 0))),
+      remaining: r2(budget - actual), pct: budget ? Math.round((actual / budget) * 1000) / 10 : null,
+      over: budget > 0 && actual > budget, near: budget > 0 && actual <= budget && actual >= budget * 0.9,
+    });
+  }
   const revenueLines = lines.filter((l) => l.section === 'revenue');
   const revBudget = r2(revenueLines.reduce((s, l) => s + l.amount, 0));
   const expBudget = r2(progs.reduce((s, p) => s + p.budget, 0));
   const expActual = r2(progs.reduce((s, p) => s + p.actual, 0) + act.unassigned);
   return {
-    year, programs: progs, revenueLines,
+    year, programs: progs, summaryRows, revenueLines,
     totals: {
       revBudget, revActual: act.revenue.total, revQ: act.revenue.q,
       expBudget, expActual, unassigned: act.unassigned,

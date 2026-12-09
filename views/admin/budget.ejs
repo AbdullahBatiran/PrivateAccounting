@@ -45,8 +45,34 @@
   <p class="muted small">موازنة تقديرية لعام <%= year %>: قدّري بنود كل برنامج مستعينة بعمود <b>فعلي <%= year - 1 %></b>. ومع بداية <%= year %> يمتلئ عمود الفعلي من التقرير المالي حسب تاريخ الصرف ودار الإرسال للمقارنة. <span class="tag tag-green">ضمن المخصص</span> <span class="tag tag-yellow">تجاوز 90%</span> <span class="tag tag-red">تجاوز المخصص</span></p>
   <div class="table-scroll"><table class="table">
     <thead><tr><th>البرنامج / القسم</th><th>المخصص</th><th>الفعلي</th><th>الربع 1</th><th>الربع 2</th><th>الربع 3</th><th>الربع 4</th><th>المتبقي</th><th>التنفيذ</th><th>فعلي <%= year - 1 %></th></tr></thead>
+    <% const progRow = function (p, sub) { %>
+      <tr<%- sub ? ' class="small"' : '' %>>
+        <td><%- sub ? '&nbsp;&nbsp;&nbsp;· ' : '' %><a href="#p<%= p.id %>"><%- sub ? '' : '<b>' %><%= p.name %><%- sub ? '' : '</b>' %></a></td>
+        <td><%= fmtAmount(p.budget) %></td><td><%- sub ? '' : '<b>' %><%= fmtAmount(p.actual) %><%- sub ? '' : '</b>' %></td>
+        <% p.q.forEach(function (v) { %><td class="small"><%= v ? fmtAmount(v) : '—' %></td><% }) %>
+        <td dir="ltr"><%= p.budget ? fmtAmount(p.remaining) : '—' %></td>
+        <td><% if (p.pct != null) { %><span class="tag <%= pctTag(p) %>"><%= p.pct %>%</span><% } else { %><span class="muted small">بدون مخصص</span><% } %></td>
+        <td class="muted"><%= p.prevActual ? fmtAmount(p.prevActual) : '—' %></td>
+      </tr>
+    <% }; %>
+    <% (sum.summaryRows || sum.programs).forEach(function (p) { %>
+    <% if (p.isGroup) { %>
+    <tbody class="budget-group">
+      <tr>
+        <td><b><%= p.name %></b> <span class="muted small">(<%= p.members.length %> دار)</span>
+          <button class="btn btn-ghost btn-sm" type="button" data-toggle-next="tbody" aria-expanded="false">تفاصيل كل دار</button></td>
+        <td><%= fmtAmount(p.budget) %></td><td><b><%= fmtAmount(p.actual) %></b></td>
+        <% p.q.forEach(function (v) { %><td class="small"><%= v ? fmtAmount(v) : '—' %></td><% }) %>
+        <td dir="ltr"><%= p.budget ? fmtAmount(p.remaining) : '—' %></td>
+        <td><% if (p.pct != null) { %><span class="tag <%= pctTag(p) %>"><%= p.pct %>%</span><% } else { %><span class="muted small">بدون مخصص</span><% } %></td>
+        <td class="muted"><%= p.prevActual ? fmtAmount(p.prevActual) : '—' %></td>
+      </tr>
+    </tbody>
+    <tbody class="budget-group-items" hidden>
+      <% p.members.forEach(function (d) { progRow(d, true); }) %>
+    </tbody>
+    <% return; } %>
     <tbody>
-    <% sum.programs.forEach(function (p) { %>
       <tr>
         <td><a href="#p<%= p.id %>"><b><%= p.name %></b></a></td>
         <td><%= fmtAmount(p.budget) %></td><td><b><%= fmtAmount(p.actual) %></b></td>
@@ -59,7 +85,9 @@
       <tr class="muted small"><td>— <b><%= k.label %></b></td><td><%= fmtAmount(k.budget) %></td><td colspan="8"></td></tr>
       <% k.names.forEach(function (g) { %><tr class="muted small"><td>&nbsp;&nbsp;&nbsp;· <%= g.name %></td><td><%= fmtAmount(g.budget) %></td><td colspan="8"></td></tr><% }) %>
       <% }) %>
+    </tbody>
     <% }) %>
+    <tbody>
     <tr class="muted"><td><b>الإجمالي</b><% if (t.unassigned) { %><div class="small">منها <%= fmtAmount(t.unassigned) %> خارج البرامج أعلاه (مثل مخزون الجمعية والخدمات التطوعية أو بدون دار)</div><% } %></td><td><b><%= fmtAmount(t.expBudget) %></b></td><td><b><%= fmtAmount(t.expActual) %></b></td><td colspan="4"></td><td dir="ltr"><b><%= fmtAmount(t.expBudget - t.expActual) %></b></td><td><%= t.pct != null ? t.pct + '%' : '' %></td><td class="muted"><b><%= fmtAmount(t.prevExp) %></b></td></tr>
     </tbody>
   </table></div>

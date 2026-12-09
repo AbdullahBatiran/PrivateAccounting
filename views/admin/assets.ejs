@@ -103,6 +103,20 @@
         <td><form id="fa-new" method="post" action="/admin/assets/fixed" class="inline"><input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="year" value="<%= year %>"><button class="btn btn-sm btn-primary" type="submit"><%- icon('plus') %> إضافة</button></form></td>
       </tr>
     </tbody>
+    <%# إجمالي قيم الأصول المعروضة (حسب المجموعة المختارة) %>
+    <% const faT = register.reduce(function (t, a) { const p = fa.perAsset.get(a.id); t.cost += Number(a.cost) || 0; if (p) { t.prior += p.prior || 0; t.dep += p.dep || 0; t.accum += p.accum || 0; t.nbv += p.nbv || 0; } return t; }, { cost: 0, prior: 0, dep: 0, accum: 0, nbv: 0 }); %>
+    <tfoot>
+      <tr class="fa-reg-total">
+        <td colspan="5"><b>الإجمالي</b> <span class="muted small">(<%= register.length %> أصل<%= grpF ? ' في المجموعة المختارة' : '' %>)</span></td>
+        <td><b><%= fmtAmount(faT.cost) %></b></td>
+        <td colspan="2"></td>
+        <td><b><%= fmtAmount(faT.prior) %></b></td>
+        <td><b><%= fmtAmount(faT.dep) %></b></td>
+        <td><b><%= fmtAmount(faT.accum) %></b></td>
+        <td><b><%= fmtAmount(faT.nbv) %></b></td>
+        <td></td>
+      </tr>
+    </tfoot>
   </table></div>
   <% if (pendingReport.length) { %>
   <h3 class="mt">أصول من التقرير المالي لم تُضف للسجل (<%= pendingReport.length %>)</h3>
