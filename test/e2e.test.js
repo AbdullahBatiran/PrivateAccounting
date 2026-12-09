@@ -244,8 +244,9 @@ test('مستخدم الرفع يرى ملفاته فقط ولا يعدّل ول�
 test('المشرف يتصفح ويفلتر حسب الفرع والشهر', async () => {
   let r = await admin.get('/admin');
   assert.equal(r.status, 200);
-  assert.match(r.text, /فرع العليا/);
+  assert.doesNotMatch(r.text, /متابعة الرفع الشهري|آخر الرفعات|فروع لم ترفع/); // أقسام أزيلت من لوحة المتابعة
   r = await admin.get('/admin/browse');
+  assert.match(r.text, /فرع العليا/);
   assert.match(r.text, /2 إرسال/);
   r = await admin.get(`/admin/browse?branch=${ids.jeddah}`);
   assert.match(r.text, /1 إرسال/);

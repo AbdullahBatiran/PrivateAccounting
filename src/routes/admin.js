@@ -31,14 +31,6 @@ router.get('/admin', (req, res) => {
   const cur = currentPeriod();
   const year = systemYears().includes(toInt(req.query.year)) ? toInt(req.query.year) : defaultYear();
   const branches = activeBranches();
-  const counts = q.all(
-    `SELECT branch_id, period, COUNT(*) AS n FROM submissions WHERE deleted_at IS NULL AND period LIKE ? GROUP BY branch_id, period`,
-    `${year}-%`,
-  );
-  const grid = new Map();
-  for (const c of counts) grid.set(`${c.branch_id}|${c.period}`, c.n);
-
-  const months = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
   const thisMonth = new Set(q.all(`SELECT DISTINCT branch_id FROM submissions WHERE deleted_at IS NULL AND period = ?`, cur).map((r) => r.branch_id));
   const missing = branches.filter((b) => !thisMonth.has(b.id));
 
@@ -51,9 +43,9 @@ router.get('/admin', (req, res) => {
   };
   const reportAll = reportRows({ year });
   res.render('admin/dashboard', {
-    report: { totals: reportTotals(reportAll), latest: reportAll.slice(-8).reverse() },
-    title: 'لوحة المتابعة', year, years: yearsList(), months, cur, grid,
-    cities: groupByCity(branches), missing, stats,
+    report: { totals: reportTotals(reportAll) },
+    title: 'لوحة المتابعة', year, years: yearsList(), cur,
+    missing, stats,
     needsBranches: branches.length === 0,
     needsUsers: stats.users === 0,
   });

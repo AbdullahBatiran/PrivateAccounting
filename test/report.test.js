@@ -183,6 +183,8 @@ test('فاتورة الدار تدخل التقرير "بانتظار أمر ا�
 test('الواجهة تعرض التقرير، والتصدير بنفس أعمدة Google Sheets', async () => {
   let r = await admin.get(`/admin?year=${YEAR}`);
   assert.match(r.text, /التقرير المالي لجمعية حماية الأسرة/);
+  assert.doesNotMatch(r.text, /إعاشة دار الرياض/); // لوحة المتابعة: الأرقام فقط، والعمليات في صفحة التقرير
+  r = await admin.get(`/admin/report?year=${YEAR}`);
   assert.match(r.text, /إعاشة دار الرياض/);
   r = await admin.get(`/admin/report/export.xlsx?year=${YEAR}`);
   assert.equal(r.status, 200);

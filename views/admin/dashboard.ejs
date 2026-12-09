@@ -20,7 +20,14 @@
 <div class="card report-card">
   <div class="card-head">
     <h2><%- icon('file') %> التقرير المالي لجمعية حماية الأسرة — <%= year %></h2>
-    <a class="btn btn-primary btn-sm" href="<%= buildUrl('/admin/report', { year }) %>">عرض التقرير كاملاً</a>
+    <div class="head-actions">
+      <form method="get" action="/admin" class="inline-form">
+        <select name="year" data-autosubmit aria-label="السنة">
+          <% years.forEach(function (y) { %><option value="<%= y %>" <%= y === year ? 'selected' : '' %>><%= y %></option><% }) %>
+        </select>
+      </form>
+      <a class="btn btn-primary btn-sm" href="<%= buildUrl('/admin/report', { year }) %>">عرض التقرير كاملاً</a>
+    </div>
   </div>
   <div class="stats">
     <div class="stat"><div class="stat-n" dir="ltr"><%= fmtAmount(report.totals.amount) %></div><div class="stat-l">إجمالي المصروفات</div></div>
@@ -30,12 +37,6 @@
     <div class="stat <%= report.totals.no_order ? 'warn' : '' %>"><a href="<%= buildUrl('/admin/report', { year, status: 'no_order' }) %>"><div class="stat-n"><%= report.totals.no_order %></div><div class="stat-l">بانتظار أمر الصرف</div></a></div>
     <div class="stat <%= report.totals.no_invoice ? 'warn' : '' %>"><a href="<%= buildUrl('/admin/report', { year, status: 'no_invoice' }) %>"><div class="stat-n"><%= report.totals.no_invoice %></div><div class="stat-l">بانتظار الفاتورة</div></a></div>
   </div>
-  <% if (!report.latest.length) { %>
-    <p class="muted">لا توجد عمليات صرف بعد. كل ملف يُرفع يظهر هنا تلقائياً.</p>
-  <% } else { %>
-    <div class="table-scroll"><%- include('../partials/report-table', { rows: report.latest }) %></div>
-    <p class="muted small">آخر <%= report.latest.length %> عمليات صرف.</p>
-  <% } %>
 </div>
 
 <div class="stats">
@@ -44,47 +45,6 @@
   <div class="stat <%= missing.length ? 'warn' : 'ok' %>"><div class="stat-n"><%= stats.branches - missing.length %> / <%= stats.branches %></div><div class="stat-l">فروع رفعت هذا الشهر</div></div>
   <div class="stat"><div class="stat-n"><%= stats.files.n %></div><div class="stat-l">ملف · <%= fmtSize(stats.files.bytes) %></div></div>
   <div class="stat"><div class="stat-n"><%= stats.users %></div><div class="stat-l">مستخدم رفع نشط</div></div>
-</div>
-
-<div class="card">
-  <div class="card-head">
-    <h2><%- icon('calendar') %> متابعة الرفع الشهري — <%= year %></h2>
-    <form method="get" action="/admin" class="inline-form">
-      <select name="year" data-autosubmit aria-label="السنة">
-        <% years.forEach(function (y) { %><option value="<%= y %>" <%= y === year ? 'selected' : '' %>><%= y %></option><% }) %>
-      </select>
-    </form>
-  </div>
-  <p class="muted small">كل خانة = عدد الإرسالات للفرع في ذلك الشهر. اضغط على أي خانة لفتح ملفاتها.
-    <span class="legend"><i class="lg has"></i> يوجد رفع <i class="lg none"></i> لا يوجد <i class="lg cur"></i> الشهر الحالي</span></p>
-  <% if (!cities.length) { %>
-    <p class="muted">لا توجد فروع. <a href="/admin/settings">أضف الفروع</a></p>
-  <% } else { %>
-  <div class="table-scroll">
-    <table class="grid-table">
-      <thead>
-        <tr><th class="sticky">الفرع</th>
-          <% months.forEach(function (m) { %><th class="<%= m === cur ? 'cur' : '' %>"><a href="<%= buildUrl('/admin/browse', { year: m.slice(0,4), month: Number(m.slice(5)) }) %>"><%= MONTHS_AR[Number(m.slice(5)) - 1] %></a></th><% }) %>
-        </tr>
-      </thead>
-      <tbody>
-        <% cities.forEach(function (c) { %>
-          <tr class="city-row"><th class="sticky" colspan="13"><a href="<%= buildUrl('/admin/browse', { city: c.id, year }) %>"><%- icon('pin') %> <%= c.name %></a></th></tr>
-          <% c.branches.forEach(function (b) { %>
-            <tr>
-              <th class="sticky"><a href="<%= buildUrl('/admin/browse', { branch: b.id, year }) %>"><%= b.name %></a></th>
-              <% months.forEach(function (m) { const n = grid.get(b.id + '|' + m) || 0; const future = m > cur; %>
-                <td class="cell <%= n ? 'has' : (future ? 'future' : 'none') %> <%= m === cur ? 'cur' : '' %>">
-                  <% if (n || !future) { %><a href="<%= buildUrl('/admin/browse', { branch: b.id, year: m.slice(0,4), month: Number(m.slice(5)) }) %>" title="<%= b.name %> — <%= fmtPeriod(m) %>"><%= n || '·' %></a><% } %>
-                </td>
-              <% }) %>
-            </tr>
-          <% }) %>
-        <% }) %>
-      </tbody>
-    </table>
-  </div>
-  <% } %>
 </div>
 
 <%- include('../partials/foot') %>
