@@ -1,0 +1,24 @@
+# تشغيل كل اختبارات النظام مع كل طلب دمج وكل تحديث للفرع الرئيسي.
+# الاختبارات هي النسخة التنفيذية من docs/FEATURES.md: أي ميزة تتعطل يفشل هذا الفحص.
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest # النظام يعمل على Windows، وبعض الاختبارات (الملف المفتوح في Excel) خاصة به
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
