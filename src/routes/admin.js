@@ -10,8 +10,9 @@ import { storedPath, contentDisposition } from '../files.js';
 import {
   parseFilters, filterSql, listSubmissions, attachFiles, allBranches, activeBranches, groupByCity,
 } from '../queries.js';
-import { currentPeriod, fmtPeriod, fmtDateTime, toInt, str, ROLE_LABELS, MONTHS_AR, systemYears, defaultYear } from '../util.js';
+import { fmtPeriod, fmtDateTime, toInt, str, ROLE_LABELS, MONTHS_AR, systemYears, defaultYear } from '../util.js';
 import { reportRows, reportTotals } from '../expenses.js';
+import { yearIncomeTotals } from './report.js';
 import { createBackup, listBackups, backupPath, mirroredFilesCount, backupDir } from '../backup.js';
 
 export const router = Router();
@@ -28,26 +29,15 @@ function uploadersList() {
 
 // ======================= لوحة المتابعة =======================
 router.get('/admin', (req, res) => {
-  const cur = currentPeriod();
   const year = systemYears().includes(toInt(req.query.year)) ? toInt(req.query.year) : defaultYear();
   const branches = activeBranches();
-  const thisMonth = new Set(q.all(`SELECT DISTINCT branch_id FROM submissions WHERE deleted_at IS NULL AND period = ?`, cur).map((r) => r.branch_id));
-  const missing = branches.filter((b) => !thisMonth.has(b.id));
-
-  const stats = {
-    monthSubs: q.get(`SELECT COUNT(*) AS n FROM submissions WHERE deleted_at IS NULL AND period = ?`, cur).n,
-    todaySubs: q.get(`SELECT COUNT(*) AS n FROM submissions WHERE deleted_at IS NULL AND created_at >= ?`, new Date(Date.now() - 86400_000).toISOString()).n,
-    files: q.get(`SELECT COUNT(*) AS n, COALESCE(SUM(f.size),0) AS bytes FROM files f JOIN submissions s ON s.id=f.submission_id WHERE f.status='active' AND s.deleted_at IS NULL`),
-    users: q.get(`SELECT COUNT(*) AS n FROM users WHERE is_active = 1 AND role = 'uploader'`).n,
-    branches: branches.length,
-  };
+  const activeUploaders = q.get(`SELECT COUNT(*) AS n FROM users WHERE is_active = 1 AND role = 'uploader'`).n;
   const reportAll = reportRows({ year });
   res.render('admin/dashboard', {
-    report: { totals: reportTotals(reportAll) },
-    title: 'لوحة المتابعة', year, years: yearsList(), cur,
-    missing, stats,
+    report: { totals: reportTotals(reportAll), income: yearIncomeTotals(year) },
+    title: 'لوحة المتابعة', year, years: yearsList(),
     needsBranches: branches.length === 0,
-    needsUsers: stats.users === 0,
+    needsUsers: activeUploaders === 0,
   });
 });
 

@@ -31,20 +31,14 @@
   </div>
   <div class="stats">
     <div class="stat"><div class="stat-n" dir="ltr"><%= fmtAmount(report.totals.amount) %></div><div class="stat-l">إجمالي المصروفات</div></div>
+    <div class="stat"><a href="<%= buildUrl('/admin/report', { year, tab: 'revenues' }) %>"><div class="stat-n" dir="ltr"><%= fmtAmount(report.income.revenue) %></div><div class="stat-l">إجمالي الإيرادات</div></a></div>
+    <div class="stat"><a href="<%= buildUrl('/admin/report', { year, tab: 'volunteers' }) %>"><div class="stat-n" dir="ltr"><%= fmtAmount(report.income.volunteer) %></div><div class="stat-l">إجمالي العائد المالي من التطوع</div></a></div>
     <div class="stat"><div class="stat-n"><%= report.totals.count %></div><div class="stat-l">عملية صرف</div></div>
     <div class="stat ok"><div class="stat-n"><%= report.totals.complete %></div><div class="stat-l">مكتملة (مقيّدة)</div></div>
     <div class="stat <%= report.totals.ready ? 'warn' : '' %>"><a href="<%= buildUrl('/admin/report', { year, status: 'ready' }) %>"><div class="stat-n"><%= report.totals.ready %></div><div class="stat-l">بانتظار التقييد</div></a></div>
     <div class="stat <%= report.totals.no_order ? 'warn' : '' %>"><a href="<%= buildUrl('/admin/report', { year, status: 'no_order' }) %>"><div class="stat-n"><%= report.totals.no_order %></div><div class="stat-l">بانتظار أمر الصرف</div></a></div>
     <div class="stat <%= report.totals.no_invoice ? 'warn' : '' %>"><a href="<%= buildUrl('/admin/report', { year, status: 'no_invoice' }) %>"><div class="stat-n"><%= report.totals.no_invoice %></div><div class="stat-l">بانتظار الفاتورة</div></a></div>
   </div>
-</div>
-
-<div class="stats">
-  <div class="stat"><div class="stat-n"><%= stats.monthSubs %></div><div class="stat-l">إرسالات <%= fmtPeriod(cur) %></div></div>
-  <div class="stat"><div class="stat-n"><%= stats.todaySubs %></div><div class="stat-l">رفعات آخر 24 ساعة</div></div>
-  <div class="stat <%= missing.length ? 'warn' : 'ok' %>"><div class="stat-n"><%= stats.branches - missing.length %> / <%= stats.branches %></div><div class="stat-l">فروع رفعت هذا الشهر</div></div>
-  <div class="stat"><div class="stat-n"><%= stats.files.n %></div><div class="stat-l">ملف · <%= fmtSize(stats.files.bytes) %></div></div>
-  <div class="stat"><div class="stat-n"><%= stats.users %></div><div class="stat-l">مستخدم رفع نشط</div></div>
 </div>
 
 <%- include('../partials/foot') %>

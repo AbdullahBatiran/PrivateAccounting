@@ -84,6 +84,13 @@ function filterLabel(f) {
   return [f.year, f.month ? MONTHS_AR[f.month - 1] : '', f.status ? STATUS[f.status] : ''].filter(Boolean).join(' - ');
 }
 
+/** إجمالي الإيرادات والعائد المالي من التطوع لسنة، بنفس حساب ورقتي التقرير (السطور بلا تاريخ تُحسب كما تظهر هناك) */
+export function yearIncomeTotals(year) {
+  const sum = (table, col) => q.get(`SELECT COALESCE(SUM(${col}), 0) AS n FROM ${table}
+    WHERE deleted_at IS NULL AND (date IS NULL OR date = '' OR date LIKE ?)`, `${year}-%`).n;
+  return { revenue: sum(TABLE.revenue, 'amount'), volunteer: sum(TABLE.volunteer, 'financial_return') };
+}
+
 /** سطور ورقة يدوية لسنة/شهر (السطور بلا تاريخ تظهر دائماً حتى يُكتب تاريخها) */
 function manualRows(entity, f) {
   const rows = q.all(`SELECT * FROM ${TABLE[entity]} WHERE deleted_at IS NULL ORDER BY COALESCE(date, '9999'), id`);

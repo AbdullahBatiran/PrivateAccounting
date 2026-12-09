@@ -316,6 +316,10 @@ test('الإيرادات والخدمات التطوعية: إضافة وتعد�
   await upd('volunteer', vol, 'hours', '120');
   await upd('volunteer', vol, 'date', `${YEAR}-06-30`);
   await upd('volunteer', vol, 'department', 'قسم المالية');
+  // لوحة المتابعة: إجمالي الإيرادات والعائد المالي من التطوع لنفس السنة
+  r = await admin.get(`/admin?year=${YEAR}`);
+  assert.match(r.text, /50,000\.00<\/div><div class="stat-l">إجمالي الإيرادات/);
+  assert.match(r.text, /12,000\.00<\/div><div class="stat-l">إجمالي العائد المالي من التطوع/);
 
   r = await admin.get(`/admin/report/export.xlsx?year=${YEAR}`);
   const wb = XLSX.read(r.buf, { type: 'buffer' });
