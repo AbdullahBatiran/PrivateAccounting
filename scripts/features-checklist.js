@@ -30,7 +30,7 @@ const wb = new RichBook({ defaultFont: { name: 'Arial', sz: 11 } });
 
 // ملخص النتائج
 const sum = wb.sheet('الملخص', { rtl: true, gridlines: false, cols: [2, 40, 12, 12, 12, 12], fitWidth: true });
-sum.cell('B2', 'قائمة مراجعة ميزات «القسم المالي» عند استلام النظام', { font: { b: true, sz: 14, color: PURPLE } });
+sum.cell('B2', 'قائمة ميزات نظام «القسم المالي»', { font: { b: true, sz: 14, color: PURPLE } });
 sum.cell('B3', 'في ورقة «البنود» اكتبي في عمود النتيجة: ✓ تعمل، ✗ لا تعمل، ~ تغيّرت بموافقة. والملخص يتحدث تلقائياً.', { font: { sz: 10, color: '595959' } });
 ['القسم', 'عدد البنود', '✓ تعمل', '✗ لا تعمل', 'لم تُراجع'].forEach((t, i) => sum.cell([5, 1 + i], t, head));
 const sections = [...new Set(items.map((x) => x.section))];
