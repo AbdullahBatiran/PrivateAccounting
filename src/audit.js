@@ -82,6 +82,7 @@ export const ACTION_LABELS = {
   membership_update: 'تعديل سند اشتراك عضوية',
   membership_delete: 'حذف سند اشتراك عضوية',
   membership_settings: 'إعدادات سندات العضوية',
+  project_revenue: 'إيرادات المشاريع (متاجر، مؤسسات مانحة، منصة إحسان)',
   payment_order_create: 'كتابة أمر صرف',
   payment_order_update: 'تعديل أمر صرف',
   payment_order_delete: 'حذف أمر صرف',

@@ -80,7 +80,7 @@
 </div>
 
 <% pay.invoices.forEach(function (inv) { const info = data.invoices.find(function (x) { return x.id === inv.id; }) || {}; %>
-<div class="card" id="inv-<%= inv.id %>" data-collapsible>
+<div class="card" id="inv-<%= inv.id %>" data-collapsible data-collapsed>
   <h2><%- icon('file') %> فاتورة رقم <%= inv.no || '؟' %> <span class="muted small">— <%= inv.type || 'بدون نوع' %> — <%= inv.date %> — الإجمالي <%= fmtAmount(inv.total) %></span>
     <% if (info.linesCount && !info.subDiff && !info.totalDiff) { %><span class="tag tag-green">البنود = الفاتورة</span><% } else { %><span class="tag tag-yellow">تحتاج مراجعة</span><% } %>
   </h2>
@@ -173,31 +173,7 @@
 
 <% if (data.rows.length) { %>
 <div class="card" data-collapsible>
-  <h2><%- icon('eye') %> معاينة البيان</h2>
-  <div class="table-scroll"><table class="table">
-    <thead><tr><th>م</th><th>المدينة</th><th>الفئة</th><th>عدد الموظفات</th><th>المبلغ قبل الضريبة</th><th>ضريبة القيمة المضافة 15%</th><th>الإجمالي شامل الضريبة</th><th>رقم الفاتورة</th><th>ملاحظات</th></tr></thead>
-    <tbody>
-    <% data.rows.forEach(function (r) { %>
-      <tr><td><%= r.seq %></td><td><%= r.city %></td><td><%= r.catLabel %></td><td><%= r.qty %></td><td><%= fmtAmount(r.amount) %></td><td><%= fmtAmount(r.vat) %></td><td><%= fmtAmount(r.total) %></td><td><%= r.invoiceNo %></td><td class="small"><%= r.note %></td></tr>
-    <% }) %>
-      <tr><td colspan="3"><b>الإجمالي</b></td><td><b><%= T.table.qty %></b></td><td><b><%= fmtAmount(T.table.amount) %></b></td><td><b><%= fmtAmount(T.table.vat) %></b></td><td><b><%= fmtAmount(T.table.total) %></b></td><td colspan="2"></td></tr>
-    </tbody>
-  </table></div>
-
-  <h3>ملخص الفواتير (كما وردت في الفواتير)</h3>
-  <div class="table-scroll"><table class="table">
-    <thead><tr><th>م</th><th>رقم الفاتورة</th><th>تاريخ الفاتورة</th><th>المبلغ قبل الضريبة</th><th>ضريبة القيمة المضافة 15%</th><th>الإجمالي النهائي</th><th>طريقة السداد</th><th>نوع الفاتورة</th></tr></thead>
-    <tbody>
-    <% data.invoices.forEach(function (i, k) { %>
-      <tr><td><%= k + 1 %></td><td><%= i.no %></td><td><%= i.date %></td><td><%= fmtAmount(i.subtotal) %></td><td><%= fmtAmount(i.vat) %></td><td><%= fmtAmount(i.total) %></td><td><%= i.terms %></td><td><%= i.type %></td></tr>
-    <% }) %>
-      <tr><td colspan="3"><b>إجمالي الفواتير المدفوعة عن الشهر</b></td><td><b><%= fmtAmount(T.invoices.subtotal) %></b></td><td><b><%= fmtAmount(T.invoices.vat) %></b></td><td><b><%= fmtAmount(T.invoices.total) %></b></td><td colspan="2">ريال سعودي</td></tr>
-      <tr class="muted small"><td colspan="3">المطابقة: مجموع جدول المدن (بدون فلتر)</td><td><%= fmtAmount(T.table.amount) %></td><td><%= fmtAmount(T.table.vat) %></td><td><%= fmtAmount(T.table.total) %></td><td colspan="2">
-        <% if (data.match) { %><span class="tag tag-green">مطابق لإجمالي الفواتير</span><% } else { %><span class="tag tag-red">فرق: <%= fmtAmount(T.table.total - T.invoices.total) %> ريال</span><% } %></td></tr>
-    </tbody>
-  </table></div>
-
-  <h3>إجمالي المدفوع لكل مدينة (جميع الفئات، بترتيب ثابت للمدن)</h3>
+  <h2><%- icon('eye') %> إجمالي المدفوع لكل مدينة (جميع الفئات، بترتيب ثابت للمدن)</h2>
   <div class="table-scroll"><table class="table">
     <thead><tr><th>م</th><th>المدينة</th><th>الفئات المشمولة</th><th>عدد الموظفات</th><th>قبل الضريبة</th><th>الضريبة</th><th>الإجمالي</th><th>النسبة من الإجمالي</th></tr></thead>
     <tbody>

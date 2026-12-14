@@ -25,6 +25,7 @@ const PAGES = [
   [/^\/admin\/trash/, 'المحذوفات'],
   [/^\/admin\/browse|^\/submissions|^\/files/, 'تصفح الملفات'],
   [/^\/membership/, 'سندات اشتراك العضوية'],
+  [/^\/admin\/project-revenue/, 'إيرادات المشاريع'],
   [/^\/payment-orders/, 'أمر الصرف'],
   [/^\/upload/, 'رفع الملفات'],
   [/^\/my/, 'السجل'],

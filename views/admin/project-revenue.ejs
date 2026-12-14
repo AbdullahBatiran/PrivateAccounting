@@ -1,0 +1,117 @@
+<%- include('../partials/head', { wide: true }) %>
+<%
+  const qLabel = quarter === 'all' ? 'السنة كاملة' : QUARTERS.find(function (x) { return x.key === quarter; }).label;
+  const ctxHidden = '<input type="hidden" name="_csrf" value="' + csrf + '"><input type="hidden" name="tab" value="' + tab + '"><input type="hidden" name="year" value="' + year + '"><input type="hidden" name="quarter" value="' + quarter + '">';
+  const amountLabel = tab === 'donors' ? 'مبلغ الدعم' : 'المبلغ';
+  const dmy = function (d) { return String(d || '').split('-').reverse().join('/'); };
+%>
+<div class="page-head">
+  <h1><%- icon('chart') %> إيرادات المشاريع — <%= SECTIONS[tab].label %></h1>
+  <form method="get" action="/admin/project-revenue" class="inline period-pick">
+    <input type="hidden" name="tab" value="<%= tab %>">
+    <select name="quarter" data-autosubmit aria-label="الربع">
+      <% QUARTERS.forEach(function (x) { %><option value="<%= x.key %>" <%= x.key === quarter ? 'selected' : '' %>><%= x.label %></option><% }) %>
+      <option value="all" <%= quarter === 'all' ? 'selected' : '' %>>السنة كاملة</option>
+    </select>
+    <select name="year" data-autosubmit aria-label="السنة"><% years.forEach(function (y) { %><option value="<%= y %>" <%= y === year ? 'selected' : '' %>><%= y %></option><% }) %></select>
+    <noscript><button class="btn btn-sm btn-ghost">عرض</button></noscript>
+  </form>
+</div>
+
+<div class="row-form pr-tabs">
+  <% TABS.forEach(function (t) { %><a class="btn btn-sm <%= t === tab ? 'btn-primary' : 'btn-ghost' %>" href="<%= url({ tab: t, year: year, quarter: quarter }) %>"><%= SECTIONS[t].label %> — <%= fmtAmount(totals[t]) %></a><% }) %>
+</div>
+
+<div class="stats">
+  <div class="stat ok"><div class="stat-n"><%= fmtAmount(totals[tab]) %></div><div class="stat-l">إجمالي <%= SECTIONS[tab].label %> — <%= qLabel %> <%= year %></div></div>
+  <div class="stat"><div class="stat-n"><%= fmtAmount(totals.all) %></div><div class="stat-l">إجمالي إيرادات المشاريع (الصفحات الثلاث)</div></div>
+</div>
+
+<%# جدول سطور مع تعديل مباشر؛ files: إظهار عمود الفواتير %>
+<% const entryTable = function (rows, files, emptyText) { %>
+  <div class="table-scroll"><table class="table pr-table">
+    <thead><tr><th>#</th><th>المشروع</th><th><%= amountLabel %></th><th>التاريخ</th><% if (files) { %><th>الفواتير المرفقة</th><% } %><th></th></tr></thead>
+    <tbody>
+    <% rows.forEach(function (r, i) { const fid = 'e-' + r.id; %>
+      <tr>
+        <td><%= i + 1 %></td>
+        <td><input name="project" form="<%= fid %>" value="<%= r.project %>" required aria-label="المشروع"></td>
+        <td><input name="amount" form="<%= fid %>" value="<%= r.amount %>" inputmode="decimal" dir="ltr" required aria-label="المبلغ" class="pr-amount"></td>
+        <td><input name="date" form="<%= fid %>" value="<%= dmy(r.date) %>" placeholder="يوم/شهر/سنة" inputmode="numeric" required aria-label="التاريخ (يوم/شهر/سنة)" class="pr-date"></td>
+        <% if (files) { %><td class="pr-files">
+          <% r.files.forEach(function (f) { %>
+            <div class="pr-file"><a href="/admin/project-revenue/file/<%= f.id %>" target="_blank" rel="noopener"><%- icon(/pdf/.test(f.mime) ? 'pdf' : 'image') %> <%= f.name %></a>
+              <form method="post" action="/admin/project-revenue/file/<%= f.id %>/delete" class="inline" data-confirm="حذف الفاتورة «<%= f.name %>»؟"><%- ctxHidden %><button class="btn-icon" type="submit" title="حذف الفاتورة" aria-label="حذف الفاتورة"><%- icon('x') %></button></form></div>
+          <% }) %>
+          <% if (!r.files.length) { %><span class="tag tag-yellow small">بلا فاتورة</span><% } %>
+          <form method="post" action="/admin/project-revenue/entry/<%= r.id %>/files" enctype="multipart/form-data" class="pr-attach"><%- ctxHidden %>
+            <input type="file" name="files" multiple accept=".pdf,.jpg,.jpeg,.png,.webp,.heic" aria-label="إرفاق فواتير" required>
+            <button class="btn btn-sm btn-ghost" type="submit"><%- icon('upload') %> إرفاق</button>
+          </form>
+        </td><% } %>
+        <td class="nowrap">
+          <form method="post" action="/admin/project-revenue/entry/<%= r.id %>" id="<%= fid %>" class="inline"><%- ctxHidden %><button class="btn btn-sm btn-ghost" type="submit" title="حفظ التعديل"><%- icon('check') %></button></form>
+          <form method="post" action="/admin/project-revenue/entry/<%= r.id %>/delete" class="inline" data-confirm="حذف مشروع «<%= r.project %>»<%= files && r.files.length ? ' وفواتيره المرفقة' : '' %>؟"><%- ctxHidden %><button class="btn btn-sm btn-ghost" type="submit" title="حذف"><%- icon('trash') %></button></form>
+        </td>
+      </tr>
+    <% }) %>
+    <% if (!rows.length) { %><tr><td colspan="<%= files ? 6 : 5 %>" class="muted"><%= emptyText %></td></tr><% } %>
+    </tbody>
+  </table></div>
+<% } %>
+<% const addForm = function (extra, files) { %>
+  <form method="post" action="/admin/project-revenue/entry" <%- files ? 'enctype="multipart/form-data"' : '' %> class="row-form pr-add"><%- ctxHidden %><%- extra %>
+    <input name="project" placeholder="اسم المشروع" required aria-label="اسم المشروع">
+    <input name="amount" placeholder="<%= amountLabel %>" inputmode="decimal" dir="ltr" required aria-label="المبلغ">
+    <input name="date" placeholder="يوم/شهر/سنة" inputmode="numeric" required aria-label="التاريخ (يوم/شهر/سنة)" class="pr-date">
+    <% if (files) { %><label class="pr-filepick"><span class="small muted">الفواتير المرفقة</span><input type="file" name="files" multiple accept=".pdf,.jpg,.jpeg,.png,.webp,.heic"></label><% } %>
+    <button class="btn btn-sm btn-primary" type="submit"><%- icon('plus') %> إضافة مشروع</button>
+  </form>
+<% } %>
+
+<% if (tab === 'stores') { %>
+<p class="muted small">لكل متجر مشاريعه: اكتبي اسم المشروع يدوياً، ثم المبلغ الذي دخل له، وتاريخه. الصفحة تعرض <b><%= qLabel %> <%= year %></b>، وغيّري الربع من الأعلى.</p>
+<% stores.forEach(function (s) { %>
+<div class="card" id="store-<%= s.key %>" data-collapsible>
+  <h2><%- icon('box') %> <%= s.label %> — <%= fmtAmount(s.total) %> <span class="muted small">(<%= s.rows.length %> مشروع)</span></h2>
+  <% entryTable(s.rows, false, 'لا توجد مشاريع لهذا المتجر في ' + qLabel + ' ' + year + '.') %>
+  <% addForm('<input type="hidden" name="store" value="' + s.key + '">', false) %>
+</div>
+<% }) %>
+
+<% } else if (tab === 'donors') { %>
+<div class="card">
+  <h2><%- icon('plus') %> إضافة مؤسسة مانحة</h2>
+  <form method="post" action="/admin/project-revenue/donor" class="row-form"><%- ctxHidden %>
+    <input name="name" placeholder="اسم المؤسسة المانحة الجديدة" required aria-label="اسم المؤسسة">
+    <button class="btn btn-sm btn-primary" type="submit"><%- icon('plus') %> إضافة</button>
+  </form>
+  <p class="muted small">أمام كل مؤسسة: اسم المشروع، ومبلغ الدعم، والتاريخ، والفواتير المرفقة التي تغطي مبلغ الدعم. المؤسسات التي لها مشاريع في <%= qLabel %> <%= year %> تظهر مفتوحة، والباقي مطوي.</p>
+</div>
+<% donors.forEach(function (d) { %>
+<div class="card" id="donor-<%= d.id %>" data-collapsible <%= d.rows.length ? '' : 'data-collapsed' %>>
+  <h2><%- icon('users') %> <%= d.name %> — <%= fmtAmount(d.total) %> <span class="muted small">(<%= d.rows.length %> مشروع)</span></h2>
+  <% entryTable(d.rows, true, 'لا توجد مشاريع لهذه المؤسسة في ' + qLabel + ' ' + year + '.') %>
+  <% addForm('<input type="hidden" name="donor_id" value="' + d.id + '">', true) %>
+  <details>
+    <summary class="small">تعديل اسم المؤسسة أو حذفها</summary>
+    <form method="post" action="/admin/project-revenue/donor/<%= d.id %>" class="row-form"><%- ctxHidden %>
+      <input name="name" value="<%= d.name %>" required aria-label="اسم المؤسسة">
+      <button class="btn btn-sm btn-primary" type="submit"><%- icon('check') %> حفظ الاسم</button>
+    </form>
+    <form method="post" action="/admin/project-revenue/donor/<%= d.id %>/delete" class="inline" data-confirm="حذف «<%= d.name %>» من قائمة المؤسسات المانحة؟"><%- ctxHidden %>
+      <button class="btn btn-sm btn-ghost" type="submit"><%- icon('trash') %> حذف المؤسسة من القائمة</button>
+    </form>
+  </details>
+</div>
+<% }) %>
+
+<% } else { %>
+<div class="card" id="ihsan">
+  <h2><%- icon('excel') %> منصة إحسان — المشاريع المقبولة — <%= fmtAmount(totals.ihsan) %></h2>
+  <p class="muted small">اكتبي اسم كل مشروع انقبل في منصة إحسان، ومبلغه، وتاريخه، وأرفقي الفواتير.</p>
+  <% entryTable(rows, true, 'لا توجد مشاريع في ' + qLabel + ' ' + year + '.') %>
+  <% addForm('', true) %>
+</div>
+<% } %>
+<%- include('../partials/foot') %>

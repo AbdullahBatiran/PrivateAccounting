@@ -23,6 +23,7 @@ import { router as assetsRouter } from './src/routes/assets.js';
 import { router as statementsRouter } from './src/routes/statements.js';
 import { router as membershipRouter } from './src/routes/membership.js';
 import { router as paymentOrdersRouter } from './src/routes/paymentOrders.js';
+import { router as projectRevenueRouter } from './src/routes/projectRevenue.js';
 import { userNotices } from './src/notices.js';
 import { resumeQueue as resumeInvoiceReads } from './src/invoices.js';
 import { fmtQty } from './src/inventory.js';
@@ -116,6 +117,7 @@ export function createApp() {
   app.use(statementsRouter);
   app.use(membershipRouter);
   app.use(paymentOrdersRouter);
+  app.use(projectRevenueRouter);
   app.use(submissionsRouter);
   app.use(uploadsRouter);
 

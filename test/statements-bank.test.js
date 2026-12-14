@@ -345,14 +345,12 @@ test('صفحة التسويات البنكية: الرفع، النسخ، الق
   assert.match(r.text, /استُبدل الملف السابق/);
   assert.equal(fs.existsSync(path.join(dataDir, 'backups', 'desktop-replaced')), true);
 
-  // نسخة أحدث من قيود → ما تم تصحيحه وما بقي والتغييرات
+  // نسخة أحدث من قيود تُعتمد
   r = await req('POST', '/admin/statements/bank/upload', form({ period: P }, [{ field: 'qoyod', data: qoyodBook(V2), name: `Account statement_تجريبي_Mar-${YEAR} (1).xlsx` }]));
   r = await req('GET', `/admin/statements/bank?period=${P}`);
   assert.match(r.text, /نسخة أحدث/);
-  assert.match(r.text, /ما بقي تصحيحه \(1\)/);
-  assert.match(r.text, /ما تم تصحيحه \(5\)/);
-  assert.match(r.text, /حُذف/);
-  assert.match(r.text, /أُضيف/);
+  // بطاقتا «مقارنة بالنسخة السابقة» و«ملاحظات إضافية» أُزيلتا من الصفحة بطلب المشرفة
+  assert.doesNotMatch(r.text, /ما بقي تصحيحه|مقارنة بالنسخة السابقة|ملاحظات إضافية|اختلافات لا تغيّر الإجمالي/);
 });
 
 test('التسويات البنكية تتحدث عند كل المشرفات: البصمة تتغير مع كل رفع وحذف وتصنيف', async () => {
