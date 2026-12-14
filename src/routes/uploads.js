@@ -177,7 +177,7 @@ router.post('/upload', (req, res) => {
     entries.forEach((e, i) => {
       e.files = e.idx.map((k) => stored[k]);
       e.dups = findDuplicates({ payee: e.payee, amount: e.amount, expenseDate: e.expenseDate, hashes: e.files.map((s) => s.sha256) });
-      const msg = duplicateMessage(e.dups, { isAdmin: req.user.isAdmin, label: e.label });
+      const msg = duplicateMessage(e.dups, { isAdmin: req.user.isAdmin, label: e.label, userId: req.user.id });
       if (msg) dupMsgs.push(msg);
       const twin = entries.slice(0, i).find((o) => (normName(o.payee) === normName(e.payee) && Math.abs(o.amount - e.amount) < 0.005 && o.expenseDate === e.expenseDate)
         || o.files.some((s) => e.files.some((t) => t.sha256 === s.sha256)));
@@ -259,7 +259,7 @@ router.post('/upload/extract', (req, res) => {
       // تنبيه مبكر: نفس الملف أو نفس الاسم والمبلغ والتاريخ سبق رفعه
       const hash = crypto.createHash('sha256').update(fs.readFileSync(req.file.path)).digest('hex');
       const dups = findDuplicates({ payee: fields.payee, amount: fields.amount, expenseDate: fields.expense_date, hashes: [hash] });
-      const duplicate = duplicateMessage(dups, { isAdmin: req.user.isAdmin }) || null;
+      const duplicate = duplicateMessage(dups, { isAdmin: req.user.isAdmin, userId: req.user.id }) || null;
       res.json({ ok: true, fields, found: Object.keys(fields).length, message: reason ? messages[reason] : null, duplicate });
     } finally {
       cleanupTemp(tmp);

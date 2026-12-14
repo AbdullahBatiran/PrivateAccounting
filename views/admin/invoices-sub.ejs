@@ -17,7 +17,8 @@
   </div>
 </div>
 
-<% if (!keyOk) { %><div class="alert alert-warn"><%- icon('key') %><span>القراءة متوقفة: ضعي مفتاح Claude في ملف <code>.env</code> باسم <code dir="ltr">ANTHROPIC_API_KEY</code> ثم أعيدي تشغيل النظام.</span></div><% } %>
+<% if (!hasKey) { %><div class="alert alert-warn"><%- icon('key') %><span>القراءة متوقفة: ضعي مفتاح Claude في ملف <code>.env</code> باسم <code dir="ltr">ANTHROPIC_API_KEY</code> ثم أعيدي تشغيل النظام.</span></div>
+<% } else if (!keyOk) { %><div class="alert alert-warn"><%- icon('lock') %><span>القراءة بالذكاء الاصطناعي متوقفة حتى توافق المشرفة على إشعار الخصوصية في <a href="/admin/vat#auto-read">تقارير الضريبة الربعية</a>.</span></div><% } %>
 <% if (busy) { %><div class="alert alert-info"><%- icon('history') %><span>جارٍ قراءة <%= sheet.pending %> ملف… الصفحة تتحدث تلقائياً كل 10 ثوانٍ.</span></div><% } %>
 
 <div class="stats">

@@ -87,7 +87,10 @@ export function cachedAccounts() {
   return { list: c.list || [], inventories: c.inventories || [], projects: c.projects || [], at: c.at || null };
 }
 
-export class QoyodError extends Error {}
+/** ambiguous = لا نعرف هل نُفّذ الطلب في قيود (انقطاع أو مهلة أو خطأ خادم أثناء إنشاء/تعديل) */
+export class QoyodError extends Error {
+  constructor(message, { ambiguous = false } = {}) { super(message); this.ambiguous = ambiguous; }
+}
 
 async function call(method, path, body, { allow404 = false } = {}) {
   const key = (process.env.QOYOD_API_KEY || '').trim();
@@ -101,15 +104,16 @@ async function call(method, path, body, { allow404 = false } = {}) {
       signal: AbortSignal.timeout(20000),
     });
   } catch (e) {
-    throw new QoyodError(e.name === 'TimeoutError' ? 'قيود لم يرد خلال 20 ثانية' : 'تعذّر الاتصال ببرنامج قيود (تأكدي من الإنترنت)');
+    throw new QoyodError(e.name === 'TimeoutError' ? 'قيود لم يرد خلال 20 ثانية' : 'تعذّر الاتصال ببرنامج قيود (تأكدي من الإنترنت)', { ambiguous: method !== 'GET' });
   }
-  const text = await res.text();
+  let text;
+  try { text = await res.text(); } catch { throw new QoyodError('انقطع الاتصال أثناء رد قيود', { ambiguous: method !== 'GET' }); }
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch { /* ليس JSON */ }
   if (allow404 && res.status === 404) return null;
   if (!res.ok) {
     if (res.status === 401 || res.status === 403) throw new QoyodError('قيود رفض المفتاح: تأكدي من نسخه كاملاً، أو أنشئي مفتاحاً جديداً');
-    throw new QoyodError(`قيود رفض الطلب (${res.status}): ${errorText(data) || text.slice(0, 200) || 'بدون تفاصيل'}`);
+    throw new QoyodError(`قيود رفض الطلب (${res.status}): ${errorText(data) || text.slice(0, 200) || 'بدون تفاصيل'}`, { ambiguous: method !== 'GET' && res.status >= 500 });
   }
   return data;
 }
@@ -217,13 +221,43 @@ const r2 = (n) => Math.round(Number(n) * 100) / 100;
  * ينشئ القيد في قيود. lines = [{ account, debit, credit, inventory, project, comment }]
  * الموقع والمشروع لكل بند على حدة.
  */
-export async function createJournalEntry({ date, description, lines }) {
+export async function createJournalEntry({ date, description, lines, onCreated }) {
   const data = await call('POST', '/journal_entries', entryBody({ date, description, lines }));
   const entry = data?.journal_entry || data;
   const id = entry?.id ?? null;
-  if (id == null) throw new QoyodError('قيود لم يُرجع رقم القيد');
+  if (id == null) throw new QoyodError('قيود لم يُرجع رقم القيد', { ambiguous: true });
+  const reference = String(entry.reference || entry.number || id);
+  onCreated?.(id, reference); // يُحفظ رقم القيد فوراً قبل أي خطوة أخرى
   const { warnings } = await verifyEntry(id, lines);
-  return { id, reference: String(entry.reference || entry.number || id), warnings };
+  return { id, reference, warnings };
+}
+
+/**
+ * يبحث في قيود عن قيد أُنشئ في محاولة سابقة انقطع اتصالها: نفس التاريخ والوصف ومجموع المدين،
+ * وغير مربوط بعملية أخرى. يُرجع { id, reference } أو null (تأكدنا أنه غير موجود).
+ * يرمي QoyodError إن تعذّر التأكد، فلا يُنشأ قيد جديد قد يتكرر.
+ */
+export async function findPostedEntry({ date, description, total, exclude = new Set() }) {
+  const cands = [];
+  for (let page = 1; page <= 200; page++) {
+    const d = await call('GET', page === 1 ? '/journal_entries' : `/journal_entries?page=${page}`);
+    for (const e of d?.journal_entries || []) {
+      if (exclude.has(String(e.id))) continue;
+      if (e.date != null && e.date !== date) continue;
+      if (e.description != null && String(e.description).trim() !== String(description).trim()) continue;
+      cands.push(e);
+    }
+    const p = d?.pagination;
+    if (!p || page >= (p.totalPages || p.total_pages || 1)) break;
+  }
+  if (cands.length > 40) throw new QoyodError('تعذّر التأكد من قيود (قيود كثيرة متشابهة). راجعي القيود في قيود يدوياً قبل الإرسال مرة أخرى.');
+  for (const c of cands) {
+    const e = await getJournalEntry(c.id);
+    if (!e || e.date !== date || e.description.trim() !== String(description).trim()) continue;
+    if (r2(e.lines.reduce((s, l) => s + l.debit, 0)) !== r2(total)) continue;
+    return { id: e.id, reference: String(c.reference || c.number || e.id) };
+  }
+  return null;
 }
 
 /** جسم الطلب لقيود: البنود المدينة والدائنة، والموقع والمشروع لكل بند */

@@ -1,6 +1,6 @@
 {$DOMAIN} {
 	request_body {
-		max_size 600MB
+		max_size 300MB
 	}
 	reverse_proxy app:3000
 }

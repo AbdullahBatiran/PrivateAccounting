@@ -12,7 +12,7 @@ import { getSubmission } from '../queries.js';
 import { branchKind } from '../expenses.js';
 import { toInt, str, fmtDateTime, fmtPeriod, fmtAmount, currentPeriod } from '../util.js';
 import {
-  hasKey, autoReadOn, setAutoRead, queueSubmission, custodySheet, vatQuarter, nonTaxAlerts, ackNonTax, unreadFiles,
+  hasKey, aiReady, aiConsent, setAiConsent, autoReadOn, setAutoRead, queueSubmission, custodySheet, vatQuarter, nonTaxAlerts, ackNonTax, unreadFiles,
   parseReadingXlsx, saveImportedRead, readsForSubmission, KIND_LABELS, QUARTER_NAMES, quarterOf, READ_KINDS, alertsCount, invalidateAlerts,
 } from '../invoices.js';
 import { cleanItems, SCAN_LABELS } from '../invoiceReader.js';
@@ -29,10 +29,12 @@ const subOr404 = (req, res) => {
   return sub;
 };
 
+const aiBlocked = () => (hasKey() ? 'القراءة بالذكاء الاصطناعي متوقفة حتى توافق المشرفة على إشعار الخصوصية من صفحة تقارير الضريبة الربعية' : 'قراءة الفواتير تحتاج مفتاح Claude (ANTHROPIC_API_KEY) في ملف .env');
+
 // ---------- قراءة فواتير إرسال (العهدة / المشتريات) ----------
 router.post('/admin/invoices/submission/:id/read', (req, res) => {
   const sub = subOr404(req, res); if (!sub) return;
-  if (!hasKey()) { flash(req, 'error', 'قراءة الفواتير تحتاج مفتاح Claude (ANTHROPIC_API_KEY) في ملف .env'); return res.redirect(`/submissions/${sub.id}`); }
+  if (!aiReady()) { flash(req, 'error', aiBlocked()); return res.redirect(`/submissions/${sub.id}`); }
   const n = queueSubmission(sub.id, req.user.id, { force: req.body.again === '1' });
   if (n) audit(req, { action: 'invoice_read', entityType: 'submission', entityId: sub.id, submissionId: sub.id, summary: `قراءة فواتير الإرسال #${sub.id} (${n} ملف)` });
   flash(req, 'success', n ? `بدأت قراءة ${n} ملف. تأخذ القراءة دقيقة أو أكثر حسب عدد الصفحات.` : 'الملفات مقروءة من قبل');
@@ -44,7 +46,7 @@ router.get('/admin/invoices/submission/:id', (req, res) => {
   const sheet = custodySheet(sub);
   res.render('admin/invoices-sub', {
     title: `فواتير الإرسال #${sub.id}`, sub, sheet, kind: branchKind({ id: sub.branch_id, name: sub.branch_name, city_id: sub.city_id, city_name: sub.city_name }),
-    KIND_LABELS, SCAN_LABELS, keyOk: hasKey(), fmtAmount, fmtDateTime, fmtPeriod, nonTaxReason,
+    KIND_LABELS, SCAN_LABELS, keyOk: aiReady(), hasKey: hasKey(), fmtAmount, fmtDateTime, fmtPeriod, nonTaxReason,
   });
 });
 
@@ -154,7 +156,7 @@ router.get('/admin/vat', (req, res) => {
   const alerts = nonTaxAlerts();
   const unread = unreadFiles();
   res.render('admin/vat', {
-    title: 'تقارير الضريبة الربعية', vatTpl: vatTemplate(), year, quarter, data, alerts, unread, QUARTER_NAMES, keyOk: hasKey(), autoRead: autoReadOn(),
+    title: 'تقارير الضريبة الربعية', vatTpl: vatTemplate(), year, quarter, data, alerts, unread, QUARTER_NAMES, keyOk: aiReady(), hasKey: hasKey(), consent: aiConsent(), autoRead: autoReadOn(),
     fmtAmount, nonTaxReason, years: vatYears(year),
   });
 });
@@ -207,7 +209,7 @@ router.post('/admin/vat/ack/:readId', (req, res) => {
 });
 
 router.post('/admin/vat/read-all', (req, res) => {
-  if (!hasKey()) { flash(req, 'error', 'قراءة الفواتير تحتاج مفتاح Claude في ملف .env'); return res.redirect('/admin/vat'); }
+  if (!aiReady()) { flash(req, 'error', aiBlocked()); return res.redirect('/admin/vat'); }
   const subs = [...new Set(unreadFiles().map((f) => f.submission_id))];
   let n = 0;
   for (const id of subs) n += queueSubmission(id, req.user.id, { force: true });
@@ -216,7 +218,24 @@ router.post('/admin/vat/read-all', (req, res) => {
   res.redirect('/admin/vat');
 });
 
+// الموافقة على القراءة بالذكاء الاصطناعي (أو سحبها)
+router.post('/admin/vat/ai-consent', (req, res) => {
+  if (req.body.on === '1') {
+    if (req.body.ack !== '1') { flash(req, 'error', 'ضعي علامة الإقرار بإشعار الخصوصية أولاً'); return res.redirect('/admin/vat#auto-read'); }
+    setAiConsent(req.user);
+    if (req.body.auto === '1') setAutoRead(true);
+    audit(req, { action: 'invoice_settings', summary: `الموافقة على قراءة الفواتير بالذكاء الاصطناعي (إرسالها لخدمة Anthropic) والإقرار بإشعار الخصوصية${req.body.auto === '1' ? '، مع تشغيل القراءة التلقائية' : ''}` });
+    flash(req, 'success', 'فُعّلت القراءة بالذكاء الاصطناعي');
+  } else {
+    const n = setAiConsent(null);
+    audit(req, { action: 'invoice_settings', summary: `سحب الموافقة على قراءة الفواتير بالذكاء الاصطناعي${n ? ` وإلغاء ${n} ملف كان ينتظر القراءة` : ''}` });
+    flash(req, 'success', 'أُوقفت القراءة بالذكاء الاصطناعي، ولن يُرسل أي ملف');
+  }
+  res.redirect('/admin/vat#auto-read');
+});
+
 router.post('/admin/vat/auto', (req, res) => {
+  if (req.body.on === '1' && !aiReady()) { flash(req, 'error', aiBlocked()); return res.redirect('/admin/vat#auto-read'); }
   setAutoRead(req.body.on === '1');
   audit(req, { action: 'invoice_settings', summary: req.body.on === '1' ? 'تشغيل القراءة التلقائية للفواتير' : 'إيقاف القراءة التلقائية للفواتير' });
   res.redirect('/admin/vat');

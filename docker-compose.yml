@@ -5,6 +5,8 @@ services:
   app:
     build: .
     restart: unless-stopped
+    # المفاتيح (قيود، Claude…) من .env على الخادم وقت التشغيل، ولا تدخل في صورة Docker
+    env_file: .env
     environment:
       PORT: "3000"
       TRUST_PROXY: "true"

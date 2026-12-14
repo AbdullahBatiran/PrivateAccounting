@@ -3,7 +3,7 @@ import path from 'node:path';
 import { config } from './src/config.js';
 import './src/db.js';
 import { cookieParser, loadSession, csrfProtect, cleanupSessions, flash } from './src/auth.js';
-import { cleanupTmpDir } from './src/files.js';
+import { cleanupTmpDir, uploadGuard } from './src/files.js';
 import { viewHelpers } from './src/util.js';
 import { icon } from './src/icons.js';
 import { ACTION_LABELS } from './src/audit.js';
@@ -29,6 +29,7 @@ import { resumeQueue as resumeInvoiceReads } from './src/invoices.js';
 import { fmtQty } from './src/inventory.js';
 import { scheduleBackups } from './src/backup.js';
 import { errorReport } from './src/errorInfo.js';
+import { secureDataFiles } from './src/hardening.js';
 
 export function createApp() {
   const app = express();
@@ -102,6 +103,7 @@ export function createApp() {
     next();
   });
   app.use(csrfProtect);
+  app.use(uploadGuard);
 
   app.use(authRouter);
   app.use(adminRouter);
@@ -147,6 +149,7 @@ export function createApp() {
 }
 
 if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith('server.js')) {
+  for (const w of secureDataFiles()) console.warn(`[تحذير أمني] ${w}`);
   initSetupCode();
   cleanupSessions();
   cleanupTmpDir();

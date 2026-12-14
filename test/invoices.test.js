@@ -104,6 +104,17 @@ test('الفاتورة الضريبية: اسم الجمعية ورقمها ال
 test('رفع عهدة: تُقرأ فواتيرها تلقائياً، وصفحة الفرز والإكسل', async () => {
   await admin.get('/setup');
   await admin.post('/setup', { code: authMod.setupCode, full_name: 'المشرفة', username: 'admin', password: 'Admin12345', password2: 'Admin12345' });
+  // القراءة بالذكاء الاصطناعي متوقفة حتى موافقة المشرفة على إشعار الخصوصية
+  let v = await admin.get('/admin/vat');
+  assert.match(v.text, /إشعار الخصوصية/);
+  assert.match(v.text, /تفعيل القراءة بالذكاء الاصطناعي/);
+  await admin.post('/admin/vat/ai-consent', { on: '1', auto: '1' }); // بلا إقرار: يُرفض
+  assert.equal(db.prepare("SELECT value FROM settings WHERE key = 'ai_read_consent'").get(), undefined);
+  await admin.get('/admin/vat');
+  await admin.post('/admin/vat/ai-consent', { on: '1', ack: '1', auto: '1' });
+  v = await admin.get('/admin/vat');
+  assert.match(v.text, /مفعّلة بموافقة <b>المشرفة<\/b>/);
+  assert.match(v.text, /القراءة التلقائية لكل رفع جديد: <b>تعمل<\/b>/);
   await admin.get('/admin/settings');
   await admin.post('/admin/cities', { name: 'دار حائل' });
   ids.city = db.prepare(`SELECT id FROM cities WHERE name = 'دار حائل'`).get().id;
@@ -340,4 +351,20 @@ test('العهدة: إذا زادت الفواتير على مبلغ العهد�
   assert.equal(overCustody(items, 0).size, 0); // بدون مبلغ عهدة
   // الفواتير غير الضريبية كلها لا تكفي: تُستبعد كلها
   assert.equal(overCustody(items, 300).size, 4);
+});
+
+test('سحب الموافقة على القراءة بالذكاء الاصطناعي يوقف الإرسال ويلغي المنتظر', async () => {
+  const before = calls.length;
+  await admin.get('/admin/vat');
+  await admin.post('/admin/vat/ai-consent', { on: '0' });
+  assert.equal(db.prepare("SELECT value FROM settings WHERE key = 'ai_read_consent'").get(), undefined);
+  const v = await admin.get('/admin/vat');
+  assert.match(v.text, /متوقفة حتى توافقي/);
+  await admin.get(`/admin/invoices/submission/${ids.sub}`);
+  const r = await admin.post(`/admin/invoices/submission/${ids.sub}/read`, { again: '1' });
+  assert.equal(r.status, 302);
+  await whenIdle();
+  assert.equal(calls.length, before, 'لم يُرسل أي ملف');
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM invoice_reads WHERE status = 'queued'").get().n, 0);
+  assert.match(db.prepare("SELECT summary FROM audit_log WHERE action = 'invoice_settings' ORDER BY id DESC").get().summary, /سحب الموافقة/);
 });

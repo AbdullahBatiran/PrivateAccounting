@@ -17,7 +17,7 @@ export function normName(s) {
  */
 export function findDuplicates({ payee, amount, expenseDate, hashes = [] }) {
   const out = new Map();
-  const base = `SELECT s.id, s.payee, s.amount, s.expense_date, s.created_at, b.name AS branch, c.name AS city, u.full_name AS uploader
+  const base = `SELECT s.id, s.payee, s.amount, s.expense_date, s.created_at, s.branch_id, b.name AS branch, c.name AS city, u.full_name AS uploader
     FROM submissions s JOIN branches b ON b.id = s.branch_id JOIN cities c ON c.id = b.city_id JOIN users u ON u.id = s.uploaded_by
     WHERE s.deleted_at IS NULL`;
   if (payee && Number.isFinite(amount) && expenseDate) {
@@ -35,11 +35,20 @@ export function findDuplicates({ payee, amount, expenseDate, hashes = [] }) {
   return [...out.values()].sort((a, b) => a.id - b.id);
 }
 
-/** نص التنبيه: يذكر أن الرفع مكرر ومع أي رفع سابق */
-export function duplicateMessage(dups, { isAdmin = false, label = '' } = {}) {
+/** فروع الموظفة (تفاصيل الرفع السابق تظهر لها فقط إن كان في أحد فروعها) */
+const userBranchIds = (userId) => new Set(q.all('SELECT branch_id FROM user_branches WHERE user_id = ?', userId).map((r) => r.branch_id));
+
+/**
+ * نص التنبيه: يذكر أن الرفع مكرر ومع أي رفع سابق.
+ * المشرفة ترى التفاصيل كاملة؛ الموظفة ترى تفاصيل رفعات فروعها فقط، ورفعات الفروع الأخرى تُذكر بلا أي تفاصيل.
+ */
+export function duplicateMessage(dups, { isAdmin = false, label = '', userId = null } = {}) {
   if (!dups.length) return '';
   const what = (d) => (d.why === 'file' ? 'نفس الملف' : d.why === 'both' ? 'نفس الملف ونفس البيانات' : 'نفس الاسم والمبلغ والتاريخ');
-  const where = (d) => `رفع #${d.id} (${d.city} / ${d.branch}، ${fmtDateTime(d.created_at)}${isAdmin ? `، رفعه ${d.uploader}` : ''})`;
+  const mine = isAdmin ? null : userBranchIds(userId);
+  const where = (d) => (isAdmin || mine.has(d.branch_id)
+    ? `رفع #${d.id} (${d.city} / ${d.branch}، ${fmtDateTime(d.created_at)}${isAdmin ? `، رفعه ${d.uploader}` : ''})`
+    : 'رفع سابق لفرع آخر');
   const list = dups.slice(0, 3).map((d) => `${what(d)} في ${where(d)}`).join('؛ ');
   return `${label ? label + ': ' : ''}هذه البيانات مكررة — ${list}${dups.length > 3 ? ` و${dups.length - 3} غيرها` : ''}.`;
 }

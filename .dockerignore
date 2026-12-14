@@ -4,3 +4,10 @@ data
 .claude
 test
 *.log
+# الأسرار والبيانات لا تُنسخ داخل صورة Docker (المفاتيح تُمرر وقت التشغيل من env_file)
+.env
+.env.*
+!.env.example
+/*.xlsx
+/*.pdf
+.github

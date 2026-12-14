@@ -11,33 +11,62 @@ import { str } from '../util.js';
 export const router = Router();
 
 // ---------- الإعداد الأول (إنشاء أول مشرف) ----------
-// يُطبع رمز الإعداد في سجل الخادم عند التشغيل لمنع أي شخص آخر من الاستيلاء على النظام
+// يُطبع رمز الإعداد في سجل الخادم عند التشغيل لمنع أي شخص آخر من الاستيلاء على النظام.
+// حماية إضافية: الرمز طويل (12 حرفاً) وصالح ساعة واحدة، وبعد 5 محاولات خاطئة يُلغى ويلزم إعادة تشغيل الخادم،
+// والصفحة لا تُفتح إلا من نفس جهاز الخادم ما لم يُضبط SETUP_ALLOW_REMOTE=1 (مؤقتاً عند التثبيت على خادم بعيد).
 export let setupCode = null;
+let setupExpires = 0;
+let setupFails = 0;
+const SETUP_TTL_MS = 60 * 60_000;
+const SETUP_MAX_FAILS = 5;
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // بلا أحرف متشابهة (O/0، I/1)
 export function needsSetup() {
   return q.get(`SELECT COUNT(*) AS n FROM users WHERE role = 'admin'`).n === 0;
 }
 export function initSetupCode() {
   if (needsSetup()) {
-    setupCode = crypto.randomInt(100000, 999999).toString();
+    const raw = Array.from({ length: 12 }, () => CODE_ALPHABET[crypto.randomInt(CODE_ALPHABET.length)]).join('');
+    setupCode = `${raw.slice(0, 4)}-${raw.slice(4, 8)}-${raw.slice(8)}`;
+    setupExpires = Date.now() + SETUP_TTL_MS;
+    setupFails = 0;
     console.log('\n==================================================');
-    console.log(' لا يوجد مشرف بعد. افتح /setup في المتصفح');
-    console.log(` رمز الإعداد: ${setupCode}`);
+    console.log(' لا يوجد مشرف بعد. افتح /setup في المتصفح (من نفس جهاز الخادم)');
+    console.log(` رمز الإعداد: ${setupCode}  (صالح ساعة واحدة)`);
     console.log('==================================================\n');
   }
 }
+const isLocal = (req) => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket?.remoteAddress) && (!req.app.get('trust proxy') || ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.ip));
+/** سبب منع صفحة الإعداد، أو null */
+function setupBlocked(req) {
+  if (process.env.SETUP_ALLOW_REMOTE !== '1' && !isLocal(req)) return 'الإعداد الأولي متاح من جهاز الخادم نفسه فقط (http://localhost). للتثبيت على خادم بعيد شغّل الخادم مؤقتاً مع SETUP_ALLOW_REMOTE=1 ثم احذفه.';
+  if (!setupCode || Date.now() > setupExpires) return 'انتهت صلاحية رمز الإعداد أو أُلغي بعد محاولات خاطئة. أعد تشغيل الخادم للحصول على رمز جديد.';
+  return null;
+}
+const sameCode = (a, b) => {
+  const x = Buffer.from(String(a).toUpperCase().replace(/[\s-]/g, '')); const y = Buffer.from(String(b).replace(/-/g, ''));
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+};
 
 router.get('/setup', (req, res) => {
   if (!needsSetup()) return res.redirect('/login');
-  res.render('setup', { title: 'الإعداد الأولي', error: null, form: {} });
+  const blocked = setupBlocked(req);
+  res.status(blocked ? 403 : 200).render('setup', { title: 'الإعداد الأولي', error: blocked, form: {} });
 });
 
 router.post('/setup', (req, res) => {
   if (!needsSetup()) return res.redirect('/login');
   const form = { username: str(req.body.username, 50), full_name: str(req.body.full_name, 100) };
-  const code = str(req.body.code, 20);
+  const blocked = setupBlocked(req);
+  if (blocked) return res.status(403).render('setup', { title: 'الإعداد الأولي', error: blocked, form });
+  const code = str(req.body.code, 30);
   const password = String(req.body.password || '');
   let error = null;
-  if (!setupCode || code !== setupCode) error = 'رمز الإعداد غير صحيح. تجده في نافذة تشغيل الخادم.';
+  if (!sameCode(code, setupCode)) {
+    setupFails += 1;
+    console.warn(`[الإعداد الأولي] رمز خاطئ من ${req.ip} (${setupFails}/${SETUP_MAX_FAILS})`);
+    if (setupFails >= SETUP_MAX_FAILS) { setupCode = null; console.warn('[الإعداد الأولي] أُلغي الرمز بعد محاولات خاطئة. أعد تشغيل الخادم.'); }
+    error = setupCode ? 'رمز الإعداد غير صحيح. تجده في نافذة تشغيل الخادم.' : 'أُلغي رمز الإعداد بعد محاولات خاطئة كثيرة. أعد تشغيل الخادم للحصول على رمز جديد.';
+  }
   else if (!/^[a-zA-Z0-9._-]{3,50}$/.test(form.username)) error = 'اسم المستخدم: 3 أحرف على الأقل، بالإنجليزية والأرقام فقط';
   else if (!form.full_name) error = 'الاسم الكامل مطلوب';
   else error = passwordProblem(password) || (password !== req.body.password2 ? 'كلمتا المرور غير متطابقتين' : null);

@@ -7,7 +7,7 @@ import { toInt, str, fmtAmount, parseAmount } from '../util.js';
 import { reportRows, ordersCityId, STATUS } from '../expenses.js';
 import {
   hasKey, isEnabled, setEnabled, getMap, setMap, cachedAccounts, refreshAccounts, draftEntry, TEMPLATES, syncDeletedEntries,
-  createJournalEntry, rememberDebit, QoyodError, QOYOD_BASE, QOYOD_APP_ENTRIES, accountGroups, getJournalEntry, updateJournalEntry, hasKey as qoyodHasKey,
+  createJournalEntry, findPostedEntry, rememberDebit, QoyodError, QOYOD_BASE, QOYOD_APP_ENTRIES, accountGroups, getJournalEntry, updateJournalEntry, hasKey as qoyodHasKey,
 } from '../qoyod.js';
 
 export const router = Router();
@@ -178,9 +178,49 @@ router.post('/admin/qoyod/entry/:id', async (req, res) => {
   if (sending.has(id)) return fail('جارٍ إرسال هذه العملية');
   sending.add(id);
   try {
-    const entry = await createJournalEntry({ date, description, lines });
+    // منع القيد المكرر: محاولة سابقة انقطعت (أو توقف الخادم بعدها) ربما أنشأت القيد في قيود فعلاً
+    let entry = null;
+    let attemptId = null; // تُغلق المحاولة داخل نفس معاملة تقييد العملية
+    const prev = q.get(`SELECT * FROM qoyod_post_attempts WHERE expense_id = ? AND status IN ('pending','created','unknown') ORDER BY id DESC LIMIT 1`, id);
+    if (prev) {
+      try {
+        if (prev.qoyod_entry_id && (await getJournalEntry(prev.qoyod_entry_id))) {
+          entry = { id: prev.qoyod_entry_id, reference: prev.reference || String(prev.qoyod_entry_id) };
+        } else {
+          const linked = new Set(q.all('SELECT qoyod_entry_id AS i FROM expense_entries WHERE qoyod_entry_id IS NOT NULL').map((r) => String(r.i)));
+          entry = await findPostedEntry({ date: prev.date, description: prev.description, total: prev.total, exclude: linked });
+        }
+      } catch (e) {
+        if (!(e instanceof QoyodError)) throw e;
+        return fail(`انقطع الاتصال في محاولة سابقة لإرسال هذه العملية، ولم نتمكن الآن من التأكد هل أُنشئ القيد في قيود (${e.message}). أعيدي المحاولة بعد عودة الاتصال؛ لن يُنشأ قيد مكرر.`, 502);
+      }
+      if (entry) {
+        entry.warnings = ['هذا القيد أُنشئ في قيود في محاولة سابقة انقطع اتصالها، فرُبط بالعملية بدل إنشاء قيد مكرر. راجعيه في قيود.'];
+        q.run(`UPDATE qoyod_post_attempts SET status = 'created', qoyod_entry_id = ?, reference = ? WHERE id = ?`, entry.id, entry.reference, prev.id);
+        attemptId = prev.id;
+      } else {
+        q.run(`UPDATE qoyod_post_attempts SET status = 'failed', error = 'لم يُنشأ في قيود (تم التحقق)', finished_at = ? WHERE id = ?`, new Date().toISOString(), prev.id);
+      }
+    }
+    if (!entry) {
+      attemptId = Number(q.run('INSERT INTO qoyod_post_attempts (expense_id, date, description, total, user_id) VALUES (?, ?, ?, ?, ?)', id, date, description, totalD, req.user.id).lastInsertRowid);
+      try {
+        entry = await createJournalEntry({
+          date, description, lines,
+          onCreated: (qid, ref) => q.run(`UPDATE qoyod_post_attempts SET status = 'created', qoyod_entry_id = ?, reference = ? WHERE id = ?`, qid, ref, attemptId),
+        });
+      } catch (e) {
+        if (e instanceof QoyodError) {
+          const st = q.get('SELECT status FROM qoyod_post_attempts WHERE id = ?', attemptId)?.status;
+          if (st !== 'created') q.run('UPDATE qoyod_post_attempts SET status = ?, error = ?, finished_at = ? WHERE id = ?', e.ambiguous ? 'unknown' : 'failed', e.message, new Date().toISOString(), attemptId);
+          if (e.ambiguous) e.message = `${e.message}. لا نعرف هل وصل القيد إلى قيود؛ أعيدي الضغط على «إرسال» بعد عودة الاتصال، وسيبحث النظام في قيود أولاً ولن يُنشئ قيداً مكرراً.`;
+        }
+        throw e;
+      }
+    }
     const now = new Date().toISOString();
     tx(() => {
+      q.run(`UPDATE qoyod_post_attempts SET status = 'done', finished_at = ? WHERE id = ?`, now, attemptId);
       q.run('UPDATE expense_entries SET posted_at = ?, posted_by = ?, posted_ref = ?, qoyod_entry_id = ?, updated_at = ? WHERE id = ? AND posted_at IS NULL',
         now, req.user.id, entry.reference, entry.id, now, id);
       rememberDebit(row.name, lines.find((l) => l.debit).account);

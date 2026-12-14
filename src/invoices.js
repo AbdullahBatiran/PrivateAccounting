@@ -10,8 +10,25 @@ export const KIND_LABELS = { invoice: 'فاتورة', expense_record: 'محضر 
 
 const now = () => new Date().toISOString();
 const setting = (k) => q.get('SELECT value FROM settings WHERE key = ?', k)?.value;
-/** القراءة التلقائية لكل رفع جديد: تعمل افتراضياً متى وُجد المفتاح */
-export const autoReadOn = () => hasKey() && setting('invoice_auto_read') !== '0';
+// موافقة المشرف على إرسال الفواتير لخدمة خارجية (Anthropic): القراءة بالذكاء الاصطناعي متوقفة حتى يوافق صراحةً
+// ويقرّ بإشعار الخصوصية (ملاحظة الفحص الأمني رقم 7). وجود المفتاح وحده لا يكفي.
+export function aiConsent() {
+  try { return JSON.parse(setting('ai_read_consent') || 'null'); } catch { return null; }
+}
+export const aiReady = () => hasKey() && !!aiConsent();
+export function setAiConsent(user) {
+  if (user) {
+    q.run("INSERT INTO settings (key, value) VALUES ('ai_read_consent', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+      JSON.stringify({ by: user.username, name: user.full_name || user.username, at: now() }));
+    return 0;
+  }
+  q.run("DELETE FROM settings WHERE key = 'ai_read_consent'");
+  setAutoRead(false);
+  // ما ينتظر في الطابور لا يُرسل بعد سحب الموافقة
+  return q.run("UPDATE invoice_reads SET status = 'error', error = 'أُوقفت القراءة بالذكاء الاصطناعي قبل إرسال الملف', finished_at = ? WHERE status = 'queued'", now()).changes;
+}
+/** القراءة التلقائية لكل رفع جديد: لا تعمل إلا بعد الموافقة، ثم بتشغيل صريح */
+export const autoReadOn = () => aiReady() && setting('invoice_auto_read') === '1';
 export function setAutoRead(on) {
   q.run("INSERT INTO settings (key, value) VALUES ('invoice_auto_read', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", on ? '1' : '0');
 }
@@ -56,7 +73,7 @@ export function autoQueue(subId, userId) {
 let running = null;
 const waiters = [];
 export function kick() {
-  if (running || !hasKey()) return;
+  if (running || !aiReady()) return;
   running = (async () => {
     for (;;) {
       const job = q.get("SELECT r.*, f.stored_name, f.original_name, f.mime FROM invoice_reads r JOIN files f ON f.id = r.file_id WHERE r.status = 'queued' ORDER BY r.id LIMIT 1");

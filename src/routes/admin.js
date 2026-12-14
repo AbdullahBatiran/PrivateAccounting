@@ -13,7 +13,7 @@ import {
 import { fmtPeriod, fmtDateTime, toInt, str, ROLE_LABELS, MONTHS_AR, systemYears, defaultYear } from '../util.js';
 import { reportRows, reportTotals } from '../expenses.js';
 import { yearIncomeTotals } from './report.js';
-import { createBackup, listBackups, backupPath, mirroredFilesCount, backupDir } from '../backup.js';
+import { createBackup, listBackups, backupPath, mirroredFilesCount, backupDir, externalDir, externalStatus } from '../backup.js';
 
 export const router = Router();
 router.use('/admin', requireLogin, requireAdmin);
@@ -200,14 +200,15 @@ router.get('/admin/trash', (req, res) => {
 router.get('/admin/backups', (req, res) => {
   res.render('admin/backups', {
     title: 'النسخ الاحتياطية', list: listBackups(), mirrored: mirroredFilesCount(), dir: backupDir,
-    keep: Number(process.env.BACKUP_KEEP || 90),
+    keep: Number(process.env.BACKUP_KEEP || 90), extDir: externalDir(), ext: externalStatus(),
   });
 });
 
 router.post('/admin/backups', (req, res) => {
   const b = createBackup();
-  audit(req, { action: 'backup_create', summary: `أخذ نسخة احتياطية يدوية ${b.name} (+${b.copiedFiles} ملف)` });
+  audit(req, { action: 'backup_create', summary: `أخذ نسخة احتياطية يدوية ${b.name} (+${b.copiedFiles} ملف)${b.external ? ` — الخارجية: ${b.external.message}` : ''}` });
   flash(req, 'success', `تم أخذ نسخة احتياطية: ${b.name}`);
+  if (b.external) flash(req, b.external.ok ? 'success' : 'error', `النسخة الخارجية المشفرة: ${b.external.message}`);
   res.redirect('/admin/backups');
 });
 

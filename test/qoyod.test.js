@@ -12,6 +12,8 @@ const calls = [];
 let failNext = null;
 let lastEntry = null;
 let deletedInQoyod = false;
+let dropNextPost = false; // يُنشئ القيد ثم يقطع الاتصال قبل الرد (لاختبار منع القيد المكرر)
+let dropped = null;
 let lastPut = null;
 const fake = http.createServer((req, res) => {
   let body = '';
@@ -30,6 +32,16 @@ const fake = http.createServer((req, res) => {
     }
     if (req.method === 'GET' && req.url === '/2.0/inventories') return res.end(JSON.stringify({ inventories: [{ id: 1, ar_name: 'الإدارة' }, { id: 3, ar_name: 'المساعدات الاجتماعية' }] }));
     if (req.method === 'GET' && req.url === '/2.0/projects') return res.end(JSON.stringify({ projects: [{ id: 5, name: 'دار الرياض', reference: 'PRJ-5' }] }));
+    if (req.method === 'POST' && req.url === '/2.0/journal_entries' && dropNextPost) {
+      dropNextPost = false;
+      dropped = { id: 9002, ...JSON.parse(body).journal_entry };
+      return req.socket.destroy();
+    }
+    if (req.method === 'GET' && req.url === '/2.0/journal_entries') {
+      const list = [lastEntry && { id: 9001, date: lastEntry.date, description: lastEntry.description }, dropped && { id: 9002, date: dropped.date, description: dropped.description }].filter(Boolean);
+      return res.end(JSON.stringify({ journal_entries: list, pagination: { total_pages: 1 } }));
+    }
+    if (req.method === 'GET' && req.url === '/2.0/journal_entries/9002' && dropped) return res.end(JSON.stringify({ journal_entry: dropped }));
     if (req.method === 'POST' && req.url === '/2.0/journal_entries') {
       lastEntry = JSON.parse(body).journal_entry;
       return res.end(JSON.stringify({ id: 9001, ...lastEntry }));
@@ -297,4 +309,38 @@ test('عرض القيد المرسل من داخل النظام وتعديله �
   for (const [a, dr, cr] of [['21', '10', '0'], ['7', '0', '9']]) { bad.append('line_account', a); bad.append('line_debit', dr); bad.append('line_credit', cr); bad.append('line_comment', ''); bad.append('line_inventory', ''); bad.append('line_project', ''); }
   const r2 = await fetch(`${base}/admin/qoyod/entry/${rowId2}/update`, { method: 'POST', headers: { cookie, accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' }, body: bad.toString() });
   assert.equal(r2.status, 400);
+});
+
+test('انقطاع الاتصال بعد إنشاء القيد في قيود: إعادة الإرسال تربط القيد الموجود ولا تنشئ قيداً مكرراً', async () => {
+  const row = Number(db.prepare(`INSERT INTO expense_entries (manual, m_name, m_amount, m_date, m_type) VALUES (1, 'صيانة مكيفات', 500, ?, 'قيود يومية')`).run(`${YEAR}-03-10`).lastInsertRowid);
+  await get('/admin/qoyod');
+  await post('/admin/qoyod/toggle', { on: '1' });
+  await get(`/admin/report?year=${YEAR}`);
+  const body = () => {
+    const sp = new URLSearchParams({ _csrf: csrf, date: `${YEAR}-03-10`, description: 'صيانة مكيفات — مارس' });
+    for (const [a, dr, cr] of [['21', '500', '0'], ['7', '0', '500']]) { sp.append('line_account', a); sp.append('line_debit', dr); sp.append('line_credit', cr); sp.append('line_comment', ''); sp.append('line_inventory', ''); sp.append('line_project', ''); }
+    return sp.toString();
+  };
+  const send = async () => {
+    const res = await fetch(`${base}/admin/qoyod/entry/${row}`, { method: 'POST', headers: { cookie, accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' }, body: body() });
+    return { status: res.status, json: await res.json() };
+  };
+  const posts = () => calls.filter((c) => c.method === 'POST' && c.url === '/2.0/journal_entries').length;
+  dropNextPost = true;
+  let x = await send();
+  assert.equal(x.status, 502);
+  assert.match(x.json.error, /لا نعرف هل وصل القيد/);
+  assert.equal(db.prepare('SELECT posted_at FROM expense_entries WHERE id = ?').get(row).posted_at, null);
+  assert.equal(db.prepare('SELECT status FROM qoyod_post_attempts WHERE expense_id = ? ORDER BY id DESC').get(row).status, 'unknown');
+  const before = posts();
+  x = await send();
+  assert.equal(x.status, 200, JSON.stringify(x.json));
+  assert.equal(posts(), before, 'لم يُرسل قيد جديد إلى قيود');
+  assert.equal(x.json.reference, '9002');
+  assert.match(x.json.warnings.join(), /محاولة سابقة/);
+  assert.equal(db.prepare('SELECT qoyod_entry_id FROM expense_entries WHERE id = ?').get(row).qoyod_entry_id, 9002);
+  assert.equal(db.prepare('SELECT status FROM qoyod_post_attempts WHERE expense_id = ? ORDER BY id DESC').get(row).status, 'done');
+  // بعد التقييد لا يمكن الإرسال مرة ثالثة
+  x = await send();
+  assert.equal(x.status, 400);
 });

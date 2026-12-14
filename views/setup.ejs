@@ -7,7 +7,7 @@
     <% if (error) { %><div class="alert alert-error"><%- icon('alert') %><span><%= error %></span></div><% } %>
     <form method="post" action="/setup" class="form">
       <input type="hidden" name="_csrf" value="<%= csrf %>">
-      <label class="field"><span>رمز الإعداد</span><input name="code" required inputmode="numeric" dir="ltr" autocomplete="one-time-code"></label>
+      <label class="field"><span>رمز الإعداد</span><input name="code" required dir="ltr" autocomplete="one-time-code" placeholder="XXXX-XXXX-XXXX" autocapitalize="characters" spellcheck="false"></label>
       <label class="field"><span>الاسم الكامل</span><input name="full_name" value="<%= form.full_name || '' %>" required></label>
       <label class="field"><span>اسم المستخدم (بالإنجليزية)</span><input name="username" value="<%= form.username || '' %>" required dir="ltr" autocapitalize="none" pattern="[a-zA-Z0-9._-]{3,50}"></label>
       <div class="grid-2">

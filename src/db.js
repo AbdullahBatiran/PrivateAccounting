@@ -246,6 +246,24 @@ BEGIN SELECT RAISE(ABORT, 'inventory counts are locked'); END;
   }
 }
 db.exec(`
+-- محاولات إرسال القيود إلى قيود: تُسجل قبل الإرسال حتى لا يتكرر القيد عند انقطاع الاتصال أو إعادة المحاولة
+CREATE TABLE IF NOT EXISTS qoyod_post_attempts (
+  id INTEGER PRIMARY KEY,
+  expense_id INTEGER NOT NULL,
+  date TEXT NOT NULL,
+  description TEXT NOT NULL,
+  total REAL NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','created','unknown','failed','done')),
+  qoyod_entry_id INTEGER,
+  reference TEXT,
+  error TEXT,
+  user_id INTEGER,
+  started_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  finished_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_qoyod_attempts_exp ON qoyod_post_attempts(expense_id, status);
+`);
+db.exec(`
 -- الإيرادات (إدخال يدوي من المشرف)
 CREATE TABLE IF NOT EXISTS revenues (
   id INTEGER PRIMARY KEY,

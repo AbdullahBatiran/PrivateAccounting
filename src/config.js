@@ -24,6 +24,12 @@ export const config = {
   sessionDays: Number(process.env.SESSION_DAYS || 7),
   maxFileMB: Number(process.env.MAX_FILE_MB || 100),
   maxFilesPerUpload: Number(process.env.MAX_FILES_PER_UPLOAD || 20),
+  // حدود إضافية لحماية الخادم (ملاحظة الفحص الأمني رقم 4)
+  maxSheetMB: Number(process.env.MAX_SHEET_MB || 20), // Excel/CSV تُقرأ كاملة في الذاكرة
+  maxImageMB: Number(process.env.MAX_IMAGE_MB || 30),
+  maxRequestMB: Number(process.env.MAX_REQUEST_MB || 300), // مجموع الملفات في الطلب الواحد
+  maxConcurrentUploads: Number(process.env.MAX_CONCURRENT_UPLOADS || 4),
+  minFreeDiskMB: Number(process.env.MIN_FREE_DISK_MB || 1024),
   timeZone: process.env.APP_TZ || Intl.DateTimeFormat().resolvedOptions().timeZone,
   appName: process.env.APP_NAME || 'القسم المالي',
   // شريط تحذير أعلى كل صفحة (للنسخ التجريبية حتى لا تُخلط بالنظام الأساسي)

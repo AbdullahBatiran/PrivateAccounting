@@ -11,10 +11,24 @@
   <h2>كيف تُحفظ بياناتك</h2>
   <ul class="plain-list">
     <li><%- icon('check') %> <b>نسخة تلقائية كل يوم</b> من قاعدة البيانات كاملة (المستخدمون، الإرسالات، التقرير المالي، الجرد، سجل التغييرات). يُحتفظ بآخر <%= keep %> نسخة.</li>
-    <li><%- icon('check') %> <b>كل ملف يُرفع يُنسخ</b> إلى مجلد النسخ الاحتياطية، ويبقى هناك حتى لو حُذف من النظام نهائياً (<%= mirrored %> ملف محفوظ).</li>
+    <li><%- icon('check') %> <b>كل ملف يُرفع يُنسخ</b> إلى مجلد النسخ الاحتياطية، ويبقى هناك حتى لو حُذف من النظام نهائياً، ومعه التواقيع والبيانات المحفوظة وملفات مجلد البيانات (<%= mirrored %> ملف محفوظ).</li>
     <li><%- icon('check') %> <b>المحذوف لا يضيع:</b> الحذف من النظام يرسله إلى <a href="/admin/trash">سلة المحذوفات</a>، ومنها يسترجعه المشرف بضغطة.</li>
     <li><%- icon('check') %> مجلد النسخ موجود داخل مجلد البرنامج: <code dir="ltr"><%= dir %></code>. لأنه داخل OneDrive، تُرفع النسخ تلقائياً إلى السحابة أيضاً.</li>
   </ul>
+</div>
+
+<div class="card" id="external">
+  <h2><%- icon('lock') %> النسخة الخارجية المشفرة</h2>
+  <% if (!extDir) { %>
+    <div class="alert alert-warn"><%- icon('alert') %><span><b>غير مفعّلة.</b> لحماية البيانات من تلف الجهاز أو القرص: ضعي في ملف <code dir="ltr">.env</code> مجلداً على قرص آخر أو مجلداً سحابياً <code dir="ltr">BACKUP_EXTERNAL_DIR</code>، ومفتاح تشفير <code dir="ltr">BACKUP_KEY</code> (16 حرفاً على الأقل، احفظيه في مكان آمن: بدونه لا تُفتح النسخ)، ثم أعيدي تشغيل الخادم.</span></div>
+  <% } else { %>
+    <p class="small">المجلد: <code dir="ltr"><%= extDir %></code>. كل نسخة يومية تُشفَّر (AES-256) وتُحفظ فيه مع كل الملفات، ثم يُختبر استرجاعها تلقائياً.</p>
+    <% if (!ext) { %><p class="muted">لم تُؤخذ نسخة خارجية بعد. اضغطي «أخذ نسخة الآن».</p>
+    <% } else { %>
+      <div class="alert <%= ext.ok ? 'alert-success' : 'alert-error' %>"><%- icon(ext.ok ? 'check' : 'alert') %><span><b><%= fmtDateTime(ext.at) %>:</b> <%= ext.message %></span></div>
+    <% } %>
+  <% } %>
+  <p class="muted small">اختبار الاسترجاع يدوياً: <code dir="ltr">node --env-file=.env scripts/restore-backup.js --from "&lt;المجلد&gt;" --verify</code> — والاسترجاع الكامل إلى مجلد جديد: <code dir="ltr">--to "&lt;مجلد جديد&gt;"</code>.</p>
 </div>
 
 <div class="card">

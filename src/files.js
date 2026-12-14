@@ -85,6 +85,8 @@ export function validateAndStore(tmpFile) {
   const info = EXT[ext];
   if (!info) throw new UserError(`نوع الملف غير مسموح: ${originalName}. المسموح: ${ALLOWED_LABEL}`);
   if (!tmpFile.size) throw new UserError(`الملف فارغ: ${originalName}`);
+  const capMB = info.kind === 'excel' || info.kind === 'csv' ? config.maxSheetMB : info.kind === 'image' ? config.maxImageMB : config.maxFileMB;
+  if (tmpFile.size > capMB * 1024 * 1024) throw new UserError(`حجم الملف ${originalName} أكبر من المسموح لهذا النوع (${capMB} م.ب)`);
 
   const fd = fs.openSync(tmpFile.path, 'r');
   const head = Buffer.alloc(8192);
@@ -120,6 +122,32 @@ export function contentDisposition(type, filename) {
 }
 
 export class UserError extends Error {}
+
+/**
+ * حارس طلبات الرفع (قبل multer): يرفض الطلب الأكبر من الحد الكلي، ويحد عدد الرفعات المتزامنة،
+ * ويمنع الرفع إن كانت المساحة الحرة على القرص أقل من الحد الأدنى، حتى لا يتأثر الخادم واستقراره.
+ */
+let activeUploads = 0;
+export function uploadGuard(req, res, next) {
+  if (!req.is('multipart/form-data')) return next();
+  const refuse = (status, message) => {
+    req.resume(); // تجاهل بقية الجسم
+    if (req.get('accept')?.includes('application/json') || req.xhr) return res.status(status).json({ ok: false, error: message });
+    return res.status(status).render('error', { title: 'تعذّر الرفع', message });
+  };
+  const len = Number(req.get('content-length') || 0);
+  if (len > config.maxRequestMB * 1024 * 1024) return refuse(413, `حجم الرفع كله أكبر من المسموح (${config.maxRequestMB} م.ب). قسّمي الملفات على أكثر من رفعة.`);
+  try {
+    const st = fs.statfsSync(config.dataDir);
+    if (st.bavail * st.bsize < config.minFreeDiskMB * 1024 * 1024) return refuse(507, 'المساحة الحرة على قرص الخادم قليلة، فأُوقف الرفع مؤقتاً. احذفي نسخاً احتياطية قديمة أو وسّعي القرص.');
+  } catch { /* نظام لا يدعم statfs: يُتجاوز الفحص */ }
+  if (activeUploads >= config.maxConcurrentUploads) return refuse(503, 'الخادم يستقبل رفعات أخرى الآن. انتظري قليلاً ثم أعيدي المحاولة.');
+  activeUploads += 1;
+  let done = false;
+  const release = () => { if (!done) { done = true; activeUploads -= 1; } };
+  res.on('finish', release); res.on('close', release);
+  next();
+}
 
 /** يحذف الملفات المؤقتة القديمة المتبقية (مثلاً بعد انقطاع رفع) */
 export function cleanupTmpDir() {
