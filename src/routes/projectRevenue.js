@@ -1,15 +1,26 @@
 // صفحة «إيرادات المشاريع» (التقارير والقوائم): ثلاث صفحات — متاجر، مؤسسات مانحة، منصة إحسان
 import { Router } from 'express';
-import { requireLogin, requireAdmin, csrfOk, flash } from '../auth.js';
+import { requireLogin, csrfOk, flash } from '../auth.js';
 import { audit } from '../audit.js';
 import { upload, cleanupTemp, validateAndStore, storedPath, removeStored, contentDisposition, fixName } from '../files.js';
 import { toInt, str, fmtAmount, currentPeriod, parseAmount } from '../util.js';
 import { latinDigits } from '../orderReader.js';
 import * as P from '../projectRevenue.js';
+import { projectRevenueXlsx } from '../projectRevenueOut.js';
+import { q } from '../db.js';
+
+const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 export const router = Router();
-const BASE = '/admin/project-revenue';
-router.use(BASE, requireLogin, requireAdmin);
+// خارج /admin حتى يفتحها من خُوّل (حساب تنمية الموارد) دون باقي صفحات الإدارة
+export const BASE = '/project-revenue';
+const canUse = (req, res, next) => {
+  if (!req.user?.canProjectRevenue) return res.status(403).render('error', { title: 'غير مسموح', message: 'صفحة إيرادات المشاريع للمشرفين ومن خوّلوه فقط.' });
+  next();
+};
+// الرابط القديم (كان تحت /admin)
+router.get(/^\/admin\/project-revenue(\/.*)?$/, (req, res) => res.redirect(301, req.originalUrl.replace('/admin/project-revenue', BASE)));
+router.use(BASE, requireLogin, canUse);
 
 const TABS = Object.keys(P.SECTIONS);
 const pickTab = (v) => (TABS.includes(v) ? v : 'stores');
@@ -23,9 +34,11 @@ function ctxOf(src) {
   const tab = pickTab(src.tab);
   const year = pickYear(src.year);
   const quarter = pickQuarter(src.quarter, tab);
-  return { tab, year, quarter };
+  // فلترة المؤسسات المانحة باسم مؤسسة واحدة
+  const donor = tab === 'donors' && P.getDonor(src.donor) ? Number(src.donor) : 0;
+  return { tab, year, quarter, donor };
 }
-const url = ({ tab, year, quarter }, hash = '') => `${BASE}?tab=${tab}&year=${year}&quarter=${quarter}${hash}`;
+const url = ({ tab, year, quarter, donor = 0 }, hash = '') => `${BASE}?tab=${tab}&year=${year}&quarter=${quarter}${donor ? `&donor=${donor}` : ''}${hash}`;
 
 /** تاريخ YYYY-MM-DD (يقبل 15/03/2026 والأرقام العربية) */
 export function normDate(v) {
@@ -54,17 +67,39 @@ router.get(BASE, (req, res) => {
   const c = ctxOf(req.query);
   const period = P.range(c.year, c.quarter);
   const totals = P.totals(period);
-  const view = { title: 'إيرادات المشاريع', ...c, years: yearsList(c.year), period, totals, TABS, SECTIONS: P.SECTIONS, QUARTERS: P.QUARTERS, STORES: P.STORES, fmtAmount, url };
+  const view = {
+    title: 'إيرادات المشاريع', ...c, base: BASE, editId: toInt(req.query.edit, 0), years: yearsList(c.year), period, totals,
+    TABS, SECTIONS: P.SECTIONS, QUARTERS: P.QUARTERS, STORES: P.STORES, fmtAmount, url,
+  };
   if (c.tab === 'stores') {
     const rows = P.entries('store', period);
     view.stores = P.STORES.map((s) => { const ls = rows.filter((r) => r.store === s.key); return { ...s, rows: ls, total: P.sum(ls) }; });
   } else if (c.tab === 'donors') {
     const rows = P.entries('donor', period);
-    view.donors = P.donors().map((d) => { const ls = rows.filter((r) => r.donor_id === d.id); return { ...d, rows: ls, total: P.sum(ls) }; });
+    const all = P.donors().map((d) => { const ls = rows.filter((r) => r.donor_id === d.id); return { ...d, rows: ls, total: P.sum(ls) }; });
+    view.donorList = all;
+    view.donors = c.donor ? all.filter((d) => d.id === c.donor) : all;
   } else {
     view.rows = P.entries('ihsan', period);
   }
   res.render('admin/project-revenue', view);
+});
+
+// ---------- تقرير Excel: ملخص إجماليات الصفحات الثلاث، وورقة مرتبة لكل صفحة بإجمالي كل متجر/مؤسسة ----------
+router.get(`${BASE}/excel`, (req, res) => {
+  const c = ctxOf(req.query);
+  const period = P.range(c.year, c.quarter);
+  const periodLabel = `${c.quarter === 'all' ? 'السنة كاملة' : P.QUARTERS.find((x) => x.key === c.quarter).label} ${c.year}`;
+  const data = {
+    stores: P.entries('store', period),
+    donors: P.entries('donor', period),
+    ihsan: P.entries('ihsan', period),
+    donorNames: new Map(q.all('SELECT id, name FROM project_donors').map((d) => [d.id, d.name])),
+  };
+  const buf = projectRevenueXlsx({ periodLabel, ...data });
+  audit(req, { action: 'export_excel', summary: `تنزيل تقرير إيرادات المشاريع (${periodLabel})` });
+  res.set({ 'Content-Type': XLSX_TYPE, 'Content-Disposition': contentDisposition('attachment', `إيرادات المشاريع — ${periodLabel}.xlsx`) });
+  res.send(buf);
 });
 
 // ---------- السطور (مع فواتير مرفقة اختيارية للمانحين وإحسان) ----------
@@ -127,7 +162,7 @@ router.post(`${BASE}/entry`, withFiles(async (req, res, c) => {
 
 function entryCtx(req, res) {
   const e = P.getEntry(req.params.id);
-  const c = ctxOf({ ...req.body, tab: tabOfSection(e?.section) });
+  const c = ctxOf({ ...req.body, tab: tabOfSection(e?.section) || req.body.tab });
   if (!e) { flash(req, 'error', 'السطر غير موجود'); res.redirect(url(c)); return null; }
   const hash = e.section === 'store' ? `#store-${e.store}` : e.section === 'donor' ? `#donor-${e.donor_id}` : '';
   return { e, c, go: () => res.redirect(url(c, hash)) };

@@ -286,6 +286,7 @@ function readUserForm(body) {
     role: body.role === 'admin' ? 'admin' : 'uploader',
     is_active: body.is_active ? 1 : 0,
     can_membership: body.can_membership ? 1 : 0,
+    can_project_revenue: body.can_project_revenue ? 1 : 0,
     password: String(body.password || ''),
     branch_ids: [...new Set(ids)],
   };
@@ -305,21 +306,21 @@ router.post('/admin/users/new', (req, res) => {
   if (!/^[a-zA-Z0-9._-]{3,50}$/.test(form.username)) error = 'اسم المستخدم: 3 أحرف على الأقل، بالإنجليزية والأرقام والنقطة والشرطة فقط';
   else if (q.get('SELECT id FROM users WHERE username = ?', form.username)) error = 'اسم المستخدم مستخدم مسبقاً';
   else if (!form.full_name) error = 'الاسم الكامل مطلوب';
-  else if (form.role === 'uploader' && !form.branch_ids.length && !form.can_membership) error = 'اختر فرعاً واحداً على الأقل لهذا المستخدم';
+  else if (form.role === 'uploader' && !form.branch_ids.length && !form.can_membership && !form.can_project_revenue) error = 'اختر فرعاً واحداً على الأقل لهذا المستخدم';
   else error = passwordProblem(form.password);
   if (error) return res.status(400).render('admin/user-form', userFormData(null, form, error));
 
   tx(() => {
     const r = q.run(
-      `INSERT INTO users (username, full_name, password_hash, role, is_active, must_change_password, created_by, can_membership) VALUES (?,?,?,?,?,1,?,?)`,
-      form.username, form.full_name, hashPassword(form.password), form.role, form.is_active, req.user.id, form.can_membership,
+      `INSERT INTO users (username, full_name, password_hash, role, is_active, must_change_password, created_by, can_membership, can_project_revenue) VALUES (?,?,?,?,?,1,?,?,?)`,
+      form.username, form.full_name, hashPassword(form.password), form.role, form.is_active, req.user.id, form.can_membership, form.can_project_revenue,
     );
     const id = Number(r.lastInsertRowid);
     for (const b of form.branch_ids) q.run('INSERT INTO user_branches (user_id, branch_id) VALUES (?,?)', id, b);
     audit(req, {
       action: 'user_create', entityType: 'user', entityId: id,
       summary: `إنشاء ${ROLE_LABELS[form.role]} جديد: ${form.full_name} (${form.username})`,
-      details: { الدور: ROLE_LABELS[form.role], الفروع: branchNames(form.branch_ids) || '—', 'سندات العضوية': form.can_membership ? 'نعم' : 'لا' },
+      details: { الدور: ROLE_LABELS[form.role], الفروع: branchNames(form.branch_ids) || '—', 'سندات العضوية': form.can_membership ? 'نعم' : 'لا', 'إيرادات المشاريع': form.can_project_revenue ? 'نعم' : 'لا' },
     });
   });
   flash(req, 'success', `تم إنشاء المستخدم ${form.full_name}. سيُطلب منه تغيير كلمة المرور عند أول دخول.`);
@@ -339,18 +340,18 @@ router.post('/admin/users/:id', (req, res) => {
   form.username = user.username;
   let error = null;
   if (!form.full_name) error = 'الاسم الكامل مطلوب';
-  else if (form.role === 'uploader' && !form.branch_ids.length && form.is_active && !form.can_membership) error = 'اختر فرعاً واحداً على الأقل لهذا المستخدم';
+  else if (form.role === 'uploader' && !form.branch_ids.length && form.is_active && !form.can_membership && !form.can_project_revenue) error = 'اختر فرعاً واحداً على الأقل لهذا المستخدم';
   else if (user.id === req.user.id && (form.role !== 'admin' || !form.is_active)) error = 'لا يمكنك إلغاء صلاحية المشرف أو إيقاف حسابك أنت';
   else if (user.role === 'admin' && (form.role !== 'admin' || !form.is_active)
     && q.get(`SELECT COUNT(*) AS n FROM users WHERE role='admin' AND is_active=1 AND id <> ?`, user.id).n === 0) error = 'يجب أن يبقى مشرف واحد نشط على الأقل';
   if (error) return res.status(400).render('admin/user-form', userFormData(user, { ...form, id: user.id }, error));
 
   const beforeBranches = userBranches(user.id).map((b) => b.id);
-  const before = { full_name: user.full_name, role: ROLE_LABELS[user.role], is_active: user.is_active ? 'نشط' : 'موقوف', branches: branchNames(beforeBranches), membership: user.can_membership ? 'نعم' : 'لا' };
-  const after = { full_name: form.full_name, role: ROLE_LABELS[form.role], is_active: form.is_active ? 'نشط' : 'موقوف', branches: branchNames(form.branch_ids), membership: form.can_membership ? 'نعم' : 'لا' };
-  const changes = diff(before, after, { full_name: 'الاسم', role: 'الدور', is_active: 'الحالة', branches: 'الفروع', membership: 'سندات اشتراك العضوية' });
+  const before = { full_name: user.full_name, role: ROLE_LABELS[user.role], is_active: user.is_active ? 'نشط' : 'موقوف', branches: branchNames(beforeBranches), membership: user.can_membership ? 'نعم' : 'لا', projects: user.can_project_revenue ? 'نعم' : 'لا' };
+  const after = { full_name: form.full_name, role: ROLE_LABELS[form.role], is_active: form.is_active ? 'نشط' : 'موقوف', branches: branchNames(form.branch_ids), membership: form.can_membership ? 'نعم' : 'لا', projects: form.can_project_revenue ? 'نعم' : 'لا' };
+  const changes = diff(before, after, { full_name: 'الاسم', role: 'الدور', is_active: 'الحالة', branches: 'الفروع', membership: 'سندات اشتراك العضوية', projects: 'إيرادات المشاريع' });
   tx(() => {
-    q.run('UPDATE users SET full_name = ?, role = ?, is_active = ?, can_membership = ? WHERE id = ?', form.full_name, form.role, form.is_active, form.can_membership, user.id);
+    q.run('UPDATE users SET full_name = ?, role = ?, is_active = ?, can_membership = ?, can_project_revenue = ? WHERE id = ?', form.full_name, form.role, form.is_active, form.can_membership, form.can_project_revenue, user.id);
     q.run('DELETE FROM user_branches WHERE user_id = ?', user.id);
     for (const b of form.branch_ids) q.run('INSERT INTO user_branches (user_id, branch_id) VALUES (?,?)', user.id, b);
     if (Object.keys(changes).length) {
@@ -360,7 +361,7 @@ router.post('/admin/users/:id', (req, res) => {
       });
     }
   });
-  if (!form.is_active || form.role !== user.role || form.can_membership !== (user.can_membership ? 1 : 0)) destroyUserSessions(user.id);
+  if (!form.is_active || form.role !== user.role || form.can_membership !== (user.can_membership ? 1 : 0) || form.can_project_revenue !== (user.can_project_revenue ? 1 : 0)) destroyUserSessions(user.id);
   flash(req, 'success', 'تم حفظ بيانات المستخدم');
   res.redirect('/admin/users');
 });

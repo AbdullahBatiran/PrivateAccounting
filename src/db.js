@@ -214,6 +214,8 @@ db.exec(SCHEMA);
   if (!cols.has('deleted_by')) db.exec('ALTER TABLE users ADD COLUMN deleted_by INTEGER');
   // صلاحية إصدار سندات اشتراك العضوية (لموظفة غير مشرفة)
   if (!cols.has('can_membership')) db.exec('ALTER TABLE users ADD COLUMN can_membership INTEGER NOT NULL DEFAULT 0');
+  // صلاحية صفحة «إيرادات المشاريع» لمستخدم غير مشرف (مثل حساب تنمية الموارد)
+  if (!cols.has('can_project_revenue')) db.exec('ALTER TABLE users ADD COLUMN can_project_revenue INTEGER NOT NULL DEFAULT 0');
 }
 
 // كيف أُغلق الجرد: reopen (أُعيد فتحه للدار) / edit (عدّله المشرف بنسخة جديدة) / delete (حذفه المشرف، ويُسترجع من السلة)

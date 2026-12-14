@@ -40,7 +40,7 @@
       <% navItem('/admin/vat', 'excel', 'تقارير الضريبة الربعية', /^\/admin\/(vat|invoices)/) %>
       <% navItem('/admin/local-content', 'pin', 'المحتوى المحلي', /^\/admin\/local-content/) %>
       <% navItem('/admin/statements', 'file', 'بيان', /^\/admin\/statements/) %>
-      <% navItem('/admin/project-revenue', 'chart', 'إيرادات المشاريع', /^\/admin\/project-revenue/) %>
+      <% navItem('/project-revenue', 'chart', 'إيرادات المشاريع', /^\/project-revenue/) %>
       <% group('الجرد والحالات') %>
       <% navItem('/admin/inventory', 'box', 'جرد المخزون', /^\/(admin\/)?inventory/) %>
       <% navItem('/admin/assets', 'box', 'جرد الأصول', /^\/admin\/assets/) %>
@@ -56,6 +56,7 @@
       <% navItem('/my', 'inbox', 'السجل', /^\/(my|submissions|files)/) %>
       <% navItem('/inventory', 'box', 'جرد المخزون', /^\/inventory/) %>
       <% if (user.canMembership) navItem('/membership', 'users', 'سندات اشتراك العضوية', /^\/membership/) %>
+      <% if (user.canProjectRevenue) navItem('/project-revenue', 'chart', 'إيرادات المشاريع', /^\/project-revenue/) %>
     <% } %>
   </nav>
   <div class="userbox">

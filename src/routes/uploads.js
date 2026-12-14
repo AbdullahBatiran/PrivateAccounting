@@ -299,6 +299,8 @@ router.get('/', (req, res) => {
   if (req.user.isAdmin) return res.redirect('/admin/report'); // التقرير المالي أمام المشرف دائماً
   // موظفة سندات العضوية فقط (بلا فروع رفع): تبدأ من صفحة السندات
   if (req.user.canMembership && !branchesForUser(req.user).length) return res.redirect('/membership');
+  // حساب تنمية الموارد (إيرادات المشاريع فقط، بلا فروع رفع)
+  if (req.user.canProjectRevenue && !branchesForUser(req.user).length) return res.redirect('/project-revenue');
   res.redirect('/upload');
 });
 

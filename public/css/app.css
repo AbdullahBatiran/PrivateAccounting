@@ -846,3 +846,8 @@ tr.row-selected td { background: var(--primary-50); }
 .pr-filepick { display: flex; flex-direction: column; gap: .1rem; }
 .pr-filepick input[type=file] { font-size: .8rem; }
 .pr-date { max-width: 9rem; }
+/* إيرادات المشاريع: فلترة المؤسسات وسطر التعديل */
+.pr-filter { margin: 0 0 1rem; align-items: center; }
+.pr-filter select { min-width: 18rem; max-width: 100%; }
+.pr-table td.num { text-align: left; white-space: nowrap; }
+.pr-table tr.pr-editing td { background: var(--warn-50, #fffbeb); }
