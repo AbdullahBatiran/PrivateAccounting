@@ -497,7 +497,7 @@ button.x { border: 0; background: none; color: var(--danger); cursor: pointer; f
 .sheet-add { margin-top: .5rem; }
 .sheet-help { margin: .5rem 0 0; }
 .st.ready { background: var(--info-50); color: #1d4f91; }
-table.xl td.edited, table.xl td.edited input[data-cell] { background: #fff8d6; }
+table.xl td.edited { background: #fff8d6; }
 table.xl tr.manual-row td.rn { color: var(--primary); font-weight: 700; }
 table.xl input[data-cell]::placeholder { color: #9aa6a1; }
 table.xl select.type-select { border: 0; border-radius: 0; background: transparent; width: 100%; min-width: 120px; padding: .3rem .35rem; font: inherit; font-size: .84rem; cursor: pointer; }
@@ -866,3 +866,60 @@ tr.row-selected td { background: var(--primary-50); }
 .pr-table tr.pr-editing td { background: var(--warn-50, #fffbeb); }
 .xl tr[data-entity="revenue"] .w-name { min-width: 17rem; }
 .xl .bank-src { white-space: nowrap; font-size: .8rem; }
+
+/* ---------- التقرير المالي مثل Excel: شريط التنسيق والتحديد وعرض الأعمدة ---------- */
+.fx-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem 0; margin-bottom: .4rem; padding: .25rem .3rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; }
+.fx-group { display: inline-flex; align-items: center; gap: .15rem; padding: 0 .4rem; border-inline-end: 1px solid var(--border-strong); }
+.fx-group:first-child { padding-inline-start: .1rem; }
+.fx-btn { display: inline-flex; align-items: center; justify-content: center; gap: .3rem; min-width: 32px; height: 32px; padding: 0 .4rem; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--text); font: inherit; font-size: .95rem; line-height: 1; cursor: pointer; position: relative; }
+.fx-btn:hover:not(:disabled) { background: var(--primary-50); border-color: var(--primary-100); }
+.fx-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.fx-btn[aria-pressed=true] { background: var(--primary-100); border-color: var(--primary); }
+.fx-btn:disabled { opacity: .35; cursor: default; }
+.fx-btn.fx-b { font-weight: 700; }
+.fx-btn.fx-i { font-style: italic; font-family: Georgia, serif; }
+.fx-btn.fx-u { text-decoration: underline; text-underline-offset: 3px; }
+.fx-btn.fx-text { font-size: .82rem; }
+.fx-text .ic { width: 16px; height: 16px; }
+.fx-color { position: relative; display: inline-flex; }
+.fx-color [data-fx-apply] { flex-direction: column; gap: 2px; }
+.fx-color [data-fx-apply] .ic { width: 17px; height: 17px; }
+.fx-color b { font-size: .95rem; line-height: 1.1; }
+.fx-ink { display: block; width: 18px; height: 4px; border-radius: 1px; box-shadow: 0 0 0 1px rgba(0, 0, 0, .12); }
+.fx-btn.fx-arrow { min-width: 20px; padding: 0 .15rem; font-size: .7rem; color: var(--muted); }
+.fx-count { padding: 0 .6rem; }
+.fx-pop { position: absolute; z-index: 60; top: calc(100% + 4px); inset-inline-start: 0; width: max-content; padding: .5rem; display: grid; gap: .45rem; background: #fff; border: 1px solid var(--border-strong); border-radius: 8px; box-shadow: 0 10px 30px rgba(0, 0, 0, .15); font-size: .85rem; }
+.fx-grid { display: grid; grid-template-columns: repeat(9, 24px); gap: 3px; }
+.fx-swatch { width: 24px; height: 24px; padding: 0; border: 1px solid rgba(0, 0, 0, .15); border-radius: 4px; cursor: pointer; }
+.fx-swatch:hover, .fx-swatch:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
+.fx-none { border: 1px solid var(--border); border-radius: 6px; background: #fff; padding: .3rem .5rem; font: inherit; cursor: pointer; }
+.fx-none:hover { background: var(--surface-2); }
+.fx-more { display: flex; align-items: center; gap: .5rem; cursor: pointer; }
+.fx-more input[type=color] { width: 34px; height: 26px; padding: 2px; border-radius: 4px; cursor: pointer; }
+/* الخلايا المنسّقة: الحقل داخل الخلية يأخذ تنسيقها */
+table.xl td.fx-b, table.xl td.fx-b :is(input, select, a, label) { font-weight: 700; }
+table.xl td.fx-i, table.xl td.fx-i :is(input, select, a, label) { font-style: italic; }
+table.xl td.fx-u, table.xl td.fx-u :is(input, select, a, label) { text-decoration: underline; text-underline-offset: 3px; }
+table.xl td.fx-ink-on :is(input, select, a, label) { color: inherit; }
+table.xl td.fx-right, table.xl td.fx-right input { text-align: right; }
+table.xl td.fx-center, table.xl td.fx-center input { text-align: center; }
+table.xl td.fx-left, table.xl td.fx-left input { text-align: left; }
+table.xl td.fx-right .cell-files { justify-content: flex-start; }
+table.xl td.fx-center .cell-files { justify-content: center; }
+table.xl td.fx-left .cell-files { justify-content: flex-end; }
+/* خانة معدّلة وعليها تظليل: علامة صفراء في الزاوية بدل الخلفية الصفراء */
+table.xl td.edited.fx-fill { background-image: linear-gradient(225deg, #e0a800 6px, transparent 6.5px); }
+table.xl td.fx-sel { background-image: linear-gradient(rgba(30, 107, 69, .13), rgba(30, 107, 69, .13)); box-shadow: inset 0 0 0 1px #1e6b45; }
+table.xl.fx-dragging, table.xl.fx-dragging input { user-select: none; cursor: cell; }
+table.xl tbody tr[data-id] td.rn { cursor: pointer; }
+table.xl th[data-col] { cursor: pointer; }
+/* عرض الأعمدة */
+table.xl input[type=checkbox][data-cell] { width: auto; min-width: 0; }
+.fx-grip { position: absolute; top: 0; bottom: 0; inset-inline-end: 0; width: 8px; cursor: col-resize; touch-action: none; }
+.fx-grip:hover, .fx-grip.on { background: #1e6b45; opacity: .55; }
+table.xl.fx-sized { table-layout: fixed; min-width: 0; }
+table.xl.fx-sized th { overflow: hidden; text-overflow: ellipsis; }
+table.xl.fx-sized td { overflow: hidden; white-space: normal; }
+table.xl.fx-sized td :is(input:not([type=checkbox]), select) { min-width: 0 !important; max-width: 100%; text-overflow: ellipsis; }
+table.xl.fx-sized td.w-name, table.xl.fx-sized tr[data-entity] .w-name { min-width: 0; }
+@media print { .fx-bar { display: none; } table.xl td.fx-sel { background-image: none; box-shadow: none; } }

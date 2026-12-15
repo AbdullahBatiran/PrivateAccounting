@@ -45,17 +45,18 @@
     <span class="st no_invoice"><%= STATUS.no_invoice %>: <%= totals.no_invoice %></span>
     <% if (totals.no_docs) { %><span class="st no_invoice"><%= STATUS.no_docs %>: <%= totals.no_docs %></span><% } %>
   </div>
+  <%- include('partials/report-format-bar') %>
   <div class="sheet-scroll">
   <table class="xl" data-filterable>
     <thead><tr>
-      <th class="asset-col" title="الأصل لا يدخل المحتوى المحلي، ويُجرد سنوياً في صفحة جرد الأصول">أصل</th><th class="rn">#</th><th>النوع</th><th class="w-name">اسم الصرف</th><th>المبلغ</th><th>التاريخ</th><th>فاتورة</th><th>أمر صرف</th>
-      <th>البنك</th><th>إيصال</th><th>التقييد في قيود</th><th>الحالة</th><th>مرفقات إضافية</th><th>الشهر</th><th>الدار</th><th class="w-notes">ملاحظات</th><th></th>
+      <th data-col="is_asset" class="asset-col" title="الأصل لا يدخل المحتوى المحلي، ويُجرد سنوياً في صفحة جرد الأصول">أصل</th><th class="rn">#</th><th data-col="type">النوع</th><th data-col="name" class="w-name">اسم الصرف</th><th data-col="amount">المبلغ</th><th data-col="date">التاريخ</th><th data-col="invoice">فاتورة</th><th data-col="order">أمر صرف</th>
+      <th data-col="bank">البنك</th><th data-col="receipt">إيصال</th><th data-col="posted">التقييد في قيود</th><th data-col="status">الحالة</th><th data-col="extra">مرفقات إضافية</th><th data-col="month">الشهر</th><th data-col="city">الدار</th><th data-col="notes" class="w-notes">ملاحظات</th><th></th>
     </tr></thead>
     <tbody>
     <% if (!expenses.length) { %><tr><td colspan="17" class="empty">لا توجد عمليات صرف. كل ملف ترفعه الدور أو يُرفع في أوامر الصرف يظهر هنا تلقائياً، وتستطيعين إضافة مصروف بنفسك من الزر بالأسفل.</td></tr><% } %>
     <% pageRows.forEach(function (r, i) {
          const auto = function (k) { return r.manual ? '' : (r.auto[k] == null ? '' : String(r.auto[k])); }; %>
-      <tr id="expense-<%= r.id %>" data-entity="expense" data-id="<%= r.id %>" class="<%= r.manual ? 'manual-row' : '' %>">
+      <tr id="expense-<%= r.id %>" data-entity="expense" data-id="<%= r.id %>"<% if (formats[r.id]) { %> data-fmt="<%= JSON.stringify(formats[r.id]) %>"<% } %> class="<%= r.manual ? 'manual-row' : '' %>">
         <td class="asset-col"><input type="checkbox" data-cell="is_asset" <%= r.isAsset ? 'checked' : '' %> aria-label="هذا المصروف أصل" title="أصل (يُجرد سنوياً ولا يدخل المحتوى المحلي)"></td>
         <td class="rn" title="<%= r.manual ? 'سطر أضافه المشرف' : 'من الملفات المرفوعة' %>"><%= pg.offset + i + 1 %><%= r.manual ? '✎' : '' %></td>
         <td class="<%= r.edited.type ? 'edited' : '' %>"><select data-cell="type" class="type-select" title="<%= r.edited.type ? 'معدّل يدوياً — التلقائي: ' + (r.auto.type || '-') : 'تلقائي' %>"><option value="">تلقائي<%= r.auto.type ? ' (' + r.auto.type + ')' : '' %></option><% typeOptions.concat(typeOptions.includes(r.type) || !r.type ? [] : [r.type]).forEach(function (t) { %><option value="<%= t %>"<%= r.type === t ? ' selected' : '' %>><%= t %></option><% }) %></select></td>
@@ -85,13 +86,14 @@
 <% } else if (f.tab === 'revenues') { %>
   <div class="sheet-stats"><span>إجمالي الإيرادات: <b dir="ltr"><%= fmtAmount(revenueTotal) %></b></span>
     <% const postedN = revenues.filter(function (r) { return r.posted_at; }).length; %><span class="st complete">مقيّد: <%= postedN %></span><span class="st ready">غير مقيّد: <%= revenues.length - postedN %></span></div>
+  <%- include('partials/report-format-bar') %>
   <div class="sheet-scroll">
   <table class="xl" data-filterable>
-    <thead><tr><th class="rn">#</th><th class="w-name">اسم الإيراد</th><th>المبلغ</th><th>التاريخ</th><th>البنك</th><th>إيصال</th><th>التقييد في قيود</th><th>الحالة</th><th>الشهر</th><th class="w-notes">ملاحظات</th><th>مرفقات إضافية</th><th></th></tr></thead>
+    <thead><tr><th class="rn">#</th><th data-col="name" class="w-name">اسم الإيراد</th><th data-col="amount">المبلغ</th><th data-col="date">التاريخ</th><th data-col="bank">البنك</th><th data-col="receipt">إيصال</th><th data-col="posted">التقييد في قيود</th><th data-col="status">الحالة</th><th data-col="month">الشهر</th><th data-col="notes" class="w-notes">ملاحظات</th><th data-col="extra">مرفقات إضافية</th><th></th></tr></thead>
     <tbody>
     <% if (!revenues.length) { %><tr><td colspan="12" class="empty">لا توجد إيرادات. إيرادات كشف البنك تظهر هنا تلقائياً عند رفعه في <a href="/admin/statements/bank">التسويات البنكية</a>، وتستطيعين إضافة إيراد بنفسك من الزر بالأسفل.</td></tr><% } %>
     <% pageRows.forEach(function (r, i) { const B = r.bankSrc; const ed = function (k) { return B && B.edited[k] ? 'edited' : ''; }; %>
-      <tr id="revenue-<%= r.id %>" data-entity="revenue" data-id="<%= r.id %>" <%= B ? 'data-bank' : '' %>>
+      <tr id="revenue-<%= r.id %>" data-entity="revenue" data-id="<%= r.id %>"<% if (formats[r.id]) { %> data-fmt="<%= JSON.stringify(formats[r.id]) %>"<% } %> <%= B ? 'data-bank' : '' %>>
         <td class="rn" title="<%= B ? 'من كشف البنك' : 'سطر أضافه المشرف' %>"><%= pg.offset + i + 1 %><%= B ? '' : '✎' %></td>
         <td class="<%= ed('name') %>"><input data-cell="name" value="<%= r.name %>" placeholder="<%= B ? B.auto.name : '' %>" class="w-name"><% if (B) { %><div class="bank-src"><a class="doc-link small" href="<%= B.url %>"><%- icon('link') %> كشف البنك (<%= B.auto.count %>)</a></div><% if (B.auto.missing) { %><div class="cell-alert"><%- icon('alert') %> لم يعد في كشف البنك. أبقيناه لأنك عدّلتِه أو قيّدتِه؛ احذفيه إن لم يلزم.</div><% } %><% } %></td>
         <td class="<%= ed('amount') %>"><input data-cell="amount" value="<%= r.amount ?? '' %>" placeholder="<%= B ? B.auto.amount : '' %>" inputmode="decimal" dir="ltr" class="num"><% if (B && B.edited.amount) { %><div class="muted small">في الكشف: <span dir="ltr"><%= fmtAmount(B.auto.amount) %></span></div><% } %></td>
@@ -115,12 +117,13 @@
 
 <% } else { %>
   <div class="sheet-stats"><span>إجمالي العائد المالي: <b dir="ltr"><%= fmtAmount(volunteerTotal) %></b></span></div>
+  <%- include('partials/report-format-bar') %>
   <div class="sheet-scroll">
   <table class="xl" data-filterable>
-    <thead><tr><th class="rn">#</th><th class="w-name">المتطوع</th><th>رقم الهوية</th><th>العائد المالي</th><th>الساعات</th><th>التاريخ</th><th>قسم التطوع</th><th>العقد</th><th>محضر التسعير</th><th>الحالة</th><th>الشهر</th><th class="w-notes">ملاحظات</th><th></th></tr></thead>
+    <thead><tr><th class="rn">#</th><th data-col="volunteer" class="w-name">المتطوع</th><th data-col="national_id">رقم الهوية</th><th data-col="financial_return">العائد المالي</th><th data-col="hours">الساعات</th><th data-col="date">التاريخ</th><th data-col="department">قسم التطوع</th><th data-col="contract">العقد</th><th data-col="pricing">محضر التسعير</th><th data-col="status">الحالة</th><th data-col="month">الشهر</th><th data-col="notes" class="w-notes">ملاحظات</th><th></th></tr></thead>
     <tbody>
     <% pageRows.forEach(function (r, i) { %>
-      <tr id="volunteer-<%= r.id %>" data-entity="volunteer" data-id="<%= r.id %>">
+      <tr id="volunteer-<%= r.id %>" data-entity="volunteer" data-id="<%= r.id %>"<% if (formats[r.id]) { %> data-fmt="<%= JSON.stringify(formats[r.id]) %>"<% } %>>
         <td class="rn"><%= pg.offset + i + 1 %></td>
         <td><input data-cell="volunteer" value="<%= r.volunteer %>" class="w-name"></td>
         <td><input data-cell="national_id" value="<%= r.national_id || '' %>" dir="ltr"></td>
@@ -221,4 +224,5 @@
 <% if (qoyodOn) { %><script src="/static/js/qoyod-accounts.js?v=<%= assetV %>" defer></script><% } %>
 <script src="/static/js/report.js?v=<%= assetV %>" defer></script>
 <script src="/static/js/xl-filter.js?v=<%= assetV %>" defer></script>
+<script src="/static/js/xl-format.js?v=<%= assetV %>" defer></script>
 <%- include('partials/foot') %>

@@ -1,0 +1,32 @@
+<%# شريط التنسيق فوق ورقة التقرير (مثل Excel): يعمل على الخلايا المحددة — public/js/xl-format.js %>
+<div class="fx-bar" data-fx-bar role="toolbar" aria-label="تنسيق الخلايا">
+  <div class="fx-group">
+    <button type="button" class="fx-btn" data-fx-undo title="تراجع عن آخر تنسيق" aria-label="تراجع عن آخر تنسيق" disabled><%- icon('undo') %></button>
+  </div>
+  <div class="fx-group">
+    <button type="button" class="fx-btn fx-b" data-fx-toggle="b" title="غامق (Ctrl+B)" aria-label="غامق" aria-pressed="false">B</button>
+    <button type="button" class="fx-btn fx-i" data-fx-toggle="i" title="مائل (Ctrl+I)" aria-label="مائل" aria-pressed="false">I</button>
+    <button type="button" class="fx-btn fx-u" data-fx-toggle="u" title="تحته خط (Ctrl+U)" aria-label="تحته خط" aria-pressed="false">U</button>
+  </div>
+  <div class="fx-group">
+    <span class="fx-color" data-fx-color="f" data-default="FFF2A8">
+      <button type="button" class="fx-btn" data-fx-apply title="تظليل الخلايا بآخر لون" aria-label="تظليل الخلايا بآخر لون"><%- icon('bucket') %><i class="fx-ink"></i></button><button type="button" class="fx-btn fx-arrow" data-fx-open title="اختيار لون التظليل" aria-label="اختيار لون التظليل" aria-expanded="false">▾</button>
+    </span>
+    <span class="fx-color" data-fx-color="c" data-default="C00000">
+      <button type="button" class="fx-btn" data-fx-apply title="تلوين الخط بآخر لون" aria-label="تلوين الخط بآخر لون"><b>A</b><i class="fx-ink"></i></button><button type="button" class="fx-btn fx-arrow" data-fx-open title="اختيار لون الخط" aria-label="اختيار لون الخط" aria-expanded="false">▾</button>
+    </span>
+  </div>
+  <div class="fx-group">
+    <button type="button" class="fx-btn" data-fx-align="right" title="محاذاة لليمين" aria-label="محاذاة لليمين" aria-pressed="false"><%- icon('alignright') %></button>
+    <button type="button" class="fx-btn" data-fx-align="center" title="توسيط" aria-label="توسيط" aria-pressed="false"><%- icon('aligncenter') %></button>
+    <button type="button" class="fx-btn" data-fx-align="left" title="محاذاة لليسار" aria-label="محاذاة لليسار" aria-pressed="false"><%- icon('alignleft') %></button>
+  </div>
+  <div class="fx-group">
+    <button type="button" class="fx-btn fx-text" data-fx-clear title="إزالة كل التنسيق من الخلايا المحددة"><%- icon('eraser') %> مسح التنسيق</button>
+  </div>
+  <div class="fx-group">
+    <button type="button" class="fx-btn fx-text" data-fx-fit title="يوسّع كل عمود حتى يظهر محتواه كاملاً"><%- icon('colwidth') %> توسيع الأعمدة حسب المحتوى</button>
+    <button type="button" class="fx-btn fx-text" data-fx-width-reset hidden>العرض الأصلي</button>
+  </div>
+  <span class="fx-count muted small" data-fx-count aria-live="polite"></span>
+</div>

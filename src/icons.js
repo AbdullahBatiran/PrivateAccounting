@@ -35,6 +35,13 @@ const P = {
   menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
   filter: '<path d="M3 5h18l-7 8.5V20l-4-2v-4.5Z"/>',
   box: '<path d="M21 8 12 3 3 8v8l9 5 9-5Z"/><path d="m3 8 9 5 9-5"/><path d="M12 13v8"/>',
+  bucket: '<path d="m11 3 8 8-7.5 7.5a2 2 0 0 1-2.8 0L3.5 13.3a2 2 0 0 1 0-2.8Z"/><path d="M4 12h14"/><path d="M21 15s1.5 2 1.5 3.2a1.5 1.5 0 0 1-3 0C19.5 17 21 15 21 15Z"/>',
+  eraser: '<path d="m7 20-4-4a2 2 0 0 1 0-2.8L12.2 4a2 2 0 0 1 2.8 0l5 5a2 2 0 0 1 0 2.8L12 20Z"/><path d="M21 20H7M8.5 8 16 15.5"/>',
+  undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>',
+  alignright: '<path d="M3 5h18M9 10h12M3 15h18M9 20h12"/>',
+  aligncenter: '<path d="M3 5h18M6 10h12M3 15h18M6 20h12"/>',
+  alignleft: '<path d="M3 5h18M3 10h12M3 15h18M3 20h12"/>',
+  colwidth: '<path d="M4 4v16M20 4v16"/><path d="M8 12h8"/><path d="m10.5 9-3 3 3 3M13.5 9l3 3-3 3"/>',
   chart: '<path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 5-6"/>',
 };
 

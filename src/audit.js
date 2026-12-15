@@ -51,6 +51,7 @@ export const ACTION_LABELS = {
   qoyod_map: 'تعديل حسابات الربط مع قيود',
   qoyod_accounts: 'تحديث دليل حسابات قيود',
   report_update: 'تعديل في التقرير المالي',
+  report_format: 'تنسيق خلايا في التقرير المالي',
   report_row_create: 'إضافة سطر في التقرير المالي',
   report_bank_revenue: 'انعكاس إيرادات كشف البنك على التقرير المالي',
   report_row_delete: 'حذف سطر من التقرير المالي',

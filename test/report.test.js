@@ -688,3 +688,42 @@ test('النوع: أربعة خيارات، يُستنتج تلقائياً عن
   assert.equal(g('تذكرة سفر الى الرياض'), null);
   assert.equal(g('بنزين'), null);
 });
+
+test('تنسيق الخلايا: حفظ، وعرض، ونقل إلى Excel، وإزالة', async () => {
+  await admin.post('/admin/report/revenue/new', { back: '/admin/report?tab=revenues' });
+  const id = db.prepare('SELECT MAX(id) AS id FROM revenues').get().id;
+  const page = `/admin/report?tab=revenues&year=${YEAR}`;
+  await admin.get(page);
+  await admin.post(`/admin/report/revenue/${id}/update`, { field: 'name', value: 'إيراد منسّق' });
+  const send = (changes, entity = 'revenue') => admin.post(`/admin/report/${entity}/format`, { changes: typeof changes === 'string' ? changes : JSON.stringify(changes) });
+  const saved = () => db.prepare("SELECT col, fmt FROM report_formats WHERE entity = 'revenue' AND entity_id = ? ORDER BY col").all(id).map((x) => [x.col, JSON.parse(x.fmt)]);
+
+  // القيم غير الصالحة تُسقط ولا تُحفظ
+  let r = await send([{ id, cells: { name: { b: 1, c: 'c00000', f: 'FFF2A8', a: 'center', x: 'url(x)' }, amount: { f: 'red;}', a: 'justify' } } }]);
+  assert.equal(r.status, 200, r.text);
+  assert.deepEqual(saved(), [['name', { b: 1, c: 'C00000', f: 'FFF2A8', a: 'center' }]]);
+  assert.match((await admin.get(page)).text, /data-fx-bar/);
+  assert.match((await admin.get(page)).text, /data-fmt="[^"]*FFF2A8/);
+
+  // نفس التنسيق في ملف Excel على خلية الاسم
+  r = await admin.get(`/admin/report/export.xlsx?year=${YEAR}`);
+  const ws = XLSX.read(r.buf, { type: 'buffer', cellStyles: true }).Sheets['الإيرادات'];
+  const at = Object.keys(ws).find((k) => ws[k]?.v === 'إيراد منسّق');
+  assert.equal(ws[at].s.fgColor.rgb, 'FFF2A8');
+  assert.equal(ws.A1.s?.fgColor, undefined, 'العناوين بلا تظليل');
+
+  // الرفض: عمود أو سطر أو ورقة غير معروفة، أو طلب تالف، ولا يُحفظ شيء من الطلب المرفوض
+  assert.equal((await send([{ id, cells: { amount: { b: 1 }, posted_at: { b: 1 } } }])).status, 400);
+  assert.equal((await send([{ id: 999999, cells: { name: { b: 1 } } }])).status, 400);
+  assert.equal((await send([{ id, cells: { name: { b: 1 } } }], 'constructor')).status, 400);
+  assert.equal((await send('{')).status, 400);
+  assert.equal(saved().length, 1);
+
+  // الموظفة لا تنسّق، والإزالة تحذف السطر، والحذف النهائي للإيراد يحذف تنسيقه
+  await dar.get('/');
+  assert.equal((await dar.post('/admin/report/revenue/format', { changes: JSON.stringify([{ id, cells: { name: null } }]) })).status, 403);
+  await send([{ id, cells: { name: null, notes: { i: 1 } } }]);
+  assert.deepEqual(saved(), [['notes', { i: 1 }]]);
+  db.prepare('DELETE FROM revenues WHERE id = ?').run(id);
+  assert.deepEqual(saved(), []);
+});

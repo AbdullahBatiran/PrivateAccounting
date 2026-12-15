@@ -1,7 +1,6 @@
 // التقرير المالي لجمعية حماية الأسرة: جدول بثلاث أوراق (المصروفات، الإيرادات، الخدمات التطوعية) يُحرَّر داخل البرنامج
 import { Router } from 'express';
 import fs from 'node:fs';
-import XLSX from 'xlsx';
 import { q, tx } from '../db.js';
 import { requireLogin, requireAdmin, flash, csrfOk } from '../auth.js';
 import { audit } from '../audit.js';
@@ -13,7 +12,7 @@ import {
   reportRows, reportTotals, parseReportFilters, ordersCityId, ORDERS_NAME, ORDERS_SETTING, STATUS, attachmentsFor, monthName, EXPENSE_TYPES,
 } from '../expenses.js';
 import { isEnabled as qoyodEnabled, cachedAccounts, hasKey as qoyodKey, getMap as qoyodMap } from '../qoyod.js';
-import { brandXlsx } from '../xlsxBrand.js';
+import { RichBook } from '../xlsxRich.js';
 import { custodyOver } from '../notices.js';
 import { autoOf, RESTORABLE } from '../statements/bank/revenueSync.js';
 
@@ -46,6 +45,12 @@ export const FILE_FIELDS = {
   expense: { invoice: 'فاتورة', order: 'أمر صرف', receipt: 'إيصال', extra: 'مرفقات إضافية' },
   revenue: { receipt: 'إيصال', extra: 'مرفقات إضافية' },
   volunteer: { contract: 'العقد', pricing: 'محضر التسعير', extra: 'مرفقات إضافية' },
+};
+// أعمدة كل ورقة التي تقبل التنسيق (نفس data-col في رؤوس الجدول)
+export const FORMAT_COLS = {
+  expense: ['is_asset', 'type', 'name', 'amount', 'date', 'invoice', 'order', 'bank', 'receipt', 'posted', 'status', 'extra', 'month', 'city', 'notes'],
+  revenue: ['name', 'amount', 'date', 'bank', 'receipt', 'posted', 'status', 'month', 'notes', 'extra'],
+  volunteer: ['volunteer', 'national_id', 'financial_return', 'hours', 'date', 'department', 'contract', 'pricing', 'status', 'month', 'notes'],
 };
 const ENTITY_LABEL = { expense: 'مصروف', revenue: 'إيراد', volunteer: 'خدمة تطوعية' };
 
@@ -110,6 +115,52 @@ function bankSource(r) {
   };
 }
 
+// ---------- تنسيق الخلايا: غامق/مائل/تحته خط (b, i, u)، لون الخط (c)، التظليل (f)، المحاذاة (a) ----------
+/** تنسيق سليم، أو null إن كان فارغاً */
+function cleanFormat(raw) {
+  const out = {};
+  for (const k of ['b', 'i', 'u']) if (raw?.[k]) out[k] = 1;
+  for (const k of ['c', 'f']) if (/^[0-9A-Fa-f]{6}$/.test(raw?.[k] ?? '')) out[k] = raw[k].toUpperCase();
+  if (['right', 'center', 'left'].includes(raw?.a)) out.a = raw.a;
+  return Object.keys(out).length ? out : null;
+}
+/** تنسيقات ورقة: { رقم السطر: { العمود: التنسيق } } */
+function formatsFor(entity) {
+  const out = {};
+  for (const r of q.all('SELECT entity_id, col, fmt FROM report_formats WHERE entity = ?', entity)) (out[r.entity_id] ||= {})[r.col] = JSON.parse(r.fmt);
+  return out;
+}
+/** نمط خلية Excel من تنسيق الشاشة */
+const xlsxStyle = (x) => (x ? { font: { b: x.b, i: x.i, u: x.u, color: x.c }, fill: x.f, align: x.a ? { h: x.a } : undefined } : undefined);
+
+/** حفظ تنسيق خلية أو أكثر: changes = JSON [{ id, cells: { العمود: التنسيق | null } }] */
+router.post('/admin/report/:entity/format', (req, res) => {
+  const { entity } = req.params;
+  const bad = (error) => res.status(400).json({ ok: false, error });
+  if (!Object.hasOwn(FORMAT_COLS, entity)) return bad('ورقة غير معروفة');
+  let changes;
+  try { changes = JSON.parse(String(req.body.changes || '')); } catch { return bad('طلب غير صحيح'); }
+  if (!Array.isArray(changes) || !changes.length || changes.length > PAGE_SIZE) return bad('طلب غير صحيح');
+  const list = [];
+  for (const ch of changes) {
+    const id = toInt(ch?.id);
+    if (!id || !q.get(`SELECT 1 FROM ${TABLE[entity]} WHERE id = ? AND deleted_at IS NULL`, id)) return bad('السطر غير موجود، حدّثي الصفحة');
+    for (const [col, fmt] of Object.entries(ch.cells || {})) {
+      if (!FORMAT_COLS[entity].includes(col)) return bad('عمود غير معروف');
+      list.push([id, col, cleanFormat(fmt)]);
+    }
+  }
+  if (!list.length) return bad('لا توجد خلايا محددة');
+  tx(() => {
+    for (const [id, col, fmt] of list) {
+      if (fmt) q.run('INSERT INTO report_formats (entity, entity_id, col, fmt) VALUES (?,?,?,?) ON CONFLICT(entity, entity_id, col) DO UPDATE SET fmt = excluded.fmt', entity, id, col, JSON.stringify(fmt));
+      else q.run('DELETE FROM report_formats WHERE entity = ? AND entity_id = ? AND col = ?', entity, id, col);
+    }
+    audit(req, { action: 'report_format', entityType: entity, entityId: list[0][0], summary: `تنسيق ${list.length} خلية في ورقة ${TABS[`${entity}s`]} بالتقرير المالي` });
+  });
+  res.json({ ok: true });
+});
+
 // آخر فلاتر اختارتها المشرفة (السنة، الشهر، الدار، الحالة، البحث، الورقة، الصفحة) تبقى حتى تغيّرها
 const LAST_Q = 'rq';
 const lastQuery = (req) => String(req.cookies?.[LAST_Q] || '');
@@ -130,6 +181,7 @@ router.get('/admin/report', (req, res) => {
   const pg = paginate(current, f);
   const pageUrl = (p) => buildUrl('/admin/report', { tab: f.tab, year: f.year, month: f.month, city: f.city, status: f.status, q: f.q, page: p > 1 ? p : '' });
   res.render('report', {
+    formats: formatsFor(f.tab.slice(0, -1)),
     pg, pageUrl, pageRows: f.tab === 'expenses' ? pg.rows.map((r) => ({ ...r, custodyOver: r.invoiceId ? custodyOver(r.invoiceId) : null })) : pg.rows,
     qoyodOn: f.tab === 'expenses' && qoyodEnabled(), qoyodAccounts: f.tab === 'expenses' && qoyodEnabled() ? cachedAccounts().list : [],
     qoyodInventories: cachedAccounts().inventories, qoyodProjects: cachedAccounts().projects,
@@ -368,7 +420,7 @@ router.get('/admin/report/export.xlsx', (req, res) => {
   const exp = reportRows(f);
   const rev = manualRows('revenue', f);
   const vol = manualRows('volunteer', f);
-  const wb = XLSX.utils.book_new();
+  const wb = new RichBook({ defaultFont: { name: 'Calibri', sz: 12 } });
 
   const d1 = [['النوع', 'اسم الصرف', 'المبلغ', 'التاريخ', 'فاتورة', 'أمر صرف', 'البنك', 'إيصال', 'الحالة', 'مرفقات إضافية', 'الشهر', 'الدار', 'رقم القيد', 'ملاحظات']];
   for (const r of exp) {
@@ -385,18 +437,20 @@ router.get('/admin/report/export.xlsx', (req, res) => {
   for (const r of vol) d3.push([r.volunteer, r.national_id || '', r.financial_return ?? '', r.hours ?? '', r.date || '', r.department || '', names(r.attachments.contract), names(r.attachments.pricing), r.status || '', r.month, r.notes || '']);
   d3.push([], ['الإجمالي', '', vol.reduce((s, r) => s + (Number(r.financial_return) || 0), 0)]);
 
-  for (const [data, name, widths] of [
-    [d1, 'المصروفات', [14, 50, 12, 12, 26, 26, 12, 22, 18, 22, 10, 16, 12, 30]],
-    [d2, 'الإيرادات', [40, 12, 12, 14, 22, 12, 10, 30, 22, 12, 12]],
-    [d3, 'الخدمات التطوعية', [24, 14, 14, 10, 12, 18, 22, 22, 12, 10, 30]],
+  // keys: عمود الشاشة المقابل لكل عمود في الملف، لينتقل تنسيق الخلايا معه
+  for (const [data, entity, rows, keys, widths] of [
+    [d1, 'expense', exp, ['type', 'name', 'amount', 'date', 'invoice', 'order', 'bank', 'receipt', 'status', 'extra', 'month', 'city', 'posted', 'notes'], [14, 50, 12, 12, 26, 26, 12, 22, 18, 22, 10, 16, 12, 30]],
+    [d2, 'revenue', rev, ['name', 'amount', 'date', 'bank', 'receipt', 'status', 'month', 'notes', 'extra', 'posted', 'posted'], [40, 12, 12, 14, 22, 12, 10, 30, 22, 12, 12]],
+    [d3, 'volunteer', vol, ['volunteer', 'national_id', 'financial_return', 'hours', 'date', 'department', 'contract', 'pricing', 'status', 'month', 'notes'], [24, 14, 14, 10, 12, 18, 22, 22, 12, 10, 30]],
   ]) {
-    const ws = XLSX.utils.aoa_to_sheet(data);
-    ws['!cols'] = widths.map((wch) => ({ wch }));
-    XLSX.utils.book_append_sheet(wb, ws, name);
+    const formats = formatsFor(entity);
+    const sh = wb.sheet(TABS[`${entity}s`], { rtl: true, cols: widths });
+    data.forEach((line, i) => line.forEach((v, c) => {
+      const fmt = formats[rows[i - 1]?.id]?.[keys[c]]; // السطر الأول عناوين
+      if (fmt || (v != null && v !== '')) sh.cell([i + 1, c], v, xlsxStyle(fmt));
+    }));
   }
-  wb.Workbook = { Views: [{ RTL: true }] };
-  const raw = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
-  const buf = brandXlsx(raw); // قالب الجمعية
+  const buf = wb.build(); // بقالب الجمعية
   audit(req, { action: 'report_export', summary: `تصدير التقرير المالي إلى Excel (${filterLabel(f)})` });
   res.set({
     'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

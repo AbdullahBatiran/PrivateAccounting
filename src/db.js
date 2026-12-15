@@ -300,6 +300,19 @@ CREATE TABLE IF NOT EXISTS revenues (
   updated_at TEXT,
   deleted_at TEXT
 );
+-- تنسيق خلايا التقرير المالي (غامق، لون الخط، التظليل…): سطر لكل خلية منسّقة، fmt = JSON
+CREATE TABLE IF NOT EXISTS report_formats (
+  entity TEXT NOT NULL,
+  entity_id INTEGER NOT NULL,
+  col TEXT NOT NULL,
+  fmt TEXT NOT NULL,
+  PRIMARY KEY (entity, entity_id, col)
+) WITHOUT ROWID;
+-- حذف السطر نهائياً يحذف تنسيقه، فلا ينتقل إلى سطر جديد يأخذ نفس الرقم
+CREATE TRIGGER IF NOT EXISTS report_formats_revenue AFTER DELETE ON revenues
+BEGIN DELETE FROM report_formats WHERE entity = 'revenue' AND entity_id = OLD.id; END;
+CREATE TRIGGER IF NOT EXISTS report_formats_expense AFTER DELETE ON expense_entries
+BEGIN DELETE FROM report_formats WHERE entity = 'expense' AND entity_id = OLD.id; END;
 -- الخدمات التطوعية (إدخال يدوي من المشرف)
 CREATE TABLE IF NOT EXISTS volunteer_services (
   id INTEGER PRIMARY KEY,
