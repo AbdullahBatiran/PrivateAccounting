@@ -4,6 +4,7 @@
   const ctxHidden = '<input type="hidden" name="_csrf" value="' + csrf + '"><input type="hidden" name="tab" value="' + tab + '"><input type="hidden" name="year" value="' + year + '"><input type="hidden" name="quarter" value="' + quarter + '">' + (donor ? '<input type="hidden" name="donor" value="' + donor + '">' : '');
   const here = url({ tab: tab, year: year, quarter: quarter, donor: donor });
   const amountLabel = tab === 'donors' ? 'مبلغ الدعم' : 'المبلغ';
+  const person = tab === 'persons'; // صفحة الأفراد: عمود اسم المتبرع
   const dmy = function (d) { return String(d || '').split('-').reverse().join('/'); };
 %>
 <div class="page-head">
@@ -27,18 +28,19 @@
 
 <div class="stats">
   <div class="stat ok"><div class="stat-n"><%= fmtAmount(totals[tab]) %></div><div class="stat-l">إجمالي <%= SECTIONS[tab].label %> — <%= qLabel %> <%= year %></div></div>
-  <div class="stat"><div class="stat-n"><%= fmtAmount(totals.all) %></div><div class="stat-l">إجمالي إيرادات المشاريع (الصفحات الثلاث)</div></div>
+  <div class="stat"><div class="stat-n"><%= fmtAmount(totals.all) %></div><div class="stat-l">إجمالي إيرادات المشاريع (كل الصفحات)</div></div>
 </div>
 
 <%# جدول سطور مع تعديل مباشر؛ files: إظهار عمود الفواتير %>
 <% const entryTable = function (rows, files, emptyText) { %>
   <div class="table-scroll"><table class="table pr-table">
-    <thead><tr><th>#</th><th>المشروع</th><th><%= amountLabel %></th><th>التاريخ</th><% if (files) { %><th>الفواتير المرفقة</th><% } %><th></th></tr></thead>
+    <thead><tr><th>#</th><% if (person) { %><th>اسم المتبرع</th><% } %><th>المشروع</th><th><%= amountLabel %></th><th>التاريخ</th><% if (files) { %><th>الفواتير المرفقة</th><% } %><th></th></tr></thead>
     <tbody>
     <% rows.forEach(function (r, i) { const fid = 'e-' + r.id; const editing = r.id === editId; %>
       <% if (!editing) { %>
       <tr id="row-<%= r.id %>">
         <td><%= i + 1 %></td>
+        <% if (person) { %><td><%= r.person || '—' %></td><% } %>
         <td><%= r.project %></td>
         <td class="num" dir="ltr"><%= fmtAmount(r.amount) %></td>
         <td dir="ltr"><%= dmy(r.date) %></td>
@@ -54,6 +56,7 @@
       <% } else { %>
       <tr id="row-<%= r.id %>" class="pr-editing">
         <td><%= i + 1 %></td>
+        <% if (person) { %><td><input name="person" form="<%= fid %>" value="<%= r.person || '' %>" aria-label="اسم المتبرع"></td><% } %>
         <td><input name="project" form="<%= fid %>" value="<%= r.project %>" required aria-label="المشروع" autofocus></td>
         <td><input name="amount" form="<%= fid %>" value="<%= r.amount %>" inputmode="decimal" dir="ltr" required aria-label="المبلغ" class="pr-amount"></td>
         <td><input name="date" form="<%= fid %>" value="<%= dmy(r.date) %>" placeholder="يوم/شهر/سنة" inputmode="numeric" required aria-label="التاريخ (يوم/شهر/سنة)" class="pr-date"></td>
@@ -74,12 +77,13 @@
       </tr>
       <% } %>
     <% }) %>
-    <% if (!rows.length) { %><tr><td colspan="<%= files ? 6 : 5 %>" class="muted"><%= emptyText %></td></tr><% } %>
+    <% if (!rows.length) { %><tr><td colspan="<%= (files ? 6 : 5) + (person ? 1 : 0) %>" class="muted"><%= emptyText %></td></tr><% } %>
     </tbody>
   </table></div>
 <% } %>
 <% const addForm = function (extra, files) { %>
   <form method="post" action="<%= base %>/entry" <%- files ? 'enctype="multipart/form-data"' : '' %> class="row-form pr-add"><%- ctxHidden %><%- extra %>
+    <% if (person) { %><input name="person" placeholder="اسم المتبرع (اختياري)" aria-label="اسم المتبرع"><% } %>
     <input name="project" placeholder="اسم المشروع" required aria-label="اسم المشروع">
     <input name="amount" placeholder="<%= amountLabel %>" inputmode="decimal" dir="ltr" required aria-label="المبلغ">
     <input name="date" placeholder="يوم/شهر/سنة" inputmode="numeric" required aria-label="التاريخ (يوم/شهر/سنة)" class="pr-date">
@@ -134,6 +138,14 @@
   </details>
 </div>
 <% }) %>
+
+<% } else if (person) { %>
+<div class="card" id="persons">
+  <h2><%- icon('users') %> أفراد — <%= fmtAmount(totals.persons) %> <span class="muted small">(<%= rows.length %> مشروع)</span></h2>
+  <p class="muted small">اكتبي اسم المتبرع (أو اتركيه فارغاً)، واسم المشروع، والمبلغ، والتاريخ، وأرفقي الفواتير.</p>
+  <% entryTable(rows, true, 'لا توجد مشاريع في ' + qLabel + ' ' + year + '.') %>
+  <% addForm('', true) %>
+</div>
 
 <% } else { %>
 <div class="card" id="ihsan">

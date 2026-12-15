@@ -92,7 +92,7 @@ export class QoyodError extends Error {
   constructor(message, { ambiguous = false } = {}) { super(message); this.ambiguous = ambiguous; }
 }
 
-async function call(method, path, body, { allow404 = false } = {}) {
+async function call(method, path, body, { allow404 = false, timeout = 20000 } = {}) {
   const key = (process.env.QOYOD_API_KEY || '').trim();
   if (!key) throw new QoyodError('مفتاح قيود غير موجود في ملف .env');
   let res;
@@ -101,10 +101,10 @@ async function call(method, path, body, { allow404 = false } = {}) {
       method,
       headers: { 'API-KEY': key, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
       body: body ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.timeout(20000),
+      signal: AbortSignal.timeout(timeout),
     });
   } catch (e) {
-    throw new QoyodError(e.name === 'TimeoutError' ? 'قيود لم يرد خلال 20 ثانية' : 'تعذّر الاتصال ببرنامج قيود (تأكدي من الإنترنت)', { ambiguous: method !== 'GET' });
+    throw new QoyodError(e.name === 'TimeoutError' ? `قيود لم يرد خلال ${timeout / 1000} ثانية` : 'تعذّر الاتصال ببرنامج قيود (تأكدي من الإنترنت)', { ambiguous: method !== 'GET' });
   }
   let text;
   try { text = await res.text(); } catch { throw new QoyodError('انقطع الاتصال أثناء رد قيود', { ambiguous: method !== 'GET' }); }
@@ -171,6 +171,14 @@ export async function refreshAccounts() {
   return out;
 }
 
+/** أرصدة الحسابات الآن في قيود (قراءة فقط): [{ id, code, name, type, balance }] */
+export async function accountBalances() {
+  const raw = await listAll('/accounts', 'accounts', 500);
+  return raw.filter((a) => a.id != null && (!a.status || a.status === 'Active')).map((a) => ({
+    id: a.id, code: String(a.code ?? ''), name: a.name_ar || a.name || a.name_en || '', type: a.type || '', balance: Number(a.balance) || 0,
+  }));
+}
+
 /** الحسابات مجمّعة حسب النوع لقوائم الاختيار (المصروفات أولاً) */
 export const TYPE_LABELS = { Expense: 'المصروفات', Asset: 'الأصول (البنوك والعهد)', Liability: 'الخصوم', Revenue: 'الإيرادات', Equity: 'حقوق الملكية' };
 export function accountGroups(list) {
@@ -221,14 +229,15 @@ const r2 = (n) => Math.round(Number(n) * 100) / 100;
  * ينشئ القيد في قيود. lines = [{ account, debit, credit, inventory, project, comment }]
  * الموقع والمشروع لكل بند على حدة.
  */
-export async function createJournalEntry({ date, description, lines, onCreated }) {
-  const data = await call('POST', '/journal_entries', entryBody({ date, description, lines }));
+export async function createJournalEntry({ date, description, lines, onCreated, strict = false }) {
+  // القيد المفصل (مئات البنود) يحتاج وقتاً أطول
+  const data = await call('POST', '/journal_entries', entryBody({ date, description, lines }), { timeout: lines.length > 50 ? 120000 : 20000 });
   const entry = data?.journal_entry || data;
   const id = entry?.id ?? null;
   if (id == null) throw new QoyodError('قيود لم يُرجع رقم القيد', { ambiguous: true });
   const reference = String(entry.reference || entry.number || id);
   onCreated?.(id, reference); // يُحفظ رقم القيد فوراً قبل أي خطوة أخرى
-  const { warnings } = await verifyEntry(id, lines);
+  const { warnings } = await verifyEntry(id, lines, { strict });
   return { id, reference, warnings };
 }
 
@@ -262,6 +271,7 @@ export async function findPostedEntry({ date, description, total, exclude = new 
 
 /** جسم الطلب لقيود: البنود المدينة والدائنة، والموقع والمشروع لكل بند */
 function entryBody({ date, description, lines }) {
+  if (lines.length > 100) throw new QoyodError(`القيد ${lines.length} سطراً، وقيود لا يقبل أكثر من 100 سطر في القيد`);
   const extra = (l) => ({ ...(l.inventory ? { inventory_id: Number(l.inventory) } : {}), ...(l.project ? { project_id: Number(l.project) } : {}) });
   const side = (k) => lines.filter((l) => Number(l[k]) > 0)
     .map((l) => ({ account_id: Number(l.account), amount: r2(l[k]), ...(l.comment ? { comment: l.comment } : {}), ...extra(l) }));
@@ -297,7 +307,7 @@ async function verifyEntry(id, lines, { strict = false } = {}) {
   if (strict) {
     const want = lines.map(key).sort().join(';');
     const got = saved.lines.map(key).sort().join(';');
-    if (want !== got) warnings.push('بنود القيد في قيود لا تطابق ما عُدّل هنا، راجعي القيد داخل قيود');
+    if (want !== got) warnings.push('بنود القيد في قيود لا تطابق ما أُرسل من هنا، راجعي القيد داخل قيود');
   }
   const has = (k, v) => saved.lines.some((l) => String(l[k] ?? '') === String(v));
   if (lines.some((l) => l.inventory && !has('inventory', l.inventory))) warnings.push('قيود لم يحفظ "الموقع" لبعض البنود، حدّديه في القيد داخل قيود');

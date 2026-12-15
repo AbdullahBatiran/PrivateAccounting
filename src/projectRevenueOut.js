@@ -1,4 +1,4 @@
-// تقرير Excel لإيرادات المشاريع: ورقة «الملخص» بإجماليات الصفحات الثلاث وتفصيلها (كل متجر وكل مؤسسة)،
+// تقرير Excel لإيرادات المشاريع: ورقة «الملخص» بإجماليات الصفحات وتفصيلها (كل متجر وكل مؤسسة)،
 // ثم ورقة مرتبة لكل صفحة: المشاريع مجمّعة بالمتجر/المؤسسة مع إجمالي كل مجموعة والإجمالي العام (معادلات).
 import { S, buildXlsx, newSheet } from './xlsxWriter.js';
 import { STORES } from './projectRevenue.js';
@@ -18,13 +18,15 @@ function head(sh, r, labels) { labels.forEach((t, i) => sh.set(r, 1 + i, { v: t,
 
 /**
  * ورقة تفصيل مجمّعة. groups: [{ name, rows }]. cols: أسماء الأعمدة بعد «#» و«المجموعة».
+ * personLabel: عمود اسم المتبرع لكل سطر (صفحة الأفراد) بلا إجماليات فرعية.
  * يُرجع الورقة وعدد المشاريع والإجمالي.
  */
-function groupedSheet({ name, heading, groupLabel, amountLabel, groups, withFiles }) {
-  const labels = ['#', groupLabel, 'المشروع', 'التاريخ', amountLabel, ...(withFiles ? ['الفواتير المرفقة'] : [])].filter(Boolean);
-  const C = groupLabel ? { n: 1, g: 2, p: 3, d: 4, a: 5, f: 6 } : { n: 1, p: 2, d: 3, a: 4, f: 5 };
+function groupedSheet({ name, heading, groupLabel, amountLabel, groups, withFiles, personLabel = null }) {
+  const second = groupLabel || personLabel;
+  const labels = ['#', second, 'المشروع', 'التاريخ', amountLabel, ...(withFiles ? ['الفواتير المرفقة'] : [])].filter(Boolean);
+  const C = second ? { n: 1, g: 2, p: 3, d: 4, a: 5, f: 6 } : { n: 1, p: 2, d: 3, a: 4, f: 5 };
   const last = labels.length;
-  const sh = newSheet(name, [2, 6, ...(groupLabel ? [34] : []), 40, 13, 16, ...(withFiles ? [40] : [])]);
+  const sh = newSheet(name, [2, 6, ...(second ? [34] : []), 40, 13, 16, ...(withFiles ? [40] : [])]);
   title(sh, heading, last);
   head(sh, 5, labels);
   let r = 6;
@@ -36,7 +38,7 @@ function groupedSheet({ name, heading, groupLabel, amountLabel, groups, withFile
     g.rows.forEach((x) => {
       n += 1;
       sh.set(r, C.n, { v: n, s: S.cell }, 22);
-      if (groupLabel) sh.set(r, C.g, { v: g.name, s: S.name });
+      if (second) sh.set(r, C.g, { v: groupLabel ? g.name : x.person || '—', s: S.name });
       sh.set(r, C.p, { v: x.project, s: S.cell });
       const d = serial(x.date);
       sh.set(r, C.d, d ? { v: d, s: S.date } : { v: x.date, s: S.cell });
@@ -63,7 +65,7 @@ function groupedSheet({ name, heading, groupLabel, amountLabel, groups, withFile
   return { sh, n, total };
 }
 
-export function projectRevenueXlsx({ periodLabel, stores, donors, ihsan, donorNames }) {
+export function projectRevenueXlsx({ periodLabel, stores, donors, ihsan, persons, donorNames }) {
   const storeGroups = STORES.map((s) => ({ name: s.label, rows: stores.filter((x) => x.store === s.key) }));
   const donorIds = [...new Set(donors.map((x) => x.donor_id))];
   const donorGroups = donorIds.map((id) => ({ name: donorNames.get(id) || `مؤسسة #${id}`, rows: donors.filter((x) => x.donor_id === id) }))
@@ -72,22 +74,25 @@ export function projectRevenueXlsx({ periodLabel, stores, donors, ihsan, donorNa
   const st = groupedSheet({ name: 'متاجر', heading: `إيرادات المشاريع — المتاجر — ${periodLabel}`, groupLabel: 'المتجر', amountLabel: 'المبلغ', groups: storeGroups, withFiles: false });
   const dn = groupedSheet({ name: 'مؤسسات مانحة', heading: `إيرادات المشاريع — المؤسسات المانحة — ${periodLabel}`, groupLabel: 'المؤسسة المانحة', amountLabel: 'مبلغ الدعم', groups: donorGroups, withFiles: true });
   const ih = groupedSheet({ name: 'منصة إحسان', heading: `إيرادات المشاريع — منصة إحسان — ${periodLabel}`, groupLabel: null, amountLabel: 'المبلغ', groups: [{ name: 'منصة إحسان', rows: ihsan }], withFiles: true });
+  const pn = groupedSheet({ name: 'أفراد', heading: `إيرادات المشاريع — أفراد — ${periodLabel}`, groupLabel: null, personLabel: 'اسم المتبرع', amountLabel: 'المبلغ', groups: [{ name: 'أفراد', rows: persons }], withFiles: true });
+  const pages = [['متاجر', st], ['مؤسسات مانحة', dn], ['منصة إحسان', ih], ['أفراد', pn]];
 
   // الملخص
   const sm = newSheet('الملخص', [2, 40, 14, 18]);
   title(sm, `إيرادات المشاريع — ملخص الإجماليات — ${periodLabel}`, 3);
   head(sm, 5, ['الصفحة', 'عدد المشاريع', 'الإجمالي']);
-  [['متاجر', st], ['مؤسسات مانحة', dn], ['منصة إحسان', ih]].forEach(([label, x], i) => {
+  pages.forEach(([label, x], i) => {
     sm.set(6 + i, 1, { v: label, s: S.name }, 22);
     sm.set(6 + i, 2, { v: x.n, s: S.cell });
     sm.set(6 + i, 3, { v: x.total, s: S.money });
   });
-  sm.set(9, 1, { v: 'إجمالي إيرادات المشاريع', s: S.total }, 24);
-  sm.set(9, 2, { f: 'SUM(C6:C8)', v: st.n + dn.n + ih.n, s: S.total });
-  sm.set(9, 3, { f: 'SUM(D6:D8)', v: r2(st.total + dn.total + ih.total), s: S.moneyT });
+  const tr = 6 + pages.length; // صف الإجمالي
+  sm.set(tr, 1, { v: 'إجمالي إيرادات المشاريع', s: S.total }, 24);
+  sm.set(tr, 2, { f: `SUM(C6:C${tr - 1})`, v: pages.reduce((s, [, x]) => s + x.n, 0), s: S.total });
+  sm.set(tr, 3, { f: `SUM(D6:D${tr - 1})`, v: r2(pages.reduce((s, [, x]) => s + x.total, 0)), s: S.moneyT });
 
   // تفصيل المتاجر والمؤسسات
-  let r = 12;
+  let r = tr + 3;
   const part = (heading, groups) => {
     sm.set(r, 1, { v: heading, s: S.head }, 24); sm.set(r, 2, { v: 'عدد المشاريع', s: S.head }); sm.set(r, 3, { v: 'الإجمالي', s: S.head });
     r++;
@@ -107,5 +112,5 @@ export function projectRevenueXlsx({ periodLabel, stores, donors, ihsan, donorNa
   part('المتاجر', storeGroups);
   part('المؤسسات المانحة (التي لها مشاريع في الفترة)', donorGroups);
 
-  return buildXlsx([sm, st.sh, dn.sh, ih.sh]);
+  return buildXlsx([sm, ...pages.map(([, x]) => x.sh)]);
 }

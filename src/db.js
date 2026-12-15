@@ -264,7 +264,26 @@ CREATE TABLE IF NOT EXISTS qoyod_post_attempts (
   finished_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_qoyod_attempts_exp ON qoyod_post_attempts(expense_id, status);
+-- قيد إهلاك السنة المرسل إلى قيود: قيد واحد لكل سنة، والمحاولة تُسجل قبل الإرسال (لا يتكرر القيد عند انقطاع الاتصال)
+CREATE TABLE IF NOT EXISTS qoyod_dep_entries (
+  id INTEGER PRIMARY KEY,
+  year INTEGER NOT NULL,
+  date TEXT NOT NULL,
+  description TEXT NOT NULL,
+  total REAL NOT NULL,
+  lines TEXT NOT NULL,             -- JSON: [{ key, name, sys, posted, amount, expense, accum }]
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','created','unknown','failed','done','deleted')),
+  qoyod_entry_id INTEGER,
+  reference TEXT,
+  error TEXT,
+  user_id INTEGER,
+  started_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  finished_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS qoyod_dep_one_per_year ON qoyod_dep_entries(year) WHERE status IN ('pending','created','unknown','done');
 `);
+// القيود التي قُسم عليها قيد السنة (حد قيود 100 سطر للقيد): JSON
+if (!db.prepare('PRAGMA table_info(qoyod_dep_entries)').all().some((c) => c.name === 'parts')) db.exec('ALTER TABLE qoyod_dep_entries ADD COLUMN parts TEXT');
 db.exec(`
 -- الإيرادات (إدخال يدوي من المشرف)
 CREATE TABLE IF NOT EXISTS revenues (

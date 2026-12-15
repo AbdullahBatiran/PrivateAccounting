@@ -37,7 +37,7 @@
       input.title = '';
       input.classList.add('saved');
       setTimeout(() => input.classList.remove('saved'), 900);
-      if (tr.dataset.entity === 'expense' && input.type !== 'checkbox') {
+      if ((tr.dataset.entity === 'expense' || tr.hasAttribute('data-bank')) && input.type !== 'checkbox') {
         // القيمة المعروضة: ما كُتب يدوياً، أو القيمة التلقائية إن مُسحت الخانة
         // القائمة (النوع) تبقى على الاختيار نفسه، و«تلقائي» يبقى «تلقائي»
         if (input.tagName !== 'SELECT') input.value = data.value == null ? '' : String(data.value);

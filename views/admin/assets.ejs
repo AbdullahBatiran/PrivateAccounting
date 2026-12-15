@@ -26,7 +26,7 @@
   <% if (!fa.baseline) { %>
     <p class="muted">لم يُدخل بعد رصيد معتمد لسنة قبل <%= year %>. أدخلي أرصدة نهاية آخر سنة معتمدة (من إيضاح القوائم المالية) في <a href="#fa-settings">إعدادات الإهلاك</a>.</p>
   <% } else { %>
-  <p class="muted small">يبدأ من الرصيد المعتمد في 31/12/<%= fa.baseline %> (إيضاح القوائم المالية)، ثم: <b>الإضافات</b> = أصول السجل المشتراة في السنة (تُهلك من شهر شرائها)، و<b>الاستبعادات</b> = أصول السجل المستبعدة فيها، و<b>الإهلاك بالقسط الثابت</b> = النسبة × تكلفة الأصول القديمة (بعد طرح المهلك بالكامل)، بحد أقصى صافي قيمتها.</p>
+  <p class="muted small">يبدأ من الرصيد المعتمد في 31/12/<%= fa.baseline %> (إيضاح القوائم المالية)، ثم: <b>الإضافات</b> = أصول السجل المشتراة في السنة (تُهلك من شهر شرائها)، و<b>الاستبعادات</b> = أصول السجل المستبعدة فيها، و<b>إهلاك الأصول القديمة</b> = مجموع إهلاكها في سجل الأصول أصلاً أصلاً (المهلك بالكامل لا يُهلك مرة أخرى). المجموعة التي لا يغطي السجل رصيدها كاملاً تُحسب بالنسبة × التكلفة (بعد طرح المهلك بالكامل)، بحد أقصى صافي قيمتها.</p>
   <div class="table-scroll"><table class="table fa-table">
     <thead><tr><th>البيان</th><th>النسبة</th><th>تكلفة الأصول بداية السنة</th><th>الإضافات خلال السنة</th><th>الاستبعادات</th><th>تكلفة الأصول نهاية السنة</th><th>مجمع الإهلاك بداية السنة</th><th>الإهلاك خلال السنة</th><th>مجمع إهلاك المستبعد</th><th>مجمع الإهلاك نهاية السنة</th><th>صافي القيمة <%= year %>/12/31م</th><th>صافي القيمة <%= year - 1 %>/12/31م</th></tr></thead>
     <tbody>
@@ -36,7 +36,22 @@
       <tr class="fa-total"><td><b>الإجمالي</b></td><td></td><% ['costOpen', 'additions', 'disposals', 'costEnd', 'accumOpen', 'dep', 'dispAccum', 'accumEnd', 'nbvEnd', 'nbvOpen'].forEach(function (k) { %><td><b><%= fmtAmount(fa.total[k]) %></b></td><% }) %></tr>
     </tbody>
   </table></div>
-  <p class="mt"><a class="btn btn-primary" href="/admin/assets/net.xlsx?year=<%= year %>"><%- icon('download') %> تنزيل النموذج Excel (الإيضاح + جدول الأصول + السجل)</a></p>
+  <% if (match) { const tot = function (get) { return Math.round(match.rows.reduce(function (t, r) { return t + get(r); }, 0) * 100) / 100; }; %>
+  <h3 class="mt">مطابقة سجل الأصول مع القوائم المالية في 31/12/<%= match.baseYear %></h3>
+  <div class="table-scroll"><table class="table fa-table" id="fa-match">
+    <thead><tr><th>البيان</th><th>التكلفة في القوائم</th><th>التكلفة في السجل</th><th>الفرق</th><th>مجمع الإهلاك في القوائم</th><th>مجمع الإهلاك في السجل</th><th>الفرق</th><th>فرق الصافي</th></tr></thead>
+    <tbody><% match.rows.forEach(function (r) { const b = r.base; %>
+      <tr><td><b><%= r.name %></b></td><td><%= money(b.note.cost) %></td><td><%= money(b.reg.cost) %></td><td><b><span dir="ltr"><%= money(b.diff.cost) %></span></b></td><td><%= money(b.note.accum) %></td><td><%= money(b.reg.accum) %></td><td><b><span dir="ltr"><%= money(b.diff.accum) %></span></b></td><td><b><span dir="ltr"><%= money(b.diff.nbv) %></span></b></td></tr>
+    <% }) %>
+      <tr class="fa-total"><td><b>الإجمالي</b></td><td><b><%= fmtAmount(tot(function (r) { return r.base.note.cost; })) %></b></td><td><b><%= fmtAmount(tot(function (r) { return r.base.reg.cost; })) %></b></td><td><b><span dir="ltr"><%= money(tot(function (r) { return r.base.diff.cost; })) %></span></b></td><td><b><%= fmtAmount(tot(function (r) { return r.base.note.accum; })) %></b></td><td><b><%= fmtAmount(tot(function (r) { return r.base.reg.accum; })) %></b></td><td><b><span dir="ltr"><%= money(tot(function (r) { return r.base.diff.accum; })) %></span></b></td><td><b><span dir="ltr"><%= money(tot(function (r) { return r.base.diff.nbv; })) %></span></b></td></tr>
+    </tbody>
+  </table></div>
+  <p class="muted small">الأصول المستبعدة حتى 31/12/<%= match.baseYear %> لا تدخل في السجل. الفرق الباقي لا يُعرف أصله، فيظهر سطراً مستقلاً في إجمالي السجل ولا يُوزَّع على الأصول.</p>
+  <% } %>
+  <% const depDiff = Math.round((fa.total.dep - registerDep) * 100) / 100; %>
+  <p class="small <%= depDiff ? '' : 'muted' %>"><%- icon(depDiff ? 'alert' : 'check') %> إهلاك <%= year %> في سجل الأصول: <b><%= fmtAmount(registerDep) %></b> — <% if (depDiff) { %>يختلف عن النموذج بمبلغ <b><%= fmtAmount(Math.abs(depDiff)) %></b>: <%= fa.rows.filter(function (r) { return r.dep !== (regDep[r.key] || 0); }).map(function (r) { return r.name + (r.overridden ? ' (معدّل يدوياً)' : ' (محسوب بالنسبة: لا يغطيه السجل)'); }).join('، ') %><% } else { %>مطابق للنموذج<% } %></p>
+  <p class="mt"><a class="btn btn-primary" href="/admin/assets/depreciation?year=<%= year %>"><%- icon('link') %> ترحيل الإهلاك إلى قيود</a>
+    <a class="btn btn-primary" href="/admin/assets/net.xlsx?year=<%= year %>"><%- icon('download') %> تنزيل النموذج Excel (الإيضاح + جدول الأصول + السجل)</a></p>
   <% } %>
 </div>
 
@@ -103,19 +118,24 @@
         <td><form id="fa-new" method="post" action="/admin/assets/fixed" class="inline"><input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="year" value="<%= year %>"><button class="btn btn-sm btn-primary" type="submit"><%- icon('plus') %> إضافة</button></form></td>
       </tr>
     </tbody>
-    <%# إجمالي قيم الأصول المعروضة (حسب المجموعة المختارة) %>
-    <% const faT = register.reduce(function (t, a) { const p = fa.perAsset.get(a.id); t.cost += Number(a.cost) || 0; if (p) { t.prior += p.prior || 0; t.dep += p.dep || 0; t.accum += p.accum || 0; t.nbv += p.nbv || 0; } return t; }, { cost: 0, prior: 0, dep: 0, accum: 0, nbv: 0 }); %>
+    <%# الأصول القائمة فقط، ثم الفرق الذي لا يُعرف أصله، ثم الإجمالي المطابق للنموذج (حسب المجموعة المختارة) %>
+    <%
+      const gone = register.filter(isGone); const standing = register.filter(function (a) { return !isGone(a); });
+      const mRows = match ? match.rows.filter(function (r) { return !grpF || r.key === grpF; }) : [];
+      const COLS = ['cost', 'prior', 'dep', 'accum', 'nbv'];
+      const mSum = function (get) { return Object.fromEntries(COLS.map(function (k) { return [k, Math.round(mRows.reduce(function (t, r) { return t + get(r)[k]; }, 0) * 100) / 100]; })); };
+      const cells = function (o) { return '<td><b dir="ltr">' + fmtAmount(o.cost) + '</b></td><td colspan="2"></td>' + COLS.slice(1).map(function (k) { return '<td><b dir="ltr">' + fmtAmount(o[k]) + '</b></td>'; }).join('') + '<td></td>'; };
+      const diffRows = mRows.filter(function (r) { return COLS.some(function (k) { return r.end.diff[k]; }); });
+      const noMatch = { cost: standing.reduce(function (t, a) { return t + (Number(a.cost) || 0); }, 0), prior: 0, dep: 0, accum: 0, nbv: 0 };
+    %>
     <tfoot>
-      <tr class="fa-reg-total">
-        <td colspan="5"><b>الإجمالي</b> <span class="muted small">(<%= register.length %> أصل<%= grpF ? ' في المجموعة المختارة' : '' %>)</span></td>
-        <td><b><%= fmtAmount(faT.cost) %></b></td>
-        <td colspan="2"></td>
-        <td><b><%= fmtAmount(faT.prior) %></b></td>
-        <td><b><%= fmtAmount(faT.dep) %></b></td>
-        <td><b><%= fmtAmount(faT.accum) %></b></td>
-        <td><b><%= fmtAmount(faT.nbv) %></b></td>
-        <td></td>
-      </tr>
+      <tr class="fa-reg-total"><td colspan="5"><b><%= diffRows.length ? 'إجمالي الأصول القائمة' : 'الإجمالي' %></b> <span class="muted small">(<%= standing.length %> أصل<%= grpF ? ' في المجموعة المختارة' : '' %><% if (gone.length) { %>، ولا يدخل فيه <%= gone.length %> أصل مستبعد تكلفتها <%= fmtAmount(gone.reduce(function (t, a) { return t + a.cost; }, 0)) %><% } %>)</span></td><%- cells(match ? mSum(function (r) { return r.end.reg; }) : noMatch) %></tr>
+      <% diffRows.forEach(function (r) { %>
+      <tr><td colspan="5">فرق عن القوائم المالية لا يُعرف أصله: <b><%= r.name %></b></td><%- cells(r.end.diff) %></tr>
+      <% }) %>
+      <% if (diffRows.length) { %>
+      <tr class="fa-reg-total"><td colspan="5"><b>الإجمالي المطابق لنموذج صافي الأصول الثابتة</b></td><%- cells(mSum(function (r) { return r.end.form; })) %></tr>
+      <% } %>
     </tfoot>
   </table></div>
   <% if (pendingReport.length) { %>

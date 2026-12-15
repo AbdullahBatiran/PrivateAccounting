@@ -70,6 +70,9 @@
   <% (bank.warnings || []).forEach(function (w) { %><div class="alert alert-warn"><%- icon('alert') %><span><%= w %></span></div><% }) %>
 </div>
 <% } %>
+<% if (typeof bank !== 'undefined' && bank) { %>
+<p class="small"><%- icon('link') %> إيرادات هذا الكشف تنعكس تلقائياً في <a href="/admin/report?tab=revenues&year=<%= period.slice(0, 4) %>&month=<%= Number(period.slice(5)) %>">ورقة الإيرادات بالتقرير المالي</a>، سطر لكل بند، وتستطيعين تعديلها أو تقييدها أو حذفها هناك. إرجاع العهد لا يدخل.</p>
+<% } %>
 <% if (typeof qoyod !== 'undefined' && qoyod) { const QC = qoyod.checks; %>
 <div class="card" data-collapsible>
   <h2><%- icon('file') %> كشف قيود — <%= qoyod.accountCode %> <%= qoyod.account %> (من <%= qoyod.from %> إلى <%= qoyod.to %>)</h2>

@@ -175,7 +175,7 @@ router.get('/admin/trash', (req, res) => {
              COALESCE(e.m_name, COALESCE(o.expense_reason, i.expense_reason) || COALESCE(' (' || COALESCE(i.payee, o.payee) || ')', '')) AS label
         FROM expense_entries e LEFT JOIN submissions i ON i.id = e.invoice_submission_id LEFT JOIN submissions o ON o.id = e.order_submission_id
        WHERE e.deleted_at IS NOT NULL`).map((r) => ({ ...r, entity: 'expense' })),
-    ...q.all('SELECT id, deleted_at, amount, date, name AS label FROM revenues WHERE deleted_at IS NOT NULL').map((r) => ({ ...r, entity: 'revenue' })),
+    ...q.all('SELECT id, deleted_at, amount, date, name AS label FROM revenues WHERE deleted_at IS NOT NULL AND auto_removed = 0').map((r) => ({ ...r, entity: 'revenue' })),
     ...q.all('SELECT id, deleted_at, financial_return AS amount, date, volunteer AS label FROM volunteer_services WHERE deleted_at IS NOT NULL').map((r) => ({ ...r, entity: 'volunteer' })),
   ].map((r) => ({ ...r, sheet: SHEETS[r.entity] })).sort((a, b) => (a.deleted_at < b.deleted_at ? 1 : -1));
   const reportFilesDeleted = q.all(

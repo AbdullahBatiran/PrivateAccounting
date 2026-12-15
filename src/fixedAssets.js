@@ -1,7 +1,7 @@
 // الأصول الثابتة: سجل الأصول، والإهلاك بالقسط الثابت، ونموذج "صافي الأصول الثابتة" لكل سنة
 // الأرصدة تبدأ من رصيد مُعتمد (إيضاح القوائم المالية لسنة)، ثم تُرحَّل سنة بسنة:
 //   الإضافات = أصول السجل المشتراة في السنة (إهلاكها من شهر الشراء)، والاستبعادات = أصول السجل المستبعدة في السنة،
-//   وإهلاك رصيد أول المدة = النسبة × (تكلفة أول المدة − المستبعد − تكلفة أصول مهلكة بالكامل)، بحد أقصى صافي القيمة.
+//   وإهلاك رصيد أول المدة = مجموع إهلاك أصوله في السجل إن كان السجل يغطيه كاملاً، وإلا: النسبة × (تكلفة أول المدة − المستبعد − تكلفة أصول مهلكة بالكامل)، بحد أقصى صافي القيمة.
 import { q, db } from './db.js';
 import { similarity } from './assetReport.js';
 
@@ -115,6 +115,17 @@ export function oldAssetDep(a, rate, year) {
 }
 
 /**
+ * الأصول القديمة لمجموعة (المشتراة حتى سنة الرصيد المعتمد) إن كان السجل يغطي رصيدها كاملاً: لكل أصل مجمع إهلاك من كشف قيود،
+ * ومجموع تكلفتها لا يقل عن تكلفة الرصيد المعتمد. عندها يؤخذ إهلاك المجموعة من السجل أصلاً أصلاً (المهلك بالكامل لا يُهلك مرة أخرى)،
+ * فيتطابق النموذج مع السجل. وإلا يُرجع null ويُحسب بنسبة المجموعة من التكلفة.
+ */
+function coveredOldAssets(mine, baseYear, baseCost) {
+  const old = mine.filter((a) => (yearOf(a.purchase_date) || 0) <= baseYear && !((yearOf(a.disposed_date) || 9999) <= baseYear));
+  if (!old.length || !old.every((a) => a.open_accum != null && a.open_year && a.open_year <= baseYear)) return null;
+  return old.reduce((s, a) => s + a.cost, 0) >= baseCost - 1 ? old : null;
+}
+
+/**
  * نموذج صافي الأصول الثابتة لسنة: سطر لكل مجموعة + الإجمالي.
  * @returns {{ year, baseline, rows: [...], total, perAsset: Map }} أو { year, baseline: null } إن لم يُدخل رصيد معتمد
  */
@@ -127,6 +138,7 @@ export function netFixedAssets(year) {
   const after = (a) => (yearOf(a.purchase_date) || 0) > base.year; // أضيف بعد الرصيد المعتمد
   let open = new Map(gs.map((g) => [g.key, { cost: r2(base.rows.get(g.key)?.cost), accum: r2(base.rows.get(g.key)?.accum) }]));
   let rows = [];
+  const covered = new Map(gs.map((g) => [g.key, coveredOldAssets(assets.filter((a) => a.grp === g.key), base.year, r2(base.rows.get(g.key)?.cost))]));
   for (let y = base.year + 1; y <= year; y++) {
     rows = gs.map((g) => {
       const o = open.get(g.key);
@@ -138,15 +150,17 @@ export function netFixedAssets(year) {
       const oldDisposed = disposed.filter((a) => !after(a));
       const oldDispCost = r2(oldDisposed.reduce((s, a) => s + a.cost, 0));
       const ratio = o.cost > 0 ? Math.min(1, o.accum / o.cost) : 0;
+      const fromRegister = covered.get(g.key);
+      const oldDispAccum = fromRegister ? r2(oldDisposed.reduce((s, a) => s + (oldAssetDep(a, g.rate, y - 1)?.accum || 0), 0)) : oldDispCost * ratio;
       const newDisposed = disposed.filter((a) => after(a) && yearOf(a.purchase_date) < y);
       const disposals = r2(disposed.reduce((s, a) => s + a.cost, 0));
-      const dispAccum = r2(oldDispCost * ratio + newDisposed.reduce((s, a) => s + assetAccum(a, g.rate, y - 1), 0));
+      const dispAccum = r2(oldDispAccum + newDisposed.reduce((s, a) => s + assetAccum(a, g.rate, y - 1), 0));
       // إهلاك رصيد أول المدة (الأصول القديمة) + إهلاك أصول السجل المضافة بعد الرصيد المعتمد
       const oldCost = r2(o.cost - mine.filter((a) => after(a) && (yearOf(a.purchase_date) || 0) < y && !((yearOf(a.disposed_date) || 9999) < y)).reduce((s, a) => s + a.cost, 0));
       const oldAccum = r2(o.accum - mine.filter((a) => after(a) && (yearOf(a.purchase_date) || 0) < y && !((yearOf(a.disposed_date) || 9999) < y)).reduce((s, a) => s + assetAccum(a, g.rate, y - 1), 0));
       const oldBase = Math.max(0, oldCost - oldDispCost - (g.full_dep_cost || 0));
-      const oldNbv = Math.max(0, (oldCost - oldAccum) - (oldDispCost - oldDispCost * ratio));
-      const depOld = r2(Math.min(oldBase * (g.rate / 100), oldNbv));
+      const oldNbv = Math.max(0, (oldCost - oldAccum) - (oldDispCost - oldDispAccum));
+      const depOld = r2(Math.min(fromRegister ? fromRegister.reduce((s, a) => s + (oldAssetDep(a, g.rate, y)?.dep || 0), 0) : oldBase * (g.rate / 100), oldNbv));
       const depNew = r2(mine.filter((a) => after(a)).reduce((s, a) => s + (assetDepTable(a, g.rate, y).get(y) || 0), 0));
       const calc = r2(depOld + depNew);
       const ov = overrides.get(`${y}:${g.key}`);
@@ -155,7 +169,7 @@ export function netFixedAssets(year) {
       const accumEnd = r2(o.accum + dep - dispAccum);
       return {
         key: g.key, name: g.name, rate: g.rate, costOpen: o.cost, additions, disposals, costEnd,
-        accumOpen: o.accum, dep, depCalc: calc, overridden: ov != null, dispAccum, accumEnd,
+        accumOpen: o.accum, dep, depCalc: calc, overridden: ov != null, fromRegister: !!fromRegister, dispAccum, accumEnd,
         nbvEnd: r2(costEnd - accumEnd), nbvOpen: r2(o.cost - o.accum), addedCount: added.length, disposedCount: disposed.length,
       };
     });
@@ -179,6 +193,34 @@ export function netFixedAssets(year) {
     if (p) perAsset.set(a.id, { ...p, prior: r2(p.accum - (p.dep || 0)), old: true });
   }
   return { year, baseline: base.year, rows, total, perAsset };
+}
+
+/**
+ * مطابقة السجل مع القوائم المالية لكل مجموعة:
+ *   base: الرصيد المعتمد في 31/12 من سنة الأساس مقابل أصول السجل القائمة في ذلك التاريخ،
+ *   end: النموذج في نهاية السنة مقابل أصول السجل القائمة (المستبعدة حتى نهاية السنة لا تدخل).
+ * الفرق (diff) = القوائم − السجل: مبلغ لا يُعرف أصله، ويظهر سطراً مستقلاً ولا يُوزَّع على الأصول.
+ */
+export function registerMatch(fa) {
+  if (!fa.baseline) return null;
+  const base = baselineFor(fa.year);
+  const assets = activeAssets();
+  const gone = (a, y) => (yearOf(a.disposed_date) || 9999) <= y;
+  const pack = (cost, prior, dep) => ({ cost: r2(cost), prior: r2(prior), dep: r2(dep), accum: r2(prior + dep), nbv: r2(cost - prior - dep) });
+  const minus = (x, y) => Object.fromEntries(Object.keys(x).map((k) => [k, r2(x[k] - y[k])]));
+  const rows = fa.rows.map((row) => {
+    const mine = assets.filter((a) => a.grp === row.key);
+    const b = mine.filter((a) => (yearOf(a.purchase_date) || 0) <= base.year && !gone(a, base.year));
+    const now = mine.filter((a) => (yearOf(a.purchase_date) || 0) <= fa.year && !gone(a, fa.year));
+    const sum = (list, f) => list.reduce((s, a) => s + (f(a) || 0), 0);
+    const o = base.rows.get(row.key) || { cost: 0, accum: 0 };
+    const baseNote = pack(o.cost, o.accum, 0); const baseReg = pack(sum(b, (a) => a.cost), sum(b, (a) => a.open_accum), 0);
+    const form = pack(row.costEnd, row.accumEnd - row.dep, row.dep);
+    const reg = pack(sum(now, (a) => a.cost), sum(now, (a) => fa.perAsset.get(a.id)?.prior), sum(now, (a) => fa.perAsset.get(a.id)?.dep));
+    return { key: row.key, name: row.name, count: now.length, base: { note: baseNote, reg: baseReg, diff: minus(baseNote, baseReg) }, end: { form, reg, diff: minus(form, reg) } };
+  });
+  const gones = assets.filter((a) => gone(a, fa.year));
+  return { baseYear: base.year, rows, disposed: gones.map((a) => ({ grp: a.grp, cost: a.cost })) };
 }
 
 // ---------- استيراد سجل الأصول من Excel (نفس أعمدة تصدير قيود: الرقم المرجعي، اسم الأصل، تصنيف الأصل، ...) ----------
@@ -216,16 +258,16 @@ export function parseRegister(aoa) {
   }
   return out;
 }
-/** يضيف أصول السجل أو يحدّثها (حسب الرقم المرجعي)؛ لا يمس تاريخ الاستبعاد والملاحظات المكتوبة في النظام */
+/** يضيف أصول السجل أو يحدّثها (حسب الرقم المرجعي)؛ لا يمس تاريخ الاستبعاد والملاحظات المكتوبة في النظام، ولا المجموعة إن لم يتغير التصنيف */
 export function importRegister(rows, userId) {
   let added = 0; let updated = 0;
   const now = new Date().toISOString();
   for (const a of rows) {
     const ex = a.ref ? q.get('SELECT id FROM fixed_assets WHERE ref = ? AND deleted_at IS NULL', a.ref) : null;
     if (ex) {
-      q.run(`UPDATE fixed_assets SET name = ?, barcode = ?, category = ?, grp = ?, depreciable = ?, purchase_date = COALESCE(?, purchase_date),
+      q.run(`UPDATE fixed_assets SET name = ?, barcode = ?, grp = CASE WHEN category IS ? THEN grp ELSE ? END, category = ?, depreciable = ?, purchase_date = COALESCE(?, purchase_date),
                dep_start = COALESCE(?, dep_start), cost = ?, location = COALESCE(?, location), updated_at = ? WHERE id = ?`,
-      a.name, a.barcode, a.category, a.grp, a.depreciable, a.purchase_date, a.dep_start, a.cost, a.location, now, ex.id);
+      a.name, a.barcode, a.category, a.grp, a.category, a.depreciable, a.purchase_date, a.dep_start, a.cost, a.location, now, ex.id);
       updated++;
     } else {
       q.run(`INSERT INTO fixed_assets (ref, name, barcode, category, grp, depreciable, purchase_date, dep_start, cost, location, created_by)

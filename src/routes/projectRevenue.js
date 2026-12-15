@@ -1,4 +1,4 @@
-// صفحة «إيرادات المشاريع» (التقارير والقوائم): ثلاث صفحات — متاجر، مؤسسات مانحة، منصة إحسان
+// صفحة «إيرادات المشاريع» (التقارير والقوائم): أربع صفحات — متاجر، مؤسسات مانحة، منصة إحسان، أفراد
 import { Router } from 'express';
 import { requireLogin, csrfOk, flash } from '../auth.js';
 import { audit } from '../audit.js';
@@ -50,16 +50,16 @@ export function normDate(v) {
   return '';
 }
 /** حقول السطر: { entry, error } */
-function readEntry(b) {
+function readEntry(b, section) {
   const project = str(b.project, 200);
   const amount = parseAmount(b.amount);
   const date = normDate(b.date);
   if (!project) return { error: 'اكتبي اسم المشروع' };
   if (amount == null || Number.isNaN(amount) || amount < 0) return { error: 'اكتبي المبلغ رقماً' };
   if (!date || Number.isNaN(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date) return { error: 'اكتبي التاريخ يوم/شهر/سنة (مثل 15/03/2026)' };
-  return { entry: { project, amount, date } };
+  return { entry: { project, amount, date, person: section === 'person' ? str(b.person, 200) : '' } };
 }
-const label = (e) => (e.section === 'store' ? P.storeOf(e.store)?.label : e.section === 'donor' ? P.getDonor(e.donor_id)?.name : 'منصة إحسان') || '';
+const label = (e) => (e.section === 'store' ? P.storeOf(e.store)?.label : e.section === 'donor' ? P.getDonor(e.donor_id)?.name : e.section === 'person' ? `أفراد${e.person ? ` (${e.person})` : ''}` : 'منصة إحسان') || '';
 const tabOfSection = (section) => TABS.find((t) => P.SECTIONS[t].key === section);
 
 // ---------- الصفحة ----------
@@ -80,12 +80,12 @@ router.get(BASE, (req, res) => {
     view.donorList = all;
     view.donors = c.donor ? all.filter((d) => d.id === c.donor) : all;
   } else {
-    view.rows = P.entries('ihsan', period);
+    view.rows = P.entries(P.SECTIONS[c.tab].key, period);
   }
   res.render('admin/project-revenue', view);
 });
 
-// ---------- تقرير Excel: ملخص إجماليات الصفحات الثلاث، وورقة مرتبة لكل صفحة بإجمالي كل متجر/مؤسسة ----------
+// ---------- تقرير Excel: ملخص إجماليات الصفحات، وورقة مرتبة لكل صفحة بإجمالي كل متجر/مؤسسة ----------
 router.get(`${BASE}/excel`, (req, res) => {
   const c = ctxOf(req.query);
   const period = P.range(c.year, c.quarter);
@@ -94,6 +94,7 @@ router.get(`${BASE}/excel`, (req, res) => {
     stores: P.entries('store', period),
     donors: P.entries('donor', period),
     ihsan: P.entries('ihsan', period),
+    persons: P.entries('person', period),
     donorNames: new Map(q.all('SELECT id, name FROM project_donors').map((d) => [d.id, d.name])),
   };
   const buf = projectRevenueXlsx({ periodLabel, ...data });
@@ -102,7 +103,7 @@ router.get(`${BASE}/excel`, (req, res) => {
   res.send(buf);
 });
 
-// ---------- السطور (مع فواتير مرفقة اختيارية للمانحين وإحسان) ----------
+// ---------- السطور (مع فواتير مرفقة اختيارية لغير المتاجر) ----------
 const isInvoiceFile = (f) => /\.(pdf|jpe?g|png|webp|heic|heif)$/i.test(fixName(f.originalname));
 function storeFiles(req, entryId) {
   const saved = [];
@@ -144,14 +145,14 @@ router.post(`${BASE}/entry`, withFiles(async (req, res, c) => {
     if (!d) { flash(req, 'error', 'المؤسسة المانحة غير موجودة'); return res.redirect(url(c)); }
     e.donor_id = d.id; hash = `#donor-${d.id}`;
   }
-  const { entry, error } = readEntry(req.body);
+  const { entry, error } = readEntry(req.body, section);
   if (error) { flash(req, 'error', error); return res.redirect(url(c, hash)); }
   if (!P.SECTIONS[tab].files && (req.files || []).length) { flash(req, 'error', 'المتاجر بدون فواتير مرفقة'); return res.redirect(url(c, hash)); }
   if ((req.files || []).some((f) => !isInvoiceFile(f))) { flash(req, 'error', 'الفواتير لازم تكون PDF أو صور'); return res.redirect(url(c, hash)); }
   const id = P.addEntry({ ...e, ...entry });
   let files;
   try { files = storeFiles(req, id); } catch (err) { P.deleteEntry(id).forEach(removeStored); throw err; } // ملف تالف: لا يُحفظ السطر ناقصاً
-  const where = label({ ...e, section });
+  const where = label({ ...e, ...entry });
   audit(req, { action: 'project_revenue', entityType: 'project_revenue', entityId: id, summary: `إضافة إيراد مشروع «${entry.project}» — ${where} — ${fmtAmount(entry.amount)} (${entry.date})${files.length ? `، ${files.length} فاتورة` : ''}` });
   flash(req, 'success', `أُضيف مشروع «${entry.project}»${files.length ? ` مع ${files.length} فاتورة` : ''}`);
   // إن كان التاريخ خارج الفترة المعروضة، اعرض الفترة التي فيها السطر حتى لا «يختفي»
@@ -170,10 +171,11 @@ function entryCtx(req, res) {
 
 router.post(`${BASE}/entry/:id`, (req, res) => {
   const x = entryCtx(req, res); if (!x) return;
-  const { entry, error } = readEntry(req.body);
+  const { entry, error } = readEntry(req.body, x.e.section);
   if (error) { flash(req, 'error', error); return x.go(); }
   P.updateEntry(x.e.id, entry);
   const ch = [];
+  if ((x.e.person || '') !== entry.person) ch.push(`المتبرع: ${x.e.person || '—'} ← ${entry.person || '—'}`);
   if (x.e.project !== entry.project) ch.push(`المشروع: ${x.e.project} ← ${entry.project}`);
   if (x.e.amount !== entry.amount) ch.push(`المبلغ: ${fmtAmount(x.e.amount)} ← ${fmtAmount(entry.amount)}`);
   if (x.e.date !== entry.date) ch.push(`التاريخ: ${x.e.date} ← ${entry.date}`);

@@ -735,7 +735,7 @@ td:has(> .noinv-toggle input:checked) .attach-btn { display: none; }
 .mv-line b.mv-short { flex: 0 1 140px; }
 .mv-sign { display: flex; justify-content: space-between; gap: 2rem; margin-top: 28px; }
 .mv-sign div { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 200px; }
-.mv-sign i { font-style: normal; color: #555; font-size: .9rem; }
+.mv-sign i { color: #555; font-size: .9rem; }
 .mv-foot { display: flex; justify-content: space-around; flex-wrap: wrap; gap: .6rem; border-top: 1px solid #0b3b37; margin-top: 22px; padding-top: 8px; font-size: .8rem; color: #0b3b37; }
 /* أمر صرف: نفس شكل نموذج الوورد «اعتماد أمر صرف» */
 .po-form-title { text-align: center; color: #0b3b37; }
@@ -772,7 +772,7 @@ td:has(> .noinv-toggle input:checked) .attach-btn { display: none; }
 .po-signs div { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 10px; }
 .po-signs b { font-weight: 400; }
 .po-signs img { max-width: 150px; max-height: 90px; object-fit: contain; }
-.po-signed { color: #777; font-size: 12px; font-style: normal; max-width: 160px; }
+.po-signed { color: #777; font-size: 12px; max-width: 160px; }
 .po-footer { display: block; width: 300px; height: auto; margin-top: 40px; margin-inline-start: auto; }
 @media print {
   .sidebar, .mobilebar, .sb-overlay, .no-print, .flash, .alert, footer { display: none !important; }
@@ -808,6 +808,19 @@ td:has(> .noinv-toggle input:checked) .attach-btn { display: none; }
 .lc-table td.lc-class select { display: block; width: 100%; margin: .1rem 0; }
 
 /* الأصول الثابتة */
+.dep-table td.num { text-align: left; white-space: nowrap; }
+.dep-table input.qy-acc { width: 100%; min-width: 260px; }
+.dep-table input[data-dep-amount] { min-width: 120px; }
+.dep-table input[data-dep-deduct] { min-width: 120px; }
+.dep-table tr.dep-group td { background: var(--surface-2); border-top: 2px solid var(--border); vertical-align: middle; }
+.dep-table tr.dep-item td:first-child { padding-inline-start: 2.2rem; }
+.dep-table tr.dep-minus td { color: #6b3d05; }
+.dep-table tr.dep-off td { opacity: .5; }
+.dep-table th:first-child { min-width: 260px; }
+.dep-table .dep-use { display: inline-flex; align-items: center; gap: .45rem; }
+.dep-table .dep-use input { width: auto; }
+.dep-note { color: #6b3d05; font-size: .82rem; margin-top: .2rem; }
+.dep-note svg { width: 13px; height: 13px; vertical-align: -2px; }
 .fa-table td, .fa-table th { white-space: nowrap; }
 .fa-table tr.fa-total td { border-top: 2px solid var(--border); background: var(--surface-2); }
 .fa-table td.fa-ov { background: #fff8d6; }
@@ -851,3 +864,5 @@ tr.row-selected td { background: var(--primary-50); }
 .pr-filter select { min-width: 18rem; max-width: 100%; }
 .pr-table td.num { text-align: left; white-space: nowrap; }
 .pr-table tr.pr-editing td { background: var(--warn-50, #fffbeb); }
+.xl tr[data-entity="revenue"] .w-name { min-width: 17rem; }
+.xl .bank-src { white-space: nowrap; font-size: .8rem; }

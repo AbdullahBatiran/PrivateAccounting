@@ -20,6 +20,7 @@ import { router as budgetRouter } from './src/routes/budget.js';
 import { router as localContentRouter } from './src/routes/localContent.js';
 import { router as incomeRouter } from './src/routes/income.js';
 import { router as assetsRouter } from './src/routes/assets.js';
+import { router as depreciationRouter } from './src/routes/depreciation.js';
 import { router as statementsRouter } from './src/routes/statements.js';
 import { router as membershipRouter } from './src/routes/membership.js';
 import { router as paymentOrdersRouter } from './src/routes/paymentOrders.js';
@@ -116,6 +117,7 @@ export function createApp() {
   app.use(localContentRouter);
   app.use(incomeRouter);
   app.use(assetsRouter);
+  app.use(depreciationRouter);
   app.use(statementsRouter);
   app.use(membershipRouter);
   app.use(paymentOrdersRouter);

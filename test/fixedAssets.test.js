@@ -102,12 +102,16 @@ test('الأصول الثابتة: رصيد معتمد ثم إهلاك بالق�
   // نهاية «سجل الأصول الثابتة»: صف إجمالي التكلفة والإهلاك وصافي القيمة للأصول المعروضة
   {
     const page = (await req('GET', `/admin/assets?year=${YEAR}`)).text;
-    const foot = page.match(/<tr class="fa-reg-total">([\s\S]*?)<\/tr>/)?.[1] || '';
-    const nums = [...foot.matchAll(/<b>([\d,.-]+)<\/b>/g)].map((m) => Number(m[1].replace(/,/g, '')));
-    const reg = db.prepare('SELECT id, cost FROM fixed_assets WHERE deleted_at IS NULL').all();
+    const feet = [...page.matchAll(/<tr class="fa-reg-total">([\s\S]*?)<\/tr>/g)].map((f) => [...f[1].matchAll(/<b dir="ltr">([\d,.-]+)<\/b>/g)].map((m) => Number(m[1].replace(/,/g, ''))));
+    const nums = feet[0];
+    const foot = page.match(/<tr class="fa-reg-total">([\s\S]*?)<\/tr>/)[1];
+    assert.match(foot, /ولا يدخل فيه 1 أصل مستبعد تكلفتها 2,000\.00/);
+    // الإجمالي الأخير = النموذج بالهللة (بعد سطور الفرق الذي لا يُعرف أصله)
+    assert.deepEqual(feet.at(-1), [fa.total.costEnd, Math.round((fa.total.accumEnd - fa.total.dep) * 100) / 100, fa.total.dep, fa.total.accumEnd, fa.total.nbvEnd]);
+    const reg = db.prepare('SELECT id, cost FROM fixed_assets WHERE deleted_at IS NULL AND disposed_date IS NULL').all();
     const sum = (k) => Math.round(reg.reduce((s, a) => s + (fa.perAsset.get(a.id)?.[k] || 0), 0) * 100) / 100;
     assert.equal(nums.length, 5, foot);
-    assert.deepEqual(nums, [Math.round(reg.reduce((s, a) => s + a.cost, 0) * 100) / 100, sum('prior'), sum('dep'), sum('accum'), sum('nbv')]);
+    assert.deepEqual(nums, [Math.round(reg.reduce((s, a) => s + a.cost, 0) * 100) / 100, sum('prior'), sum('dep'), sum('accum'), Math.round((reg.reduce((s, a) => s + a.cost, 0) - sum('accum')) * 100) / 100]);
   }
 
   // نموذج السنة القادمة: يبدأ من نهاية هذه السنة
@@ -187,4 +191,33 @@ test('أصل قديم مجمعه = التكلفة − 1 بقرار المشرف�
   assert.equal(matched.length, 1);
   assert.equal(applyAssetReport(matched, YEAR - 1), 0);
   assert.equal(db.prepare('SELECT open_accum FROM fixed_assets WHERE id = ?').get(id).open_accum, 299);
+});
+
+test('مطابقة السجل مع القوائم المالية: المستبعد قبل الرصيد المعتمد لا يدخل، والفرق الباقي سطر مستقل، والمستبعد لاحقاً بمجمعه الفعلي', async () => {
+  const { registerMatch, importRegister } = await import('../src/fixedAssets.js');
+  db.exec('UPDATE fixed_assets SET deleted_at = created_at WHERE deleted_at IS NULL; DELETE FROM fixed_asset_opening; DELETE FROM fixed_asset_dep_override');
+  db.prepare("UPDATE fixed_asset_groups SET full_dep_cost = 0").run();
+  db.prepare('INSERT INTO fixed_asset_opening (year, grp, cost, accum) VALUES (?,?,?,?)').run(YEAR - 1, 'furniture', 2900, 700);
+  const add = (ref, name, cost, accum, gone = null) => db.prepare(`INSERT INTO fixed_assets (ref, name, category, grp, cost, purchase_date, open_accum, open_year, disposed_date)
+    VALUES (?, ?, 'آلات ومعدات', 'furniture', ?, ?, ?, ?, ?)`).run(ref, name, cost, `${YEAR - 5}-01-01`, accum, YEAR - 1, gone);
+  add('m1', 'طاولة أ', 1000, 300); add('m2', 'طاولة ب', 2000, 410, `${YEAR}-06-30`); add('m3', 'كرسي مستبعد', 5000, 4999, `${YEAR - 4}-12-31`);
+  const fa = netFixedAssets(YEAR);
+  const row = fa.rows.find((x) => x.key === 'furniture');
+  const m = registerMatch(fa).rows.find((x) => x.key === 'furniture');
+  assert.deepEqual([m.base.reg.cost, m.base.reg.accum, m.base.diff.cost, m.base.diff.accum], [3000, 710, -100, -10]);
+  // استبعاد السنة بمجمع الأصل نفسه (410) لا بنسبة المجموعة، فيبقى الفرق ثابتاً
+  assert.deepEqual([row.disposals, row.dispAccum, row.dep], [2000, 410, 100]);
+  assert.deepEqual([m.end.diff.cost, m.end.diff.accum, m.end.diff.dep], [-100, -10, 0]);
+  assert.equal(registerMatch(netFixedAssets(YEAR + 2)).rows.find((x) => x.key === 'furniture').end.diff.nbv, -90);
+  let r = await req('GET', `/admin/assets?year=${YEAR}`);
+  assert.match(r.text, /فرق عن القوائم المالية لا يُعرف أصله: <b>أثاث مكتبي<\/b>/);
+  assert.match(r.text, /id="fa-match"/);
+  r = await req('GET', `/admin/assets/net.xlsx?year=${YEAR}`);
+  const sh = XLSX.utils.sheet_to_json(XLSX.read(r.buf, { type: 'buffer' }).Sheets['سجل الأصول'], { header: 1, defval: '' });
+  const last = sh.at(-1).filter((x) => x !== '');
+  assert.equal(last[0], 'الإجمالي المطابق لنموذج صافي الأصول الثابتة');
+  assert.deepEqual(last.slice(1), [fa.total.costEnd, Math.round((fa.total.accumEnd - fa.total.dep) * 100) / 100, fa.total.dep, fa.total.accumEnd, fa.total.nbvEnd]);
+  // إعادة استيراد السجل بنفس التصنيف لا تغيّر المجموعة المختارة
+  importRegister([{ ref: 'm1', name: 'طاولة أ', category: 'آلات ومعدات', grp: 'equipment', depreciable: 1, cost: 1000 }].map((x) => ({ barcode: null, purchase_date: null, dep_start: null, location: null, ...x })), null);
+  assert.equal(db.prepare("SELECT grp FROM fixed_assets WHERE ref = 'm1' AND deleted_at IS NULL").get().grp, 'furniture');
 });

@@ -18,6 +18,7 @@ import { parseQoyodStatement, diffVersions } from './qoyod.js';
 import { reconcile, compareRuns, PROFILES } from './reconcile.js';
 import { vouchersAround, matchMembership } from '../../membership.js';
 import { bankRecXlsx, fileNameFor } from './excel.js';
+import { syncRevenues, syncMessage, monthsOfUpload, monthsOfPeriod } from './revenueSync.js';
 
 export const router = Router();
 
@@ -161,9 +162,10 @@ router.post(`${BASE}/upload`, (req, res) => {
         const dir = uploadsDir(filePeriod); fs.mkdirSync(dir, { recursive: true });
         const stored = path.join(dir, `${crypto.randomUUID()}${path.extname(name).toLowerCase()}`);
         fs.copyFileSync(f.path, stored);
-        q.run('INSERT INTO bank_rec_uploads (period, kind, original_name, stored, parsed, uploaded_by, bank) VALUES (?,?,?,?,?,?,?)',
+        const ins = q.run('INSERT INTO bank_rec_uploads (period, kind, original_name, stored, parsed, uploaded_by, bank) VALUES (?,?,?,?,?,?,?)',
           filePeriod, kind, name, stored, JSON.stringify(parsed), req.user?.id ?? null, bankKey);
         audit(req, { action: 'statement_bank', entityType: 'bank_rec', summary: `رفع ${kind === 'bank' ? `كشف ${BANKS[bankKey].label}` : `كشف حساب ${BANKS[bankKey].label} من قيود`} لشهر ${fmtPeriod(filePeriod)}: ${name}` });
+        return Number(ins.lastInsertRowid);
       };
       for (const f of req.files?.bank || []) {
         const buf = fs.readFileSync(f.path);
@@ -181,8 +183,9 @@ router.post(`${BASE}/upload`, (req, res) => {
         }
         const fp = parsed.meta.from ? parsed.meta.from.slice(0, 7) : period;
         if (fp !== period) msgs.push(`كشف البنك لفترة ${parsed.meta.from} – ${parsed.meta.to}، فحُفظ لشهر ${fmtPeriod(fp)}.`);
-        store(f, 'bank', parsed, fp); period = fp;
+        const upId = store(f, 'bank', parsed, fp); period = fp;
         msgs.push(`كشف ${BANKS[bankKey].label}: ${parsed.rows.length} عملية${parsed.checks.balanceMismatches || !parsed.checks.sumOk ? ' (فيه ملاحظات على الأرصدة)' : '، والأرصدة مطابقة'}.`);
+        msgs.push(syncMessage(syncRevenues(req, bankKey, monthsOfUpload(upId))));
       }
       for (const f of req.files?.qoyod || []) {
         const name = fixName(f.originalname);
@@ -221,7 +224,8 @@ router.post(`${BASE}/upload/:id/delete`, (req, res) => {
   if (row) {
     q.run("UPDATE bank_rec_uploads SET deleted_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?", row.id);
     audit(req, { action: 'statement_bank', entityType: 'bank_rec', entityId: row.id, summary: `حذف ملف من التسوية البنكية لشهر ${fmtPeriod(period)}: ${row.original_name}` });
-    flash(req, 'success', `حُذف ${row.original_name} من تسوية الشهر`);
+    const done = row.kind === 'bank' ? ` ${syncMessage(syncRevenues(req, bankKey, monthsOfUpload(row.id)))}` : '';
+    flash(req, 'success', `حُذف ${row.original_name} من تسوية الشهر.${done}`);
   }
   res.redirect(back(period, bankKey));
 });
@@ -235,6 +239,7 @@ router.post(`${BASE}/decision`, (req, res) => {
     q.run(`INSERT INTO bank_rec_decisions (period, bank_key, decision) VALUES (?,?,?)
       ON CONFLICT(period, bank_key) DO UPDATE SET decision = excluded.decision, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')`, period, key, decision);
     audit(req, { action: 'statement_bank', entityType: 'bank_rec', summary: `تصنيف إيداع ${key.split('|')[0]} لشهر ${fmtPeriod(period)}: ${decision === 'custody' ? 'إرجاع عهدة' : 'تبرعات'}` });
+    syncRevenues(req, bankKey, monthsOfPeriod(bankKey, period)); // إرجاع العهدة ليس إيراداً
   }
   res.redirect(`${back(period, bankKey)}#revenue`);
 });

@@ -8,6 +8,7 @@ import { upload, validateAndStore, cleanupTemp, storedPath, contentDisposition, 
 import { toInt, str, parseAmount, fmtAmount, fmtDateTime, fmtDate, currentPeriod } from '../util.js';
 import { RichBook } from '../xlsxRich.js';
 import { METHODS, TYPES, nextNumber, hijri, amountWords, getSetting, setSetting } from '../membership.js';
+import { syncRevenues } from '../statements/bank/revenueSync.js';
 
 export const router = Router();
 const canUse = (req, res, next) => {
@@ -118,6 +119,7 @@ function save(req, res, v) {
         details: { التاريخ: f.date, البيان: f.purpose, ...(f.method !== 'cash' ? { 'على بنك': f.bank_name, 'بتاريخ': f.pay_date } : {}) },
       });
     });
+    syncRevenues(req, 'ahli'); // قد يتغير تصنيف إيداع في كشف الأهلي (اشتراك عضوية بدل تبرع)
     flash(req, 'success', `${v ? 'حُفظ' : 'صدر'} سند اشتراك العضوية رقم ${f.number}`);
     res.redirect(`/membership/${id}`);
   });
@@ -190,6 +192,7 @@ router.post('/membership/:id/delete', (req, res) => {
   if (!v || !req.user.isAdmin) return res.status(403).render('error', { title: 'غير مسموح', message: 'حذف السندات للمشرفين فقط.' });
   q.run("UPDATE membership_vouchers SET deleted_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'), deleted_by = ? WHERE id = ?", req.user.id, v.id);
   audit(req, { action: 'membership_delete', entityType: 'membership_voucher', entityId: v.id, summary: `حذف سند اشتراك عضوية #${v.number}: ${v.member_name} — ${v.amount}` });
+  syncRevenues(req, 'ahli');
   flash(req, 'success', `حُذف السند رقم ${v.number}`);
   res.redirect('/membership');
 });

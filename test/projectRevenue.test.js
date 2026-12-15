@@ -154,6 +154,24 @@ test('إيرادات المشاريع: المتاجر والمانحون وإح�
   // الإجمالي العام للصفحات الثلاث: متاجر 2,700 + مانحون 50,000 + إحسان 12,000
   assert.match(r.text, /64,700.00<\/div><div class="stat-l">إجمالي إيرادات المشاريع/);
 
+  // الأفراد: اسم المتبرع اختياري، والتعديل والفواتير مثل باقي الصفحات، وتدخل في الإجمالي العام
+  const pctx = { tab: 'persons', year: String(YEAR), quarter: 'all' };
+  r = await req('POST', '/project-revenue/entry', form({ ...pctx, person: 'متبرعة تجريبية', project: 'كفالة تجريبية', amount: '١٬٥٠٠', date: `${YEAR}-04-02` }, [{ name: 'سند.pdf', data: PDF }]));
+  assert.match(r.location, /tab=persons/);
+  await req('POST', '/project-revenue/entry', form({ ...pctx, project: 'سقيا تجريبية', amount: '90', date: `${YEAR}-04-03` }));
+  r = await page(`tab=persons&year=${YEAR}`);
+  assert.match(r.text, /<h1>.*إيرادات المشاريع — أفراد/s);
+  assert.match(r.text, /متبرعة تجريبية/); assert.match(r.text, /سند\.pdf/); assert.match(r.text, /بلا فاتورة/);
+  assert.match(r.text, /1,590.00<\/div><div class="stat-l">إجمالي أفراد/);
+  assert.match(r.text, /66,290.00<\/div><div class="stat-l">إجمالي إيرادات المشاريع/);
+  const pe = db.prepare("SELECT * FROM project_revenue WHERE project = 'سقيا تجريبية'").get();
+  assert.deepEqual([pe.section, pe.person], ['person', null]);
+  await req('POST', `/project-revenue/entry/${pe.id}`, { ...pctx, person: 'متبرع ثانٍ', project: 'سقيا تجريبية', amount: '100', date: `${YEAR}-04-03` });
+  assert.deepEqual([P.getEntry(pe.id).person, P.getEntry(pe.id).amount], ['متبرع ثانٍ', 100]);
+  assert.match(db.prepare("SELECT summary FROM audit_log WHERE action = 'project_revenue' ORDER BY id DESC").get().summary, /أفراد.*المتبرع: — ← متبرع ثانٍ/);
+  // الاسم لا يظهر في الصفحات الأخرى
+  assert.doesNotMatch((await page(`tab=ihsan&year=${YEAR}`)).text, /اسم المتبرع/);
+
   // كل تعديل في سجل التغييرات
   const n = db.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'project_revenue'").get().n;
   assert.ok(n >= 10);
@@ -180,12 +198,12 @@ test('فلترة المؤسسات المانحة، وتصدير Excel بإجما
   assert.equal(r.status, 200);
   assert.match(r.type, /spreadsheetml/);
   const wb = XLSX.read(r.buf, { type: 'buffer' });
-  assert.deepEqual(wb.SheetNames, ['الملخص', 'متاجر', 'مؤسسات مانحة', 'منصة إحسان']);
+  assert.deepEqual(wb.SheetNames, ['الملخص', 'متاجر', 'مؤسسات مانحة', 'منصة إحسان', 'أفراد']);
   const text = (n) => XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1 }).flat().filter((x) => x !== undefined && x !== '');
   const sm = text('الملخص');
   assert.ok(sm.includes('إجمالي إيرادات المشاريع'));
   assert.ok(sm.includes(55000), 'إجمالي المؤسسات المانحة');
-  assert.ok(sm.includes(69700), 'الإجمالي العام');
+  assert.ok(sm.includes(71300), 'الإجمالي العام');
   assert.ok(sm.includes(donor.name));
   const dn = text('مؤسسات مانحة');
   assert.ok(dn.includes(`إجمالي ${donor.name}`));
@@ -194,10 +212,43 @@ test('فلترة المؤسسات المانحة، وتصدير Excel بإجما
   assert.ok(text('منصة إحسان').includes('مشروع مقبول في إحسان'));
   assert.ok(db.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'export_excel' AND summary LIKE '%إيرادات المشاريع%'").get().n >= 1);
 
+  // ورقة الأفراد: اسم المتبرع لكل سطر، والإجمالي بمعادلة
+  const pn = text('أفراد');
+  for (const x of ['اسم المتبرع', 'متبرعة تجريبية', 'كفالة تجريبية', 'الإجمالي العام', 1600]) assert.ok(pn.includes(x), String(x));
+  const smRows = XLSX.utils.sheet_to_json(wb.Sheets['الملخص'], { header: 1 }).map((x) => x.filter((y) => y !== undefined && y !== ''));
+  assert.deepEqual(smRows.find((x) => x[0] === 'أفراد'), ['أفراد', 2, 1600]);
+  assert.equal(wb.Sheets['الملخص'].D15.f, 'SUM(D11:D14)'); // الصفحات الأربع (القالب يزيح الصفوف للترويسة)
+
   // الرابط القديم تحت /admin يحوّل للجديد
   r = await req('GET', `/admin/project-revenue?tab=ihsan`);
   assert.equal(r.status, 301);
   assert.equal(r.location, '/project-revenue?tab=ihsan');
+});
+
+test('إيرادات المشاريع مستقلة: لا تدخل في الإيرادات ولا التقرير المالي ولا البنك ولا أي جزء آخر', async () => {
+  const { default: fsm } = await import('node:fs');
+  const { default: pathm } = await import('node:path');
+  // الإضافة والتعديل والحذف لا تغيّر أي جدول غير جداولها وسجل التغييرات والجلسة
+  const own = new Set(['project_revenue', 'project_revenue_files', 'project_donors', 'audit_log', 'sessions', 'sqlite_sequence']);
+  const snap = () => Object.fromEntries(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((x) => x.name).filter((n) => !own.has(n)).map((n) => [n, JSON.stringify(db.prepare(`SELECT * FROM "${n}"`).all())]));
+  const before_ = snap();
+  const ctx = { year: String(YEAR), quarter: 'all' };
+  for (const extra of [{ tab: 'stores', store: 'zid' }, { tab: 'donors', donor_id: String(P.donors()[0].id) }, { tab: 'ihsan' }, { tab: 'persons', person: 'متبرع' }]) {
+    await req('POST', '/project-revenue/entry', form({ ...ctx, ...extra, project: 'مشروع مستقل تجريبي', amount: '987654.32', date: `${YEAR}-05-05` }));
+  }
+  const added = db.prepare("SELECT id, section FROM project_revenue WHERE project = 'مشروع مستقل تجريبي'").all();
+  assert.deepEqual(added.map((x) => x.section), ['store', 'donor', 'ihsan', 'person']);
+  assert.deepEqual(snap(), before_);
+  await page(`tab=persons&year=${YEAR}`); // رسائل «أُضيف مشروع» تظهر مرة واحدة هنا
+  for (const u of [`/admin/report?year=${YEAR}`, '/admin', `/admin/income?year=${YEAR}`, `/admin/budget?year=${YEAR}`]) assert.doesNotMatch((await req('GET', u)).text, /987,654|مشروع مستقل تجريبي/, u);
+  for (const x of added) await req('POST', `/project-revenue/entry/${x.id}/delete`, { ...ctx });
+  // ولا ملف آخر في النظام يقرأ جداولها أو يستورد حساباتها
+  const allowed = new Set(['src/projectRevenue.js', 'src/projectRevenueOut.js', 'src/routes/projectRevenue.js']);
+  for (const f of fsm.readdirSync('src', { recursive: true })) {
+    const rel = `src/${String(f).split(pathm.sep).join('/')}`;
+    if (!rel.endsWith('.js') || allowed.has(rel)) continue;
+    assert.doesNotMatch(fsm.readFileSync(rel, 'utf8'), /\b(FROM|JOIN|INTO|UPDATE)\s+(project_revenue|project_donors)|projectRevenue(Out)?\.js/, rel);
+  }
 });
 
 test('حساب «تنمية الموارد»: يفتح إيرادات المشاريع فقط', async () => {

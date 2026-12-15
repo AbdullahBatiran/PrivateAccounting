@@ -30,7 +30,7 @@
   </div>
   <% if (!editUser) { %><input type="hidden" name="is_active" value="1"><% } %>
   <label class="checkbox field"><input type="checkbox" name="can_membership" value="1" <%= form.can_membership ? 'checked' : '' %>> تستطيع إصدار <b>سندات اشتراك العضوية</b> (صفحة سندات اشتراك العضوية)</label>
-  <label class="checkbox field"><input type="checkbox" name="can_project_revenue" value="1" <%= form.can_project_revenue ? 'checked' : '' %>> تستطيع إدخال <b>إيرادات المشاريع</b> (المتاجر والمؤسسات المانحة ومنصة إحسان، مع تصدير Excel)</label>
+  <label class="checkbox field"><input type="checkbox" name="can_project_revenue" value="1" <%= form.can_project_revenue ? 'checked' : '' %>> تستطيع إدخال <b>إيرادات المشاريع</b> (المتاجر والمؤسسات المانحة ومنصة إحسان والأفراد، مع تصدير Excel)</label>
 
   <fieldset class="field branch-picker" data-branch-picker>
     <span>الفروع المسموح له الرفع إليها <small class="muted">(للمستخدم العادي)</small></span>

@@ -1,5 +1,5 @@
-// إيرادات المشاريع: المتاجر الإلكترونية (زد، سلة، نمو)، المؤسسات المانحة، ومنصة إحسان.
-// كل سطر: مشروع يُكتب يدوياً، المبلغ، التاريخ، وفواتير مرفقة (للمانحين وإحسان) تغطي مبلغ الدعم.
+// إيرادات المشاريع: المتاجر الإلكترونية (زد، سلة، نمو)، المؤسسات المانحة، ومنصة إحسان، والأفراد.
+// كل سطر: مشروع يُكتب يدوياً، المبلغ، التاريخ، وفواتير مرفقة (لغير المتاجر) تغطي مبلغ الدعم.
 import { q, tx, db } from './db.js';
 
 db.exec(`
@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS project_donors (
 );
 CREATE TABLE IF NOT EXISTS project_revenue (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  section TEXT NOT NULL,                -- store | donor | ihsan
+  section TEXT NOT NULL,                -- store | donor | ihsan | person
   store TEXT,                           -- zid | salla | nmw (للمتاجر)
   donor_id INTEGER REFERENCES project_donors(id),
   project TEXT NOT NULL DEFAULT '',
@@ -29,6 +29,8 @@ CREATE TABLE IF NOT EXISTS project_revenue_files (
 );
 CREATE INDEX IF NOT EXISTS project_revenue_files_entry ON project_revenue_files(entry_id);
 `);
+// اسم المتبرع (لصفحة الأفراد، اختياري)
+if (!q.all('PRAGMA table_info(project_revenue)').some((c) => c.name === 'person')) db.exec('ALTER TABLE project_revenue ADD COLUMN person TEXT');
 
 export const STORES = [
   { key: 'zid', label: 'متجر زد' },
@@ -40,6 +42,7 @@ export const SECTIONS = {
   stores: { key: 'store', label: 'متاجر', files: false },
   donors: { key: 'donor', label: 'مؤسسات مانحة', files: true },
   ihsan: { key: 'ihsan', label: 'منصة إحسان', files: true },
+  persons: { key: 'person', label: 'أفراد', files: true },
 };
 
 // قائمة المؤسسات المانحة الأولى (من ملف قسم تنمية الموارد المالية المعتمد، الورقة الثانية)
@@ -95,10 +98,10 @@ export const quarterOf = (date) => Math.floor((Number(String(date).slice(5, 7)) 
 // ---------- السطور ----------
 export const getEntry = (id) => q.get('SELECT * FROM project_revenue WHERE id = ?', Number(id) || 0);
 export function addEntry(e) {
-  return Number(q.run('INSERT INTO project_revenue (section, store, donor_id, project, amount, date) VALUES (?,?,?,?,?,?)',
-    e.section, e.store || null, e.donor_id || null, norm(e.project), e.amount, e.date).lastInsertRowid);
+  return Number(q.run('INSERT INTO project_revenue (section, store, donor_id, person, project, amount, date) VALUES (?,?,?,?,?,?,?)',
+    e.section, e.store || null, e.donor_id || null, norm(e.person) || null, norm(e.project), e.amount, e.date).lastInsertRowid);
 }
-export const updateEntry = (id, e) => q.run('UPDATE project_revenue SET project = ?, amount = ?, date = ? WHERE id = ?', norm(e.project), e.amount, e.date, id);
+export const updateEntry = (id, e) => q.run('UPDATE project_revenue SET person = ?, project = ?, amount = ?, date = ? WHERE id = ?', norm(e.person) || null, norm(e.project), e.amount, e.date, id);
 /** يحذف السطر ومرفقاته؛ يُرجع أسماء الملفات المخزنة لحذفها */
 export function deleteEntry(id) {
   return tx(() => {

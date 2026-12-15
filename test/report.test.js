@@ -325,7 +325,7 @@ test('الإيرادات والخدمات التطوعية: إضافة وتعد�
   const wb = XLSX.read(r.buf, { type: 'buffer' });
   assert.deepEqual(wb.SheetNames, ['المصروفات', 'الإيرادات', 'الخدمات التطوعية']);
   const revRows = XLSX.utils.sheet_to_json(wb.Sheets['الإيرادات'], { header: 1 });
-  assert.deepEqual(revRows[0], ['اسم الإيراد', 'المبلغ', 'التاريخ', 'البنك', 'إيصال', 'الحالة', 'الشهر', 'ملاحظات', 'مرفقات إضافية']);
+  assert.deepEqual(revRows[0], ['اسم الإيراد', 'المبلغ', 'التاريخ', 'البنك', 'إيصال', 'الحالة', 'الشهر', 'ملاحظات', 'مرفقات إضافية', 'التقييد', 'رقم القيد']);
   assert.equal(revRows[1][0], 'تبرع شركة الخير');
   assert.equal(revRows[1][1], 50000);
   assert.match(revRows[1][4], /إيصال تبرع\.pdf/);

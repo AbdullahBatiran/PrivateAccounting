@@ -6,7 +6,7 @@ import { q, tx } from '../db.js';
 import { requireLogin, requireAdmin, flash, csrfOk } from '../auth.js';
 import { audit } from '../audit.js';
 import { contentDisposition, upload, cleanupTemp } from '../files.js';
-import { groups, netFixedAssets, activeAssets, baselineYears, parseRegister, importRegister, groupOf, matchAssetReport, applyAssetReport } from '../fixedAssets.js';
+import { groups, netFixedAssets, activeAssets, baselineYears, parseRegister, importRegister, registerMatch, groupOf, matchAssetReport, applyAssetReport } from '../fixedAssets.js';
 import { parseAssetReportPdf, parseAssetReportAoa } from '../assetReport.js';
 import { toInt, str, fmtAmount, fmtDateTime, currentPeriod, parseAmount } from '../util.js';
 import { reportRows } from '../expenses.js';
@@ -37,11 +37,18 @@ router.get('/admin/assets', (req, res) => {
   const register = activeAssets();
   const linked = new Set(register.map((a) => a.entry_id).filter(Boolean));
   const gs = groups();
+  const fa = netFixedAssets(year);
+  // إهلاك السنة في السجل لكل مجموعة، لمقارنته بالنموذج
+  const regDep = {};
+  for (const a of register) regDep[a.grp] = Math.round(((regDep[a.grp] || 0) + (fa.perAsset.get(a.id)?.dep || 0)) * 100) / 100;
+  // المستبعدة في آخر السجل
+  const isGone = (a) => !!a.disposed_date && a.disposed_date.slice(0, 4) <= String(year);
   const grpF = gs.some((g) => g.key === req.query.grp) ? req.query.grp : '';
   res.render('admin/assets', {
-    fa: netFixedAssets(year), groups: gs, grpF, baselineYears: baselineYears(),
+    fa, regDep, registerDep: Math.round(Object.values(regDep).reduce((s, v) => s + v, 0) * 100) / 100, groups: gs, grpF, baselineYears: baselineYears(),
     baseRows: Object.fromEntries(q.all('SELECT * FROM fixed_asset_opening WHERE year = ?', (baselineYears().filter((y) => y < year).pop() ?? baselineYears().pop() ?? year - 1)).map((r) => [r.grp, r])),
-    register: register.filter((a) => !grpF || a.grp === grpF), registerCount: register.length,
+    match: registerMatch(fa), isGone,
+    register: register.filter((a) => !grpF || a.grp === grpF).sort((a, b) => isGone(a) - isGone(b)), registerCount: register.length,
     registerTotal: register.filter((a) => !a.disposed_date || a.disposed_date.slice(0, 4) > String(year)).reduce((s, a) => s + a.cost, 0),
     pendingReport: assets.filter((a) => !linked.has(a.id)), guessGroup: (name) => groupOf('', name),
     title: 'جرد الأصول', year, years: yearsList(year), assets, ASSET_STATUS, fmtAmount, fmtDateTime,
@@ -283,13 +290,28 @@ router.get('/admin/assets/net.xlsx', (req, res) => {
   ['#', 'المرجع', 'اسم الأصل', 'التصنيف', 'المجموعة', 'تاريخ الشراء', 'التكلفة', 'إهلاك الأعوام السابقة', `إهلاك ${year}`, 'مجمع الإهلاك', 'صافي القيمة', 'الموقع', 'مستبعد في'].forEach((h, i) => reg.set(2, 1 + i, { v: h, s: S.head }, 28));
   const gname = new Map(groups().map((g) => [g.key, g.name]));
   r = 3;
-  activeAssets().forEach((a, i) => {
+  const gone = (a) => !!a.disposed_date && a.disposed_date.slice(0, 4) <= String(year);
+  activeAssets().sort((a, b) => gone(a) - gone(b)).forEach((a, i) => {
     const p = fa.perAsset.get(a.id);
     [i + 1, a.ref || '', { v: a.name, s: S.name }, a.category || '', gname.get(a.grp) || a.grp, a.purchase_date || '', m(a.cost),
       p ? m(p.prior) : 'ضمن الرصيد المعتمد', p && p.dep != null ? m(p.dep) : '', p ? m(p.accum) : '', p ? m(p.nbv) : '', a.location || '', a.disposed_date || '']
       .forEach((v, c) => reg.set(r, 1 + c, typeof v === 'object' ? v : { v, s: S.cell }, 20));
     r++;
   });
+  // إجمالي الأصول القائمة، ثم الفرق الذي لا يُعرف أصله، ثم الإجمالي المطابق للنموذج
+  const match = registerMatch(fa);
+  const totalRow = (text, get) => {
+    const v = ['cost', 'prior', 'dep', 'accum', 'nbv'].map((k) => Math.round(match.rows.reduce((s, x) => s + get(x)[k], 0) * 100) / 100);
+    [{ v: text, s: S.total }, '', '', '', '', '', ...v.map(mt), '', ''].forEach((c, i) => reg.set(r, 1 + i, typeof c === 'object' ? c : { v: c, s: S.total }, 22));
+    reg.merges.push(`B${r}:G${r}`); r++;
+  };
+  totalRow('إجمالي الأصول القائمة (بدون المستبعدة)', (x) => x.end.reg);
+  match.rows.filter((x) => Object.values(x.end.diff).some(Boolean)).forEach((x) => {
+    const d = x.end.diff;
+    [{ v: `فرق عن القوائم المالية لا يُعرف أصله: ${x.name}`, s: S.name }, '', '', '', '', '', m(d.cost), m(d.prior), m(d.dep), m(d.accum), m(d.nbv), '', ''].forEach((c, i) => reg.set(r, 1 + i, typeof c === 'object' ? c : { v: c, s: S.cell }, 20));
+    reg.merges.push(`B${r}:G${r}`); r++;
+  });
+  totalRow('الإجمالي المطابق لنموذج صافي الأصول الثابتة', (x) => x.end.form);
   audit(req, { action: 'export_excel', summary: `تنزيل صافي الأصول الثابتة ${year}` });
   res.set({ 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': contentDisposition('attachment', `صافي الأصول الثابتة ${year}.xlsx`) });
   res.send(buildXlsx([note, tbl, reg]));

@@ -1,0 +1,121 @@
+<%- include('../partials/head', { wide: true }) %>
+<%
+  const acc = function (name, a, id) { return include('../partials/qoyod-account', { name: name, id: a ? a.id : '', label: label(a) }); };
+  const byId = new Map(accounts.map(function (a) { return [String(a.id), a]; }));
+  const picked = function (kind, l) { return form && form[kind][l.key] ? byId.get(form[kind][l.key]) || null : l[kind]; };
+  const plain = function (n) { return Number(n).toFixed(2); };
+  const done = entry && entry.status === 'done';
+%>
+<div class="page-head">
+  <h1><%- icon('link') %> ترحيل الإهلاك إلى قيود — <%= year %></h1>
+  <a class="btn btn-ghost" href="/admin/assets?year=<%= year %>#fa-net"><%- icon('box') %> جرد الأصول</a>
+</div>
+<% if (error) { %><div class="alert alert-error"><%- icon('alert') %><span><%= error %></span></div><% } %>
+<% if (!enabled) { %><div class="alert alert-warn"><%- icon('alert') %><span>الربط مع قيود متوقف، فالصفحة للعرض فقط. يُشغَّل من صفحة <a href="/admin/qoyod">الربط مع قيود</a>.</span></div><% } %>
+
+<% if (done) { %>
+<div class="card">
+  <h2><%- icon('check') %> أُرسل <%= entry.parts.length > 1 ? 'إهلاك ' + year + ' في ' + entry.parts.length + ' قيود' : 'قيد إهلاك ' + year %></h2>
+  <ul class="plain-list">
+    <li><%= entry.parts.length > 1 ? 'أرقام القيود' : 'رقم القيد' %> في قيود: <b><%= entry.reference %></b> — <a href="<%= entriesUrl %>" target="_blank" rel="noopener">فتح القيود اليدوية في قيود</a></li>
+    <li>تاريخ القيد: <b dir="ltr"><%= entry.date %></b>، والمبلغ: <b><%= fmtAmount(entry.total) %></b></li>
+    <li>أرسله: <b><%= entry.by_name || '—' %></b> في <%= fmtDateTime(entry.finished_at) %></li>
+  </ul>
+  <p class="muted small">يُرسل إهلاك كل سنة مرة واحدة. إذا حُذف قيد من قيود يتاح إرساله من جديد من هذه الصفحة.</p>
+</div>
+<% if (extra > 0) { %><div class="alert alert-warn"><%- icon('alert') %><span>زاد المسجّل في حسابات الإهلاك في قيود بمبلغ <b><%= fmtAmount(extra) %></b> بعد إرسال القيد. إن كان مؤرخاً في <%= year %> فهو إهلاك مكرر: راجعيه في قيود وعدّلي القيد.</span></div><% } %>
+<% } else if (entry && entry.partial) { %>
+<form method="post" action="/admin/assets/depreciation/resume" class="card" data-confirm="إرسال القيود الباقية من إهلاك <%= year %> إلى قيود؟">
+  <h2><%- icon('alert') %> وصل <%= entry.done %> من <%= entry.parts.length %> قيود إلى قيود</h2>
+  <ul class="plain-list"><% entry.parts.forEach(function (p) { %><li><%= p.description %>: <% if (p.state === 'done') { %><b>أُرسل برقم <%= p.reference %></b><% } else { %><b><%= p.state === 'deleted' ? 'حُذف من قيود' : 'لم يُرسل' %></b><% } %></li><% }) %></ul>
+  <% if (entry.error) { %><p class="muted small">سبب التوقف: <%= entry.error %></p><% } %>
+  <p class="muted small">يُرسل الباقي فقط، بنفس المبالغ التي راجعتِها. لتغيير المبالغ احذفي القيود المرسلة من برنامج قيود، ثم تظهر هنا صفحة قيد جديد.</p>
+  <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="year" value="<%= year %>">
+  <button class="btn btn-primary" type="submit" <%= enabled ? '' : 'disabled' %>><%- icon('link') %> إرسال القيود الباقية</button>
+</form>
+<% } else if (entry) { %>
+<div class="alert alert-warn"><%- icon('alert') %><span>محاولة إرسال في <%= fmtDateTime(entry.started_at) %> بمبلغ <b><%= fmtAmount(entry.total) %></b> لم نتأكد من وصولها إلى قيود. تحققي منها قبل أي إرسال جديد.</span></div>
+<form method="post" action="/admin/assets/depreciation/verify" class="inline">
+  <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="year" value="<%= year %>">
+  <button class="btn btn-primary" type="submit"><%- icon('restore') %> التحقق من قيود</button>
+</form>
+<% } %>
+
+<% if (!prep && !error) { %>
+<div class="card"><p class="muted">لم يُدخل رصيد معتمد لسنة قبل <%= year %>. أدخليه من <a href="/admin/assets?year=<%= year %>#fa-settings">إعدادات الإهلاك</a>.</p></div>
+<% } %>
+
+<% if (prep) { %>
+<div class="stats">
+  <div class="stat"><div class="stat-n"><%= fmtAmount(prep.sys) %></div><div class="stat-l">إهلاك <%= year %> في النظام</div></div>
+  <div class="stat"><div class="stat-n"><%= fmtAmount(prep.posted) %></div><div class="stat-l">المسجّل الآن في قيود</div></div>
+  <div class="stat"><div class="stat-n"><%= fmtAmount(prep.due) %></div><div class="stat-l">الباقي للترحيل</div></div>
+</div>
+<% if (!entry) { %>
+<div class="alert alert-info"><%- icon('alert') %><span><% if (yearEnded) { %>«المسجّل في قيود» هو رصيد الحساب اليوم. إن سجّل قيود إهلاكاً بتاريخ بعد 31/12/<%= year %> فهو داخل فيه، فراجعي المبلغ قبل الإرسال.<% } else { %>السنة لم تنته. إن كان قيود يسجّل إهلاكاً تلقائياً لبعض الأصول فقد يضيف مبالغ أخرى قبل 31/12/<%= year %>، والأفضل الإرسال بعد آخر إهلاك تلقائي.<% } %></span></div>
+<form method="post" action="/admin/assets/depreciation" class="card" data-dep-form data-confirm="إرسال إهلاك <%= year %> إلى قيود؟">
+  <h2><%- icon('excel') %> القيد المقترح</h2>
+  <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="year" value="<%= year %>"><input type="hidden" name="stamp" value="<%= stamp %>">
+  <div class="grid-3">
+    <label class="field"><span>تاريخ القيد</span><input type="date" name="date" value="<%= form ? form.date : year + '-12-31' %>" min="<%= year %>-01-01" max="<%= year %>-12-31" required></label>
+    <label class="field"><span>الوصف</span><input name="description" value="<%= form ? form.description : 'إهلاك الأصول الثابتة لعام ' + year + 'م' %>" maxlength="300" required></label>
+  </div>
+  <p class="muted small">كل أصل سطر مدين مستقل على مصروف الإهلاك بمبلغه واسمه ومرجعه، ومجمع الإهلاك سطر دائن واحد لكل حساب. قيود لا يقبل أكثر من 100 سطر في القيد، فيُقسم القيد تلقائياً كما في الجدول بالأسفل، وكل قيد متوازن بنفسه. عدّلي مبلغ الأصل أو اكتبي 0 لاستبعاده، وأزيلي علامة البند لاستبعاده كاملاً.<% if (prep.posted) { %> المسجّل مسبقاً في قيود لا يُعرف لأي أصل، فيُطرح بسطر مستقل لكل حساب.<% } %></p>
+  <div class="table-scroll qy-entry"><table class="table qy-lines dep-table">
+    <thead><tr><th>البند / الأصل</th><th>إهلاك <%= year %> في النظام</th><th>المسجّل في قيود</th><th>مبلغ القيد</th><th>مصروف الإهلاك (مدين)</th><th>مجمع الإهلاك (دائن)</th></tr></thead>
+    <tbody>
+    <% prep.lines.forEach(function (l) { const used = form ? form.use.includes(l.key) : l.due > 0; %>
+      <tr class="dep-group" data-dep-group="<%= l.key %>">
+        <td><label class="dep-use"><input type="checkbox" name="use" value="<%= l.key %>" <%= used ? 'checked' : '' %> data-dep-use> <b><%= l.name %></b></label> <button class="btn btn-sm btn-ghost" type="button" data-dep-toggle aria-expanded="true"><%= l.items.length %> أصل</button><% l.notes.forEach(function (n) { %><div class="dep-note"><%- icon('alert') %> <%= n %></div><% }) %></td>
+        <td class="num"><b><%= fmtAmount(l.sys) %></b></td>
+        <td class="num"><%= l.posted ? fmtAmount(l.posted) : '-' %></td>
+        <td class="num"><b data-dep-net><%= fmtAmount(l.due) %></b></td>
+        <td><%- acc('expense_' + l.key, picked('expense', l)) %></td>
+        <td><%- acc('accum_' + l.key, picked('accum', l)) %></td>
+      </tr>
+      <% l.items.forEach(function (x) { %>
+      <tr class="dep-item" data-dep-of="<%= l.key %>">
+        <td><%= x.name %><% if (x.ref) { %> <span class="muted small">مرجع <%= x.ref %></span><% } %></td>
+        <td class="num"><%= fmtAmount(x.dep) %></td><td></td>
+        <td><input name="amount_<%= x.id %>" value="<%= form && form.amount[x.id] !== undefined ? form.amount[x.id] : plain(x.due) %>" size="12" dir="ltr" inputmode="decimal" data-dep-amount aria-label="مبلغ <%= x.name %>"></td><td colspan="2" class="muted small" data-dep-part></td>
+      </tr>
+      <% }) %>
+      <% if (l.posted) { %>
+      <tr class="dep-item dep-minus" data-dep-of="<%= l.key %>">
+        <td>يُطرح: المسجّل في قيود قبل هذا القيد</td><td></td><td class="num"><%= fmtAmount(l.posted) %></td>
+        <td><input name="deduct_<%= l.key %>" value="<%= form && form.deduct[l.key] !== undefined ? form.deduct[l.key] : plain(l.deduct) %>" size="12" dir="ltr" inputmode="decimal" data-dep-deduct aria-label="المطروح من <%= l.name %>"></td>
+        <td colspan="2" class="muted small">سطر معاكس: دائن على المصروف، ومدين على المجمع</td>
+      </tr>
+      <% } %>
+    <% }) %>
+    </tbody>
+    <tfoot>
+      <tr><td><b>الإجمالي</b></td><td class="num"><b><%= fmtAmount(prep.sys) %></b></td><td class="num"><b><%= fmtAmount(prep.posted) %></b></td><td class="num"><b data-dep-total><%= fmtAmount(prep.due) %></b></td><td colspan="2" class="muted small">مجموع المدين = مجموع الدائن في قيود: <b data-dep-debit></b></td></tr>
+    </tfoot>
+  </table></div>
+  <h3>القيود التي ستُرسل: <span data-dep-parts-n></span></h3>
+  <div class="table-scroll"><table class="table">
+    <thead><tr><th>القيد</th><th>البنود</th><th>عدد الأسطر</th><th>مجموع المدين = الدائن</th></tr></thead>
+    <tbody data-dep-parts></tbody>
+  </table></div>
+  <p class="mt"><button class="btn btn-primary" type="submit" <%= enabled ? '' : 'disabled' %>><%- icon('link') %> إرسال الإهلاك إلى قيود</button></p>
+  <%- include('../partials/qoyod-datalist', { accounts: accounts }) %>
+</form>
+<script src="/static/js/qoyod-accounts.js?v=<%= assetV %>" defer></script>
+<script type="module" src="/static/js/depreciation.js?v=<%= assetV %>"></script>
+<% } else { %>
+<div class="card">
+  <h2>بنود القيد</h2>
+  <div class="table-scroll"><table class="table dep-table">
+    <thead><tr><th>البند</th><th>إهلاك <%= year %> في النظام</th><th>كان مسجّلاً في قيود</th><th>مبلغ القيد</th><th>المدين</th><th>الدائن</th></tr></thead>
+    <tbody><% entry.lines.forEach(function (l) { %>
+      <tr class="<%= l.items ? 'dep-group' : '' %>"><td><b><%= l.name %></b></td><td class="num"><%= fmtAmount(l.sys) %></td><td class="num"><%= l.posted ? fmtAmount(l.posted) : '-' %></td><td class="num"><b><%= l.amount ? fmtAmount(l.amount) : '-' %></b></td><td><%= label(byId.get(String(l.expense))) %></td><td><%= label(byId.get(String(l.accum))) %></td></tr>
+      <% (l.items || []).forEach(function (x) { %><tr class="dep-item"><td colspan="3"><%= x.name %><% if (x.ref) { %> <span class="muted small">مرجع <%= x.ref %></span><% } %></td><td class="num"><%= fmtAmount(x.amount) %></td><td colspan="2"></td></tr><% }) %>
+      <% if (l.deduct) { %><tr class="dep-item dep-minus"><td colspan="3">يُطرح: المسجّل في قيود قبل هذا القيد</td><td class="num"><span dir="ltr">-<%= fmtAmount(l.deduct) %></span></td><td colspan="2"></td></tr><% } %>
+    <% }) %></tbody>
+    <tfoot><tr><td colspan="3"><b>الإجمالي</b></td><td class="num"><b><%= fmtAmount(entry.total) %></b></td><td colspan="2" class="muted small">مجموع المدين في قيود: <%= fmtAmount(debitTotal(entry.lines)) %></td></tr></tfoot>
+  </table></div>
+</div>
+<% } %>
+<% } %>
+<%- include('../partials/foot') %>

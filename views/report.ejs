@@ -83,19 +83,22 @@
   <p class="muted small sheet-help">تستطيعين الكتابة في <b>أي عمود</b>. الخانة الصفراء = قيمة كتبتِها بدل القيمة التلقائية (امسحيها لترجع القيمة التلقائية). ✎ = سطر أضفتِه بنفسك. العملية لا تكون <b>مكتملة</b> إلا بعد تحديد <b>مقيّد</b> (بعد تقييدها في برنامج قيود). المحذوف يذهب إلى <a href="/admin/trash">سلة المحذوفات</a>.</p>
 
 <% } else if (f.tab === 'revenues') { %>
-  <div class="sheet-stats"><span>إجمالي الإيرادات: <b dir="ltr"><%= fmtAmount(revenueTotal) %></b></span></div>
+  <div class="sheet-stats"><span>إجمالي الإيرادات: <b dir="ltr"><%= fmtAmount(revenueTotal) %></b></span>
+    <% const postedN = revenues.filter(function (r) { return r.posted_at; }).length; %><span class="st complete">مقيّد: <%= postedN %></span><span class="st ready">غير مقيّد: <%= revenues.length - postedN %></span></div>
   <div class="sheet-scroll">
   <table class="xl" data-filterable>
-    <thead><tr><th class="rn">#</th><th class="w-name">اسم الإيراد</th><th>المبلغ</th><th>التاريخ</th><th>البنك</th><th>إيصال</th><th>الحالة</th><th>الشهر</th><th class="w-notes">ملاحظات</th><th>مرفقات إضافية</th><th></th></tr></thead>
+    <thead><tr><th class="rn">#</th><th class="w-name">اسم الإيراد</th><th>المبلغ</th><th>التاريخ</th><th>البنك</th><th>إيصال</th><th>التقييد في قيود</th><th>الحالة</th><th>الشهر</th><th class="w-notes">ملاحظات</th><th>مرفقات إضافية</th><th></th></tr></thead>
     <tbody>
-    <% pageRows.forEach(function (r, i) { %>
-      <tr id="revenue-<%= r.id %>" data-entity="revenue" data-id="<%= r.id %>">
-        <td class="rn"><%= pg.offset + i + 1 %></td>
-        <td><input data-cell="name" value="<%= r.name %>" class="w-name"></td>
-        <td><input data-cell="amount" value="<%= r.amount ?? '' %>" inputmode="decimal" dir="ltr" class="num"></td>
-        <td><input data-cell="date" type="date" value="<%= r.date || '' %>" dir="ltr"></td>
+    <% if (!revenues.length) { %><tr><td colspan="12" class="empty">لا توجد إيرادات. إيرادات كشف البنك تظهر هنا تلقائياً عند رفعه في <a href="/admin/statements/bank">التسويات البنكية</a>، وتستطيعين إضافة إيراد بنفسك من الزر بالأسفل.</td></tr><% } %>
+    <% pageRows.forEach(function (r, i) { const B = r.bankSrc; const ed = function (k) { return B && B.edited[k] ? 'edited' : ''; }; %>
+      <tr id="revenue-<%= r.id %>" data-entity="revenue" data-id="<%= r.id %>" <%= B ? 'data-bank' : '' %>>
+        <td class="rn" title="<%= B ? 'من كشف البنك' : 'سطر أضافه المشرف' %>"><%= pg.offset + i + 1 %><%= B ? '' : '✎' %></td>
+        <td class="<%= ed('name') %>"><input data-cell="name" value="<%= r.name %>" placeholder="<%= B ? B.auto.name : '' %>" class="w-name"><% if (B) { %><div class="bank-src"><a class="doc-link small" href="<%= B.url %>"><%- icon('link') %> كشف البنك (<%= B.auto.count %>)</a></div><% if (B.auto.missing) { %><div class="cell-alert"><%- icon('alert') %> لم يعد في كشف البنك. أبقيناه لأنك عدّلتِه أو قيّدتِه؛ احذفيه إن لم يلزم.</div><% } %><% } %></td>
+        <td class="<%= ed('amount') %>"><input data-cell="amount" value="<%= r.amount ?? '' %>" placeholder="<%= B ? B.auto.amount : '' %>" inputmode="decimal" dir="ltr" class="num"><% if (B && B.edited.amount) { %><div class="muted small">في الكشف: <span dir="ltr"><%= fmtAmount(B.auto.amount) %></span></div><% } %></td>
+        <td class="<%= ed('date') %>"><input data-cell="date" type="date" value="<%= r.date || '' %>" dir="ltr"></td>
         <td><input data-cell="bank" value="<%= r.bank || '' %>" list="banks"></td>
         <td><input data-cell="receipt" value="<%= r.receipt || '' %>"><%- include('partials/report-files', { files: r.attachments.receipt, field: 'receipt' }) %></td>
+        <td class="post-cell"><label class="post-toggle"><input type="checkbox" data-cell="posted" <%= r.posted_at ? 'checked' : '' %>> مقيّد</label><input data-cell="posted_ref" value="<%= r.posted_ref || '' %>" placeholder="رقم القيد" class="ref"></td>
         <td><input data-cell="status" value="<%= r.status || '' %>" list="row-statuses"></td>
         <td class="ro" data-month><%= r.month %></td>
         <td><input data-cell="notes" value="<%= r.notes || '' %>" class="w-notes"></td>
@@ -108,6 +111,7 @@
   </div>
   <%- include('partials/report-pager') %>
   <form method="post" action="/admin/report/revenue/new" class="sheet-add"><input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="back" value="<%= back %>"><button class="btn btn-ghost btn-sm"><%- icon('plus') %> إضافة إيراد</button></form>
+  <p class="muted small sheet-help">إيرادات <a href="/admin/statements/bank">كشف البنك</a> تظهر هنا تلقائياً عند رفعه، سطر لكل بند، ورفع الكشف مرة أخرى يحدّثها ولا يكررها. ما تعدّلينه (الخانة الصفراء) أو تعلّمينه <b>مقيّد</b> يبقى كما هو، وما تحذفينه لا يرجع إلا من <a href="/admin/trash">سلة المحذوفات</a>. امسحي الاسم أو المبلغ أو التاريخ لترجع قيمة الكشف. ✎ = سطر أضفتِه بنفسك.</p>
 
 <% } else { %>
   <div class="sheet-stats"><span>إجمالي العائد المالي: <b dir="ltr"><%= fmtAmount(volunteerTotal) %></b></span></div>
