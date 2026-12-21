@@ -126,8 +126,9 @@ export function buildMsir(period, lines) {
 
 // ---------- ملف البنك ----------
 /** صفوف ملف البنك بترتيب البنك: [A صافي, B آيبان, C الاسم بالإنجليزي, D البنك, E salary, F, G, H, I, J الهوية] */
+// من صافيها صفر (لم تداوم أو لا يُصرف لها هذا الشهر) تبقى في المسير ولا تُحوَّل في ملف البنك
 export function bankRows(lines) {
-  return [...lines].sort((a, b) => (a.bank_sort ?? 1e9) - (b.bank_sort ?? 1e9) || msirOrder(a, b)).map((l) => {
+  return [...lines].filter((l) => l.calc.bank.A !== 0).sort((a, b) => (a.bank_sort ?? 1e9) - (b.bank_sort ?? 1e9) || msirOrder(a, b)).map((l) => {
     const b = l.calc.bank; const nid = String(l.national_id || '').trim();
     return [b.A, normIban(l.iban), nameEnClean(l.name_en), String(l.bank_code || '').trim().toUpperCase(), 'salary', b.F, b.G, b.H, b.I, /^\d+$/.test(nid) ? Number(nid) : nid];
   });
@@ -136,12 +137,13 @@ export function bankRows(lines) {
 export function bankProblems(lines) {
   const out = [];
   for (const l of lines) {
+    if (l.calc.bank.A === 0) continue; // لا تدخل ملف البنك
     const p = [];
     if (!/^SA\d{22}$/.test(normIban(l.iban))) p.push('الآيبان');
     if (!nameEnClean(l.name_en)) p.push('الاسم بالإنجليزي');
     if (!/^[A-Z]{4}$/.test(String(l.bank_code || '').trim().toUpperCase())) p.push('رمز البنك');
     if (!/^\d{10}$/.test(String(l.national_id || ''))) p.push('رقم الهوية');
-    if (l.calc.bank.A <= 0) p.push('الصافي صفر أو سالب');
+    if (l.calc.bank.A < 0) p.push('الصافي سالب');
     if (p.length) out.push({ nid: l.national_id, name: l.name_ar, missing: p });
   }
   return out;
@@ -156,8 +158,8 @@ export function buildBank(lines) {
 }
 
 // ---------- بيان رواتب الموظفات ----------
-export function buildBayan(period, lines) {
-  const model = bayanModel(lines);
+export function buildBayan(period, lines, { order, title, brand = true } = {}) {
+  const model = bayanModel(lines, { order });
   const wb = new RichBook({ defaultFont: { name: 'Arial', sz: 11 } });
   const ACC = '_(* #,##0_);_(* \\(#,##0\\);_(* "-"??_);_(@_)';
   const sh = wb.sheet('ورقة1', { rtl: true, gridlines: true, cols: [null, 5.6, 26.75, 10.2, 10], fitWidth: true, center: true });
@@ -176,7 +178,7 @@ export function buildBayan(period, lines) {
     totV: { font: f({ b: true }), border: 'thin', numFmt: ACC, align: { h: 'right', v: 'center' } },
     dash: { font: f(), border: 'thin', align: { h: 'center' } },
   };
-  sh.merge('B2:D3', `بيان بمبالغ رواتب موظفات جمعية حماية الأسرة الخيرية عن شهر ${monthName(period)} ${yearOf(period)} م`, S.title);
+  sh.merge('B2:D3', title || `بيان بمبالغ رواتب موظفات جمعية حماية الأسرة الخيرية عن شهر ${monthName(period)} ${yearOf(period)} م`, S.title);
   sh.height(2, 18); sh.height(3, 18);
   let r = 5; let serial = 0; const totals = {}; const rowOf = new Map();
   model.sections.forEach((s, si) => {
@@ -231,5 +233,5 @@ export function buildBayan(period, lines) {
   sh.merge(`B${r}:C${r}`, 'الإجمالي', S.totL);
   sh.cell(`D${r}`, { f: `SUM(D${tFirst}:D${r - 1})`, v: model.tableTotal }, S.totV);
   sh.opt.printArea = `B2:E${r}`;
-  return { buf: wb.build(), model };
+  return { buf: wb.build({ brand }), model };
 }

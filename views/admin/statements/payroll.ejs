@@ -16,7 +16,16 @@
   </div>
 </div>
 
-<p class="muted small">كل شهر: «إنشاء مسير الشهر» ينقل الموظفات من مسير الشهر السابق (بدون من انتهى عقدها، ومع الجديدات في آخر ورقة الدور) بثلاثين يوماً لكل موظفة. بعدها ارفعي كشف العمل الإضافي وملف الموظفات الجديدات، عدّلي الأيام والحسميات، ثم «إنشاء الملفات» وراجعيها قبل «حفظ في سطح المكتب» في مجلد <b>رواتب <%= M %></b>.</p>
+<ol class="pay-steps" aria-label="خطوات مسير الشهر">
+  <li class="<%= emps.length ? 'done' : 'now' %>"><a href="#import"><b>1</b> استيراد الشهر السابق</a><small>مرة واحدة عند البدء</small></li>
+  <li class="<%= run ? 'done' : (emps.length ? 'now' : '') %>"><a href="#<%= run ? 'run' : 'create' %>"><b>2</b> إنشاء مسير <%= M %></a><small>من مسير الشهر السابق</small></li>
+  <li class="<%= run ? '' : 'off' %>"><a href="#attendance"><b>3</b> بيان الحضور والغياب</a><small>المبالغ والملاحظات</small></li>
+  <li class="<%= run ? '' : 'off' %>"><a href="#ot"><b>4</b> العمل الإضافي</a><small>خارج دوام</small></li>
+  <li class="<%= run ? '' : 'off' %>"><a href="#hires"><b>5</b> موظفات جديدات</a><small>إن وُجدت</small></li>
+  <li class="<%= run ? '' : 'off' %>"><a href="#adjust"><b>6</b> ملاحظات وتعديلات</a><small>خصم، أيام، بدلات، إزالة أو إعادة</small></li>
+  <li class="<%= run && outs.length ? 'done' : (run ? '' : 'off') %>"><a href="#outputs"><b>7</b> الملفات</a><small>المسير، ملف البنك، بيان الرواتب</small></li>
+</ol>
+<p class="muted small">كل شهر: أنشئي مسير الشهر (ينقل الموظفات من مسير الشهر السابق بثلاثين يوماً، بدون من انتهى عقدها)، ثم ارفعي بيان الحضور والغياب وكشف العمل الإضافي والجديدات، راجعي المسير، ثم «إنشاء الملفات» وراجعيها قبل «حفظ في سطح المكتب» في مجلد <b>رواتب <%= M %></b>. مسيرات الأشهر السابقة لا تتغير.</p>
 
 <% if (totals) { %>
 <div class="stats">
@@ -29,9 +38,34 @@
 </div>
 <% } %>
 
+<div class="card" id="import" data-collapsible>
+  <h2><span class="step-n">1</span> <%- icon('upload') %> استيراد ملفات الشهر السابق <span class="muted small">(مرة واحدة عند البدء)</span></h2>
+  <p class="muted small">يقرأ مسير الرواتب (ورقتا الجمعية والدور) وملف البنك (الآيبان، الاسم بالإنجليزي، البنك، الهوية) وبيان الرواتب (القسم والمدينة)، ويملأ سجل الموظفات ومسير ذلك الشهر في النظام كما هو، لتبدئي منه الشهر التالي. ستظهر لك المطابقة لتأكيدها قبل الحفظ.</p>
+  <form method="post" action="/admin/statements/payroll/import" enctype="multipart/form-data" class="row-form"><%- hid %>
+    <label class="field"><span>شهر الملفات</span>
+      <select name="src">
+        <% for (let i = 1; i <= 12; i++) { const [yy, mm] = period.split('-').map(Number); const k = yy * 12 + mm - 1 - i; const pp = `${Math.floor(k / 12)}-${String((k % 12) + 1).padStart(2, '0')}`; %>
+          <option value="<%= pp %>" <%= pp === srcPeriod ? 'selected' : '' %>><%= fmtPeriod(pp) %></option>
+        <% } %>
+      </select>
+    </label>
+    <% const docAccept = '.xlsx,.xls,.docx,.pdf'; %>
+    <label class="field"><span>مسير الرواتب</span><input type="file" name="msir" accept="<%= docAccept %>"></label>
+    <label class="field"><span>ملف البنك</span><input type="file" name="bank" accept="<%= docAccept %>"></label>
+    <label class="field"><span>بيان الرواتب (اختياري)</span><input type="file" name="bayan" accept="<%= docAccept %>"></label>
+    <button class="btn btn-primary" type="submit"><%- icon('upload') %> قراءة الملفات</button>
+  </form>
+  <p class="muted small">كل ملف في خانته، بصيغة Excel أو Word (docx) أو PDF. من Word وPDF تُقرأ القيم فقط (بدون المعادلات وتلوين الصفوف)، فراجعي المطابقة قبل الحفظ. الخانة الفارغة تُقرأ من مجلد سطح المكتب إن وُجد.</p>
+  <% if (desktopOn) { %>
+  <p class="small">في مجلد رواتب <%= monthName(srcPeriod) %> على سطح المكتب:
+    <%= srcFiles.msir ? '✓ المسير' : '✗ المسير' %> · <%= srcFiles.bank ? '✓ ملف البنك' : '✗ ملف البنك' %> · <%= srcFiles.bayan ? '✓ بيان الرواتب' : '✗ بيان الرواتب' %>
+    <span class="muted">(إن لم تُرفع ملفات تُقرأ من سطح المكتب لشهر الملفات المختار)</span></p>
+  <% } %>
+</div>
+
 <% if (!run) { %>
 <div class="card" id="create">
-  <h2><%- icon('plus') %> مسير <%= fmtPeriod(period) %></h2>
+  <h2><span class="step-n">2</span> <%- icon('plus') %> إنشاء مسير <%= fmtPeriod(period) %></h2>
   <% if (prev) { %>
     <p>يُنشأ من مسير <b><%= fmtPeriod(prev.period) %></b>: نفس الموظفات بنفس الترتيب، بدون من انتهى عقدها (الصفوف الصفراء)، ومع الموظفات الجديدات النشطات في السجل في آخر ورقتهن. الإضافي والحسميات لمرة واحدة تبدأ فارغة.</p>
   <% } else if (emps.length) { %>
@@ -45,30 +79,79 @@
 </div>
 <% } %>
 
-<div class="card" id="import" data-collapsible>
-  <h2><%- icon('upload') %> استيراد من ملفات الشهر السابق</h2>
-  <p class="muted small">يقرأ مسير الرواتب (ورقتا الجمعية والدور) وملف البنك (الآيبان، الاسم بالإنجليزي، البنك، الهوية) وبيان الرواتب (القسم والمدينة)، ويملأ سجل الموظفات ومسير ذلك الشهر في النظام كما هو، لتبدئي منه الشهر التالي. ستظهر لك المطابقة لتأكيدها قبل الحفظ.</p>
-  <form method="post" action="/admin/statements/payroll/import" enctype="multipart/form-data" class="row-form"><%- hid %>
-    <label class="field"><span>شهر الملفات</span>
-      <select name="src">
-        <% for (let i = 1; i <= 12; i++) { const [yy, mm] = period.split('-').map(Number); const k = yy * 12 + mm - 1 - i; const pp = `${Math.floor(k / 12)}-${String((k % 12) + 1).padStart(2, '0')}`; %>
-          <option value="<%= pp %>" <%= pp === srcPeriod ? 'selected' : '' %>><%= fmtPeriod(pp) %></option>
-        <% } %>
-      </select>
-    </label>
-    <label class="field"><span>أو ارفعي الملفات الثلاثة (اختياري)</span><input type="file" name="files" multiple accept=".xlsx,.xls"></label>
-    <button class="btn btn-primary" type="submit"><%- icon('upload') %> قراءة الملفات</button>
+<% if (run) { %>
+<div class="card" id="attendance" data-collapsible>
+  <h2><span class="step-n">3</span> <%- icon('calendar') %> بيان الحضور والغياب</h2>
+  <p class="muted small">ارفعي «بيان بالحضور والغياب شهر <%= M %>» (Word أو Excel أو PDF). يُقرأ لكل موظفة: الأساسي والسكن والمواصلات، و«طبيعة عمل» = طبيعة العمل + الخطر + التكليف (تتكرر شهرياً)، والإجازات للاطلاع، و<b>الملاحظات</b> (خصم لمرة، إيقاف صرف، انتهاء عقد). كل شيء يظهر للمراجعة قبل التطبيق على مسير <%= M %> فقط.</p>
+  <form method="post" action="/admin/statements/payroll/attendance" enctype="multipart/form-data" class="row-form"><%- hid %>
+    <input type="file" name="files" accept=".docx,.xlsx,.xls,.pdf" required>
+    <button class="btn btn-primary" type="submit"><%- icon('upload') %> قراءة البيان</button>
   </form>
-  <% if (desktopOn) { %>
-  <p class="small">في مجلد رواتب <%= monthName(srcPeriod) %> على سطح المكتب:
-    <%= srcFiles.msir ? '✓ المسير' : '✗ المسير' %> · <%= srcFiles.bank ? '✓ ملف البنك' : '✗ ملف البنك' %> · <%= srcFiles.bayan ? '✓ بيان الرواتب' : '✗ بيان الرواتب' %>
-    <span class="muted">(إن لم تُرفع ملفات تُقرأ من سطح المكتب لشهر الملفات المختار)</span></p>
-  <% } %>
 </div>
 
-<% if (run) { %>
+<div class="card" id="ot" data-collapsible>
+  <h2><span class="step-n">4</span> <%- icon('upload') %> كشف العمل الإضافي</h2>
+  <p class="muted small">ارفعي «بيان كشف ساعات العمل الاضافية لشهر <%= M %>». يُؤخذ عمود «قيمة العمل الاضافى» فقط مقرباً لأقرب ريال، وتُطابق الأسماء مع الموظفات لتأكيدها. عند الحفظ يُمسح خارج الدوام لكل الموظفات ثم يُعبأ من الكشف؛ المبالغ اليدوية تُكتب بعدها في الجدول.</p>
+  <form method="post" action="/admin/statements/payroll/ot" enctype="multipart/form-data" class="row-form"><%- hid %>
+    <input type="file" name="files" accept=".xlsx,.xls,.docx,.pdf" required>
+    <button class="btn btn-primary" type="submit"><%- icon('upload') %> قراءة الكشف</button>
+  </form>
+</div>
+
+<div class="card" id="hires" data-collapsible>
+  <h2><span class="step-n">5</span> <%- icon('users') %> موظفات جديدات</h2>
+  <p class="muted small">ارفعي «بيانات الموظفات <%= M %> <%= period.slice(0, 4) %>» (ورقة1). تُراجع الهوية والآيبان (24 خانة يبدأ بـ SA)، وتختارين من تُضاف. الجديدة تُضاف في آخر ورقة الدور وأيامها من تاريخ بداية العقد.</p>
+  <form method="post" action="/admin/statements/payroll/hires" enctype="multipart/form-data" class="row-form"><%- hid %>
+    <input type="file" name="files" accept=".xlsx,.xls,.docx,.pdf" required>
+    <button class="btn btn-primary" type="submit"><%- icon('upload') %> قراءة الملف</button>
+    <a class="btn btn-ghost" href="/admin/statements/payroll/employee?period=<%= period %>"><%- icon('plus') %> إضافة موظفة يدوياً</a>
+  </form>
+</div>
+
+<div class="card" id="adjust" data-collapsible>
+  <h2><span class="step-n">6</span> <%- icon('edit') %> ملاحظات وتعديلات <%= M %></h2>
+  <p class="muted small">اكتبي أي تعديل على مسير <%= M %>: اختاري الموظفة ونوع التعديل، واكتبي المبلغ (أو العدد) والسبب. يُطبق فوراً على مسير هذا الشهر فقط، ويظهر السبب في عمود الملاحظة بالمسير. «دوام جزئي» و«طبيعة العمل» تبقى للأشهر القادمة، والباقي لهذا الشهر فقط. بعد التعديلات أعيدي «إنشاء الملفات» (الخطوة 7).</p>
+  <form method="post" action="/admin/statements/payroll/adjust" class="row-form adjust-form"><%- hid %>
+    <label class="field"><span>الموظفة</span>
+      <select name="nid" required>
+        <option value="">— اختاري —</option>
+        <optgroup label="في مسير <%= M %>">
+          <% [...lines].sort((a, b) => a.name_ar.localeCompare(b.name_ar, 'ar')).forEach(function (l) { %><option value="<%= l.national_id %>"><%= l.name_ar %></option><% }) %>
+        </optgroup>
+        <% if (notInRunAll.length) { %><optgroup label="ليست في المسير (للإعادة)">
+          <% notInRunAll.forEach(function (e) { %><option value="<%= e.national_id %>"><%= e.name_ar %><%= e.active ? '' : ' (منتهية)' %></option><% }) %>
+        </optgroup><% } %>
+      </select>
+    </label>
+    <label class="field"><span>التعديل</span>
+      <select name="kind" required><% Object.entries(adjKinds).forEach(function ([k, v]) { %><option value="<%= k %>"><%= v.label %></option><% }) %></select>
+    </label>
+    <label class="field"><span>المبلغ / العدد</span><input name="amount" inputmode="decimal" class="num" size="8" placeholder="إن لزم"></label>
+    <label class="field field-wide"><span>السبب / الملاحظة</span><input name="note" maxlength="300" placeholder="مثل: خطاب مصدق من غرفة جدة"></label>
+    <button class="btn btn-primary" type="submit"><%- icon('plus') %> إضافة التعديل</button>
+  </form>
+  <% if (adjustments.length) { %>
+  <div class="table-scroll"><table class="table compact">
+    <thead><tr><th>الوقت</th><th>الموظفة</th><th>التعديل</th><th>المبلغ</th><th>السبب / الملاحظة</th><th>بواسطة</th><th></th></tr></thead>
+    <tbody>
+    <% adjustments.forEach(function (a) { %>
+      <tr class="<%= a.undone_at ? 'row-muted' : '' %>">
+        <td class="nowrap small" dir="ltr"><%= new Date(a.created_at).toLocaleString('en-GB', { timeZone: 'Asia/Riyadh', dateStyle: 'short', timeStyle: 'short' }) %></td>
+        <td><%= a.name %></td>
+        <td><%= adjKinds[a.kind]?.label || a.kind %><% if (a.undone_at) { %> <span class="tag">تم التراجع</span><% } %></td>
+        <td><%= a.amount == null ? '—' : fmtAmount(a.amount) %></td>
+        <td><%= a.note || '' %></td>
+        <td class="small"><%= a.user_name || '' %></td>
+        <td><% if (canUndo(a)) { %><form method="post" action="/admin/statements/payroll/adjust/<%= a.id %>/undo" class="inline" data-confirm="التراجع عن تعديل «<%= a.name %>»؟"><%- hid %><button class="btn btn-sm btn-ghost" type="submit"><%- icon('restore') %> تراجع</button></form><% } %></td>
+      </tr>
+    <% }) %>
+    </tbody>
+  </table></div>
+  <% } else { %><p class="muted small">لا توجد تعديلات على مسير <%= M %> بعد.</p><% } %>
+</div>
+
 <div class="card" id="run" data-collapsible>
-  <h2><%- icon('grid') %> مسير <%= fmtPeriod(period) %> <span class="muted small"><%= run.source === 'import' ? '(مستورد من الملفات)' : '' %></span></h2>
+  <h2><%- icon('grid') %> جدول مسير <%= fmtPeriod(period) %> <span class="muted small"><%= run.source === 'import' ? '(مستورد من الملفات)' : '' %></span></h2>
   <p class="muted small">الأيام 30 إلا لمن بدأت أو انتهى عقدها خلال الشهر (الأساسي والسكن والمواصلات تُحسب بالأيام). <b>طبيعة العمل</b> و<b>دوام جزئي</b> و<b>التأمينات/ساند الثابتة</b> تتكرر كل شهر حتى تغيّريها (تُحفظ في سجل الموظفة)، أما <b>خارج دوام</b> و<b>حسم لمرة</b> والملاحظة فلهذا الشهر فقط. خانة التأمينات الفارغة = المعادلة (الأساسي + السكن) × نسبتها. «تأمينات بالأيام» لمن بدأت أثناء الشهر.</p>
   <form method="post" action="/admin/statements/payroll/run/save" id="runform"><%- hid %></form>
   <div class="table-scroll"><table class="table compact payroll-run">
@@ -132,25 +215,6 @@
   <% } %>
 </div>
 
-<div class="card" id="ot" data-collapsible>
-  <h2><%- icon('upload') %> كشف العمل الإضافي</h2>
-  <p class="muted small">ارفعي «بيان كشف ساعات العمل الاضافية لشهر <%= M %>». يُؤخذ عمود «قيمة العمل الاضافى» فقط مقرباً لأقرب ريال، وتُطابق الأسماء مع الموظفات لتأكيدها. عند الحفظ يُمسح خارج الدوام لكل الموظفات ثم يُعبأ من الكشف؛ المبالغ اليدوية تُكتب بعدها في الجدول.</p>
-  <form method="post" action="/admin/statements/payroll/ot" enctype="multipart/form-data" class="row-form"><%- hid %>
-    <input type="file" name="files" accept=".xlsx,.xls" required>
-    <button class="btn btn-primary" type="submit"><%- icon('upload') %> قراءة الكشف</button>
-  </form>
-</div>
-
-<div class="card" id="hires" data-collapsible>
-  <h2><%- icon('users') %> موظفات جديدات</h2>
-  <p class="muted small">ارفعي «بيانات الموظفات <%= M %> <%= period.slice(0, 4) %>» (ورقة1). تُراجع الهوية والآيبان (24 خانة يبدأ بـ SA)، وتختارين من تُضاف. الجديدة تُضاف في آخر ورقة الدور وأيامها من تاريخ بداية العقد.</p>
-  <form method="post" action="/admin/statements/payroll/hires" enctype="multipart/form-data" class="row-form"><%- hid %>
-    <input type="file" name="files" accept=".xlsx,.xls" required>
-    <button class="btn btn-primary" type="submit"><%- icon('upload') %> قراءة الملف</button>
-    <a class="btn btn-ghost" href="/admin/statements/payroll/employee?period=<%= period %>"><%- icon('plus') %> إضافة موظفة يدوياً</a>
-  </form>
-</div>
-
 <div class="card" id="gaps" data-collapsible>
   <h2><%- icon('alert') %> تنبيهات قبل إنشاء الملفات</h2>
   <% if (!bankIssues.length && !gaps.length && !model.warnings.length) { %><p class="muted">لا توجد تنبيهات.</p><% } %>
@@ -174,7 +238,7 @@
 </div>
 
 <div class="card" id="outputs">
-  <h2><%- icon('excel') %> الملفات</h2>
+  <h2><span class="step-n">7</span> <%- icon('excel') %> الملفات: مسير الرواتب وملف البنك وبيان الرواتب</h2>
   <form method="post" action="/admin/statements/payroll/build" class="inline"><%- hid %>
     <button class="btn btn-primary" type="submit"><%- icon('excel') %> <%= outs.length ? 'إعادة إنشاء الملفات' : 'إنشاء الملفات' %></button>
   </form>
