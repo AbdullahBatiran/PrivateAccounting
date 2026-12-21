@@ -4,7 +4,8 @@ import { SECTIONS, normCity, roundHalfUp, r2 } from '../common.js';
 import { SHEET_JAM, SHEET_DOR, SANED_RATE } from './calc.js';
 import { normAr, simAr, simArEn, assign } from './match.js';
 
-const read = (buf) => XLSX.read(buf, { type: 'buffer', cellFormula: true, cellStyles: true, cellDates: false });
+// يقبل ملف Excel (Buffer) أو مصنفاً جاهزاً (من ملف Word أو PDF عبر docTables.readTables)
+const read = (x) => (x?.SheetNames ? x : XLSX.read(x, { type: 'buffer', cellFormula: true, cellStyles: true, cellDates: false }));
 const clean = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 const cellAt = (ws, r, c) => ws[XLSX.utils.encode_cell({ r, c })];
 const val = (ws, r, c) => cellAt(ws, r, c)?.v;
@@ -41,7 +42,7 @@ function findCol(ws, rows, re, from = 0, to = 60) {
 }
 
 /** رقم من معادلة مثل =650/30*F7 أو مرجع خلية مثل =AM7/30*G7 أو =S18/30*F18 */
-function contractual(ws, cell, r, daysVal) {
+function contractual(ws, cell, r, daysVal, valuesOnly = false) {
   if (!cell) return 0;
   const f = String(cell.f || '');
   let m = f.match(/^\+?(\d+(?:\.\d+)?)\/30\*/);
@@ -49,7 +50,13 @@ function contractual(ws, cell, r, daysVal) {
   m = f.match(/^\+?([A-Z]+)(\d+)\/30\*/);
   if (m) { const ref = ws[`${m[1]}${m[2]}`]; return numv(ref?.v) ?? 0; }
   const v = numv(cell.v) ?? 0;
-  if (f && daysVal && daysVal < 30) return r2((v * 30) / daysVal);
+  // من Word أو PDF لا توجد معادلات: القيمة المكتوبة محسوبة بالأيام
+  if ((f || valuesOnly) && daysVal && daysVal < 30) {
+    const x = (v * 30) / daysVal;
+    // القيمة المعروضة مقربة لهللتين، فالعقد الأصلي (عادةً بالريال أو نصفه) يُسترجع إن كان ضمن خطأ التقريب
+    const snap = Math.round(x * 2) / 2;
+    return Math.abs(x - snap) <= (0.005 * 30) / daysVal + 1e-9 ? snap : r2(x);
+  }
   return v;
 }
 
@@ -103,8 +110,8 @@ export function parseMsir(buf) {
       const hc = cellAt(ws, r, col.housing);
       let housing;
       if (/\*\s*15%/.test(String(hc?.f || ''))) housing = r2(basic * 0.15);
-      else housing = contractual(ws, hc, r, days);
-      const transport = contractual(ws, cellAt(ws, r, col.transport), r, days);
+      else housing = contractual(ws, hc, r, days, wb.valuesOnly);
+      const transport = contractual(ws, cellAt(ws, r, col.transport), r, days, wb.valuesOnly);
       const insCell = cellAt(ws, r, col.ins); const sanedCell = cellAt(ws, r, col.saned);
       const ins = numv(insCell?.v) ?? 0; const saned = numv(sanedCell?.v) ?? 0;
       // نسبة التأمينات: من المعادلة إن وُجدت، وإلا بالمقارنة مع أجر الاشتراك
@@ -167,16 +174,21 @@ export function parseBayan(buf) {
   if (!ws?.['!ref']) return [];
   const range = XLSX.utils.decode_range(ws['!ref']);
   const rows = []; let sec = null; let done = false; const aidRows = new Set();
+  // عمود عناوين الأقسام: B في ملف Excel، وقد يكون الأول في ملف PDF (العمود A الفارغ لا يظهر فيه)
+  let B = 1;
+  find: for (let r = range.s.r; r <= Math.min(range.e.r, range.s.r + 40); r++) {
+    for (let c = 0; c <= Math.min(range.e.c, 10); c++) { const v = val(ws, r, c); if (typeof v === 'string' && SEC_BY_LABEL(clean(v))) { B = c; break find; } }
+  }
   for (let r = range.s.r; r <= range.e.r; r++) {
-    const b = val(ws, r, 1); const c = clean(val(ws, r, 2)); const d = val(ws, r, 3);
+    const b = val(ws, r, B); const c = clean(val(ws, r, B + 1)); const d = val(ws, r, B + 2);
     const bs = clean(b);
     if (!done) {
       const s = typeof b === 'string' ? SEC_BY_LABEL(bs) : null;
       if (s) { sec = s; continue; }
       if (/إجمالي الرواتب/.test(bs)) { done = true; continue; }
-      if (typeof b === 'number' && c && sec) rows.push({ row: r + 1, section: sec.key, name_ar: c, amount: numv(d) ?? 0, city: sec.city ? normCity(val(ws, r, 4)) : '' });
+      if (typeof b === 'number' && c && sec) rows.push({ row: r + 1, section: sec.key, name_ar: c, amount: numv(d) ?? 0, city: sec.city ? normCity(val(ws, r, B + 3)) : '' });
     } else if (/المساعدات/.test(c)) {
-      const f = String(cellAt(ws, r, 3)?.f || '');
+      const f = String(cellAt(ws, r, B + 2)?.f || '');
       for (const m of f.matchAll(/\$?D\$?(\d+)/g)) aidRows.add(Number(m[1]));
     }
   }
@@ -253,6 +265,68 @@ export function excelDate(v) {
   m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/);
   if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
   return '';
+}
+
+/**
+ * ملاحظة موظفة في بيان الحضور → اقتراحات: خصم لمرة (خصم 35 ريال)، بدل تكليف (2000 تكليف)، إيقاف صرف الراتب، انتهاء العقد وتاريخه.
+ * الاقتراحات تُعرض للمراجعة ولا تُطبق إلا بالتأكيد.
+ */
+export function attendanceNote(note) {
+  const s = String(note || '').replace(/[٠-٩]/g, (x) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(x)));
+  const amt = (t) => Number(String(t).replace(/,/g, '')) || 0;
+  let deduct = 0;
+  for (const m of s.matchAll(/(?:خصم|حسم)\s*(\d[\d,]*(?:\.\d+)?)/g)) deduct += amt(m[1]);
+  const assign = amt(s.match(/(\d[\d,]*(?:\.\d+)?)\s*(?:ريال\s*)?(?:بدل\s*)?تكليف/)?.[1] || s.match(/تكليف\s*(\d[\d,]*(?:\.\d+)?)/)?.[1] || 0);
+  const stop = /لا\s*يتم\s*صرف|عدم\s*صرف|إيقاف\s*(?:صرف\s*)?الراتب|ايقاف\s*(?:صرف\s*)?الراتب|بدون\s*راتب/.test(s);
+  const ended = /(?:إنهاء|انهاء|انتهاء|نهاية)\s*(?:ال)?عقد|استقال/.test(s);
+  const dm = s.match(/(\d{1,2}[/-]\d{1,2}[/-]\d{4})/);
+  return { deduct, assign, stop, ended, endDate: ended && dm ? excelDate(dm[1]) : '' };
+}
+
+/**
+ * بيان الحضور والغياب للشهر (Excel أو Word أو PDF): لكل موظفة الأساسي والبدلات (طبيعة العمل + الخطر + التكليف تُجمع في «طبيعة عمل»)،
+ * وأعمدة الإجازات والتأخير للاطلاع، والملاحظات. الصف الذي فيه عنوان فقط (مثل «موظفات كفاءات المعرفة») يبدأ مجموعة.
+ */
+export function parseAttendance(x) {
+  const wb = read(x);
+  const out = [];
+  for (const sn of wb.SheetNames) {
+    const ws = wb.Sheets[sn];
+    if (!ws?.['!ref']) continue;
+    const range = XLSX.utils.decode_range(ws['!ref']);
+    let hr = -1;
+    for (let r = range.s.r; r <= Math.min(range.e.r, range.s.r + 15) && hr < 0; r++) if (findCol(ws, [r], /الاسم|الإسم/) >= 0 && findCol(ws, [r], /الأساسي|الاساسي/) >= 0) hr = r;
+    if (hr < 0) continue;
+    const f = (re) => findCol(ws, [hr], re, range.s.c, range.e.c);
+    const c = {
+      name: f(/^(الاسم|الإسم|اسم الموظفة?)$/), start: f(/مباشر|بداية/), basic: f(/الأساسي|الاساسي/), transport: f(/مواصلات/), nature: f(/طبيعة/), danger: f(/خطر/),
+      housing: f(/سكن/), late: f(/تأخير|تاخير/), annual: f(/سنوية|سنويه/), sick: f(/طبي|مرضي/), assign: f(/تكليف/), emergency: f(/طارئ/), absent: f(/بدون عذر|غياب/), note: f(/ملاحظ/),
+    };
+    if (c.name < 0) c.name = f(/الاسم|الإسم/);
+    let group = '';
+    for (let r = hr + 1; r <= range.e.r; r++) {
+      const name = clean(val(ws, r, c.name));
+      const basic = numv(val(ws, r, c.basic));
+      if (!name || basic == null) {
+        const text = []; for (let cc = range.s.c; cc <= range.e.c; cc++) { const v = clean(val(ws, r, cc)); if (v) text.push(v); }
+        if (text.length && text.length <= 2 && !text.some((t) => /^\d+$/.test(t))) group = text.join(' ');
+        continue;
+      }
+      const n = (k) => (c[k] >= 0 ? numv(val(ws, r, c[k])) ?? 0 : 0);
+      const note = c.note >= 0 ? clean(val(ws, r, c.note)) : '';
+      const hint = attendanceNote(note);
+      const assignCol = n('assign');
+      out.push({
+        row: r + 1, name, group, start: c.start >= 0 ? excelDate(val(ws, r, c.start)) : '',
+        basic, housing: n('housing'), transport: n('transport'), natureBase: n('nature'), danger: n('danger'),
+        assign: assignCol || hint.assign, assignFromNote: !assignCol && hint.assign > 0,
+        leave: { late: n('late'), annual: n('annual'), sick: n('sick'), emergency: n('emergency'), absent: n('absent') },
+        note, hint,
+      });
+    }
+  }
+  for (const r of out) r.nature = r.natureBase + r.danger + r.assign;
+  return out;
 }
 
 /**

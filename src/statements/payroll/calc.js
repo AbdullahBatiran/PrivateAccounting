@@ -65,9 +65,12 @@ export const msirOrder = (a, b) => (a.sheet === b.sheet ? 0 : a.sheet === SHEET_
 
 /**
  * نموذج بيان الرواتب: lines (مع calc و placement { section, city } و aid) → أقسام + جدول المدن + تنبيهات
+ * order: ترتيب الأسماء في بيان الشهر السابق (Map الاسم → موضعه) — تبقى كل موظفة في مكانها، والجديدات في آخر قسمها
  */
-export function bayanModel(lines) {
-  const ordered = [...lines].sort(msirOrder);
+export const bayanName = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+export function bayanModel(lines, { order } = {}) {
+  const pos = (l) => (order?.has(bayanName(l.name_ar)) ? order.get(bayanName(l.name_ar)) : Infinity);
+  const ordered = [...lines].sort((a, b) => (order && pos(a) !== pos(b) ? (pos(a) === Infinity ? 1 : pos(b) === Infinity ? -1 : pos(a) - pos(b)) : 0) || msirOrder(a, b));
   const warnings = [];
   const sections = SECTIONS.map((s) => ({ ...s, rows: [] }));
   for (const l of ordered) {

@@ -923,3 +923,19 @@ table.xl.fx-sized td { overflow: hidden; white-space: normal; }
 table.xl.fx-sized td :is(input:not([type=checkbox]), select) { min-width: 0 !important; max-width: 100%; text-overflow: ellipsis; }
 table.xl.fx-sized td.w-name, table.xl.fx-sized tr[data-entity] .w-name { min-width: 0; }
 @media print { .fx-bar { display: none; } table.xl td.fx-sel { background-image: none; box-shadow: none; } }
+
+/* خطوات مسير الرواتب */
+.pay-steps { list-style: none; display: flex; flex-wrap: wrap; gap: .4rem; padding: 0; margin: .5rem 0 1rem; counter-reset: none; }
+.pay-steps li { flex: 1 1 9rem; border: 1px solid var(--primary-100); border-radius: 10px; padding: .45rem .6rem; background: #fff; }
+.pay-steps li a { display: flex; gap: .4rem; align-items: center; font-weight: 600; }
+.pay-steps li a b { display: inline-grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: 50%; background: var(--primary-50); color: var(--primary); font-size: .85rem; flex: none; }
+.pay-steps li small { display: block; color: #777; font-size: .75rem; margin-top: .15rem; padding-inline-start: 1.9rem; }
+.pay-steps li.done { background: var(--primary-50); }
+.pay-steps li.done a b { background: var(--primary); color: #fff; }
+.pay-steps li.now { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary-100); }
+.pay-steps li.off { opacity: .5; }
+.step-n { display: inline-grid; place-items: center; width: 1.6rem; height: 1.6rem; border-radius: 50%; background: var(--primary); color: #fff; font-size: .9rem; margin-inline-end: .2rem; }
+.row-muted td { color: #999; background: #fafafa; }
+.adjust-form { align-items: flex-end; }
+.adjust-form .field-wide { flex: 1 1 18rem; }
+.adjust-form .field-wide input { width: 100%; }

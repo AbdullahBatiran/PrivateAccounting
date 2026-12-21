@@ -1,5 +1,6 @@
 // بيان ومسير الرواتب: سجل الموظفات، مسير كل شهر (ترحيل من الشهر السابق + الإضافي + الجديدات)، وإنشاء المسير وملف البنك وبيان الرواتب
 import fs from 'node:fs';
+import path from 'node:path';
 import { Router } from 'express';
 import { q, tx } from '../../db.js';
 import { flash, csrfOk } from '../../auth.js';
@@ -10,10 +11,14 @@ import { currentPeriod, isValidPeriod, shiftPeriod, systemYears, str, fmtAmount,
 import { SECTIONS, CITY_ORDER, monthName, normCity, findInSalaryFolder, saveToSalaryFolder, stashOutput, getOutput, salaryFolder, roundHalfUp } from '../common.js';
 import { employees, employeeById, upsertEmployee, placementFor, setPlacement } from '../employees.js';
 import { SHEET_JAM, SHEET_DOR, bayanModel, daysInPeriod } from './calc.js';
-import { parseMsir, parseBank, parseBayan, joinImport, parseOvertime, parseHires, ibanOk, normIban, nameEnClean, bankFromIban } from './importer.js';
+import { parseMsir, parseBank, parseBayan, joinImport, parseOvertime, parseHires, parseAttendance, ibanOk, normIban, nameEnClean, bankFromIban } from './importer.js';
 import { simAr, assign } from './match.js';
 import { buildMsir, buildBank, buildBayan, bankProblems, fileNames } from './build.js';
 import * as S from './store.js';
+import { readTables } from '../docTables.js';
+import * as ADJ from './adjust.js';
+import { fillMsirTemplate } from './msirTemplate.js';
+import { fillBayanTemplate } from './bayanTemplate.js';
 
 export const router = Router();
 const BASE = '/admin/statements/payroll';
@@ -63,12 +68,40 @@ router.get(BASE, (req, res) => {
   const emps = employees().map((e) => ({ ...e, miss: incomplete(e), ext: S.extOf(e.national_id) }));
   const gaps = lines.filter((l) => Math.abs(l.calc.gap) >= 1 && !l.calc.partial && !l.bank_exact);
   const inRun = new Set(lines.map((l) => l.national_id));
+  const adjustments = run ? ADJ.adjustmentsOf(period) : [];
   res.render('admin/statements/payroll', {
     title: 'بيان ومسير الرواتب', period, years: systemYears(), monthNames: MONTHS_AR, run, lines, model, totals, prev, srcPeriod, srcFiles, desktopOn,
     outs, emps, gaps, bankIssues: run ? bankProblems(lines) : [], notInRun: emps.filter((e) => e.active && !inRun.has(e.national_id)),
     sections: SECTIONS, cityOrder: CITY_ORDER, fmtAmount, fmtPeriod, monthName, SHEET_JAM, SHEET_DOR, runsList: S.runs(),
     folder: desktopOn ? salaryFolder(period) : '', names: fileNames(period),
+    adjustments, adjKinds: ADJ.KINDS, canUndo: (a) => ADJ.canUndo(a, adjustments), notInRunAll: emps.filter((e) => !inRun.has(e.national_id)),
   });
+});
+
+// ---------- ملاحظات وتعديلات الشهر ----------
+router.post(`${BASE}/adjust`, (req, res) => {
+  const period = pickPeriod(req); const b = req.body || {};
+  try {
+    const amount = str(b.amount, 30) === '' ? '' : parseAmount(str(b.amount, 30));
+    const r = ADJ.applyAdjustment(period, { nid: str(b.nid, 20), kind: str(b.kind, 20), amount, note: str(b.note, 300), user: req.user?.full_name || req.user?.username });
+    audit(req, { action: 'statement_payroll', entityType: 'payroll', summary: `تعديل مسير ${fmtPeriod(period)}: ${r.summary}` });
+    flash(req, 'success', `سُجّل التعديل — ${r.summary}`);
+  } catch (e) {
+    flash(req, 'error', e.message);
+  }
+  res.redirect(back(period, '#adjust'));
+});
+
+router.post(`${BASE}/adjust/:id/undo`, (req, res) => {
+  const period = pickPeriod(req);
+  try {
+    const a = ADJ.undoAdjustment(period, req.params.id, req.user?.full_name || req.user?.username);
+    audit(req, { action: 'statement_payroll', entityType: 'payroll', summary: `تراجع عن تعديل مسير ${fmtPeriod(period)}: ${a.name} (${ADJ.KINDS[a.kind]?.label || a.kind})` });
+    flash(req, 'success', `تم التراجع عن تعديل «${a.name}»`);
+  } catch (e) {
+    flash(req, 'error', e.message);
+  }
+  res.redirect(back(period, '#adjust'));
 });
 
 // ---------- مسير الشهر ----------
@@ -87,6 +120,7 @@ router.post(`${BASE}/run/create`, (req, res) => {
 router.post(`${BASE}/run/delete`, (req, res) => {
   const period = pickPeriod(req);
   S.deleteRun(period);
+  ADJ.clearAdjustments(period); // تعديلات المسير المحذوف لا يُتراجع عنها بعد إعادة إنشائه
   audit(req, { action: 'statement_payroll', entityType: 'payroll', summary: `حذف مسير رواتب ${fmtPeriod(period)} من النظام` });
   flash(req, 'success', 'حُذف مسير الشهر من النظام (ملفات سطح المكتب لم تتغير)');
   res.redirect(back(period));
@@ -172,18 +206,45 @@ router.post(`${BASE}/line/remove`, (req, res) => {
 });
 
 // ---------- إنشاء الملفات ----------
+const TEMPLATES = { msir: /^مسير الرواتب لشهر.*\.xlsx$/i, bayan: /^بيان رواتب الموظفات.*\.xlsx$/i };
+const TEMPLATE_FILE = (kind) => path.join(config.dataDir, 'statements', 'payroll', `${kind}-template.xlsx`);
+/** قالب تنسيق الملف: ملف الشهر السابق من مجلد سطح المكتب، وإلا آخر ملف xlsx رُفع في خطوة الاستيراد */
+function fileTemplate(kind, period) {
+  const p = config.monthlyDir ? findInSalaryFolder(shiftPeriod(period, -1), TEMPLATES[kind]) : null;
+  if (p) return { name: path.basename(p), buf: fs.readFileSync(p) };
+  const t = TEMPLATE_FILE(kind);
+  return fs.existsSync(t) ? { name: (fs.existsSync(`${t}.name`) ? fs.readFileSync(`${t}.name`, 'utf8').trim() : '') || 'ملف الشهر السابق', buf: fs.readFileSync(t) } : null;
+}
+function keepTemplate(kind, f) {
+  if (!f || !/\.xlsx$/i.test(f.name)) return;
+  try { fs.mkdirSync(path.dirname(TEMPLATE_FILE(kind)), { recursive: true }); fs.writeFileSync(TEMPLATE_FILE(kind), f.buf); fs.writeFileSync(`${TEMPLATE_FILE(kind)}.name`, f.name); } catch (e) { console.error('keep template', kind, e); }
+}
+/** يبني الملف بتنسيق الشهر السابق، وإن تعذّر فبالتنسيق الافتراضي مع رسالة */
+function withTemplate(req, kind, label, period, fill) {
+  const tpl = fileTemplate(kind, period);
+  if (!tpl) return null;
+  try { return { buf: fill(tpl.buf), name: tpl.name }; } catch (e) {
+    console.error('payroll template', kind, e);
+    flash(req, 'error', `تعذّر استخدام تنسيق «${tpl.name}» لـ${label}: ${e.message} — أُنشئ بالتنسيق الافتراضي`);
+    return null;
+  }
+}
 router.post(`${BASE}/build`, (req, res) => {
   const period = pickPeriod(req);
   if (!S.runOf(period)) { flash(req, 'error', 'أنشئي مسير الشهر أولاً'); return res.redirect(back(period)); }
   const lines = S.runView(period);
   if (!lines.length) { flash(req, 'error', 'مسير الشهر فارغ'); return res.redirect(back(period)); }
   const names = fileNames(period);
-  const msir = stashOutput('payroll', period, names.msir, buildMsir(period, lines));
+  // المسير والبيان بنفس تنسيق ملفي الشهر السابق إن وُجدا، وإلا بالتنسيق الافتراضي
+  const tm = withTemplate(req, 'msir', 'المسير', period, (buf) => fillMsirTemplate(buf, period, lines));
+  const tb = withTemplate(req, 'bayan', 'البيان', period, (buf) => fillBayanTemplate(buf, period, lines).buf);
+  const msir = stashOutput('payroll', period, names.msir, tm?.buf || buildMsir(period, lines));
   const bank = stashOutput('payroll', period, names.bank, buildBank(lines));
-  const bayan = stashOutput('payroll', period, names.bayan, buildBayan(period, lines).buf);
+  const bayan = stashOutput('payroll', period, names.bayan, tb?.buf || buildBayan(period, lines).buf);
+  const fmtNote = [tm && `المسير بتنسيق «${tm.name}»`, tb && `البيان بتنسيق «${tb.name}»`].filter(Boolean).join('، ');
   q.run(`UPDATE payroll_runs SET out_msir = ?, out_bank = ?, out_bayan = ?, built_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE period = ?`, msir, bank, bayan, period);
   audit(req, { action: 'statement_payroll', entityType: 'payroll', summary: `إنشاء ملفات رواتب ${fmtPeriod(period)}` });
-  flash(req, 'success', 'جُهّزت الملفات الثلاثة — راجعيها ثم احفظيها في سطح المكتب');
+  flash(req, 'success', `جُهّزت الملفات الثلاثة${fmtNote ? ` (${fmtNote})` : ''} — راجعيها ثم احفظيها في سطح المكتب`);
   res.redirect(back(period, '#outputs'));
 });
 
@@ -272,14 +333,17 @@ router.post(`${BASE}/employee`, (req, res) => {
 });
 
 // ---------- الاستيراد من ملفات شهر سابق ----------
+/** يستقبل الملفات، ويحوّل كل ملف (Excel أو Word أو PDF) إلى مصنف في f.wb، ثم fn (قد تكون async) */
 function multipart(req, res, field, max, fn) {
-  upload.array(field, max)(req, res, (err) => {
+  upload.array(field, max)(req, res, async (err) => {
     const tmp = req.files || [];
     const period = pickPeriod(req);
     try {
       if (err) { flash(req, 'error', 'تعذّر استلام الملفات'); return res.redirect(back(period)); }
       if (!csrfOk(req)) { flash(req, 'error', 'انتهت صلاحية النموذج، حدّثي الصفحة'); return res.redirect(back(period)); }
-      return fn(period, tmp.map((f) => ({ name: fixName(f.originalname), buf: fs.readFileSync(f.path) })));
+      const files = [];
+      for (const f of tmp) { const name = fixName(f.originalname); const buf = fs.readFileSync(f.path); files.push({ name, buf, wb: await readTables(buf, { name }) }); }
+      return await fn(period, files);
     } catch (e) {
       console.error('payroll upload', e);
       flash(req, 'error', `تعذّرت قراءة الملف: ${e.message}`);
@@ -288,22 +352,43 @@ function multipart(req, res, field, max, fn) {
   });
 }
 
-router.post(`${BASE}/import`, (req, res) => multipart(req, res, 'files', 3, (period, files) => {
-  const src = isValidPeriod(str(req.body.src, 7)) ? str(req.body.src, 7) : shiftPeriod(period, -1);
-  const pick = (re, deskRe) => {
-    const f = files.find((x) => re.test(x.name));
-    if (f) return { name: f.name, buf: f.buf };
-    const p = config.monthlyDir ? findInSalaryFolder(src, deskRe) : null;
-    return p ? { name: p.split(/[\\/]/).pop(), buf: fs.readFileSync(p) } : null;
-  };
-  const fm = pick(/مسير/, /^مسير الرواتب لشهر/); const fb = pick(/بنك/, /^ملف البنك (?!للمنتهية)/); const fy = pick(/بيان/, /^بيان رواتب الموظفات/);
-  if (!fm || !fb) { flash(req, 'error', `لم أجد ${!fm ? 'ملف المسير' : 'ملف البنك'} لشهر ${fmtPeriod(src)} — ارفعيه هنا`); return res.redirect(back(period, '#import')); }
-  const msir = parseMsir(fm.buf); const bank = parseBank(fb.buf); const bayan = fy ? parseBayan(fy.buf) : [];
-  if (!msir.length) { flash(req, 'error', 'لم أقرأ أي موظفة من ملف المسير (ورقتا الجمعية والدور)'); return res.redirect(back(period, '#import')); }
-  const rows = joinImport(msir, bank, bayan);
-  const id = S.putPending('import', src, { back: period, files: [fm.name, fb.name, fy?.name].filter(Boolean), rows, bank, bayan });
-  res.redirect(`${BASE}/import/${id}`);
-}));
+// الملفات الثلاثة كل واحد في خانته (msir · bank · bayan)، أو معاً في خانة files فتُعرف من أسمائها. Excel أو Word (docx) أو PDF
+const IMPORT_FIELDS = [{ name: 'msir', maxCount: 1 }, { name: 'bank', maxCount: 1 }, { name: 'bayan', maxCount: 1 }, { name: 'files', maxCount: 3 }];
+router.post(`${BASE}/import`, (req, res) => {
+  upload.fields(IMPORT_FIELDS)(req, res, async (err) => {
+    const tmp = Object.values(req.files || {}).flat();
+    const period = pickPeriod(req);
+    try {
+      if (err) { flash(req, 'error', 'تعذّر استلام الملفات'); return res.redirect(back(period, '#import')); }
+      if (!csrfOk(req)) { flash(req, 'error', 'انتهت صلاحية النموذج، حدّثي الصفحة'); return res.redirect(back(period)); }
+      const src = isValidPeriod(str(req.body.src, 7)) ? str(req.body.src, 7) : shiftPeriod(period, -1);
+      const got = (field) => (req.files?.[field] || []).map((f) => ({ name: fixName(f.originalname), buf: fs.readFileSync(f.path) }));
+      const loose = got('files');
+      const pick = (field, re, deskRe) => {
+        const f = got(field)[0] || loose.find((x) => re.test(x.name));
+        if (f) return f;
+        const p = config.monthlyDir ? findInSalaryFolder(src, deskRe) : null;
+        return p ? { name: p.split(/[\\/]/).pop(), buf: fs.readFileSync(p) } : null;
+      };
+      const fm = pick('msir', /مسير/, /^مسير الرواتب لشهر/); const fb = pick('bank', /بنك/, /^ملف البنك (?!للمنتهية)/); const fy = pick('bayan', /بيان/, /^بيان رواتب الموظفات/);
+      if (!fm || !fb) { flash(req, 'error', `لم أجد ${!fm ? 'ملف المسير' : 'ملف البنك'} لشهر ${fmtPeriod(src)} — ارفعيه هنا`); return res.redirect(back(period, '#import')); }
+      const tables = (f, opts) => readTables(f.buf, { name: f.name, ...opts });
+      const msir = parseMsir(await tables(fm, { splitBy: /الجمعية|الدور/ }));
+      const bank = parseBank(await tables(fb));
+      const bayan = fy ? parseBayan(await tables(fy)) : [];
+      if (!msir.length) { flash(req, 'error', 'لم أقرأ أي موظفة من ملف المسير (ورقتا الجمعية والدور)'); return res.redirect(back(period, '#import')); }
+      if (!bank.length) { flash(req, 'error', 'لم أقرأ أي صف من ملف البنك (عمود الآيبان يبدأ بـ SA)'); return res.redirect(back(period, '#import')); }
+      keepTemplate('msir', fm); keepTemplate('bayan', fy); // تنسيقهما يُستخدم لملفات الأشهر التالية
+      const rows = joinImport(msir, bank, bayan);
+      const id = S.putPending('import', src, { back: period, files: [fm.name, fb.name, fy?.name].filter(Boolean), rows, bank, bayan });
+      return res.redirect(`${BASE}/import/${id}`);
+    } catch (e) {
+      console.error('payroll import', e);
+      flash(req, 'error', `تعذّرت قراءة الملف: ${e.message}`);
+      return res.redirect(back(period, '#import'));
+    } finally { cleanupTemp(tmp); }
+  });
+});
 
 router.get(`${BASE}/import/:id`, (req, res) => {
   const p = S.getPending(req.params.id, 'import');
@@ -349,11 +434,91 @@ router.post(`${BASE}/import/:id/apply`, (req, res) => {
   res.redirect(back(p.data.back || shiftPeriod(src, 1), '#run'));
 });
 
+// ---------- بيان الحضور والغياب ----------
+// لكل موظفة: الأساسي والبدلات (طبيعة العمل = طبيعة + خطر + تكليف، تتكرر شهرياً)، والملاحظات (خصم لمرة، إيقاف صرف، انتهاء عقد) للمراجعة قبل التطبيق.
+// يُطبق على مسير الشهر المختار فقط؛ مسيرات الأشهر السابقة لا تتغير.
+const ATT_ACTIONS = ['pay', 'leaving', 'stop', 'ended', 'skip'];
+function attendanceDefault(a, period) {
+  if (a.group) return 'skip'; // مجموعة مستقلة (مثل كفاءات المعرفة): خارج المسير
+  if (!a.nid) return 'skip';
+  if (a.hint.ended && a.hint.endDate && a.hint.endDate < `${period}-01`) return 'ended';
+  if (a.hint.ended) return 'leaving';
+  if (a.hint.stop) return 'stop';
+  return 'pay';
+}
+
+router.post(`${BASE}/attendance`, (req, res) => multipart(req, res, 'files', 1, (period, files) => {
+  if (!S.runOf(period)) { flash(req, 'error', 'أنشئي مسير الشهر أولاً (الخطوة 2)'); return res.redirect(back(period, '#create')); }
+  if (!files.length) { flash(req, 'error', 'اختاري ملف بيان الحضور والغياب'); return res.redirect(back(period, '#attendance')); }
+  const rows = parseAttendance(files[0].wb);
+  if (!rows.length) { flash(req, 'error', 'لم أجد صف عناوين فيه «الاسم» و«الراتب الأساسي»'); return res.redirect(back(period, '#attendance')); }
+  const lines = S.linesOf(period);
+  const score = (a, l) => simAr(a.name, l.name_ar) + (Math.abs((a.basic || 0) - (l.basic || 0)) < 0.5 ? 0.15 : 0);
+  const m = assign(rows, lines, score, { minScore: 0.5, margin: 0.08 });
+  rows.forEach((a, i) => { a.nid = m[i].j >= 0 ? lines[m[i].j].national_id : ''; a.sure = m[i].sure && m[i].score >= 0.95; a.action = attendanceDefault(a, period); });
+  const id = S.putPending('attendance', period, { file: files[0].name, rows });
+  res.redirect(`${BASE}/attendance/${id}`);
+}));
+
+router.get(`${BASE}/attendance/:id`, (req, res) => {
+  const p = S.getPending(req.params.id, 'attendance');
+  if (!p) return res.redirect(BASE);
+  const lines = S.linesOf(p.period);
+  const byNid = new Map(lines.map((l) => [l.national_id, l]));
+  const seen = new Set(p.data.rows.map((r) => r.nid).filter(Boolean));
+  const missing = lines.filter((l) => !seen.has(l.national_id));
+  res.render('admin/statements/payroll-attendance', { title: 'بيان الحضور والغياب', p, period: p.period, lines, byNid, missing, fmtAmount, fmtPeriod });
+});
+
+router.post(`${BASE}/attendance/:id/apply`, (req, res) => {
+  const p = S.getPending(req.params.id, 'attendance');
+  if (!p) return res.redirect(BASE);
+  const period = p.period; const b = req.body || {};
+  const valid = new Set(S.linesOf(period).map((l) => l.national_id));
+  const done = { pay: 0, amounts: 0, deduct: 0, leaving: [], stop: [], ended: [] };
+  tx(() => {
+    p.data.rows.forEach((a, i) => {
+      const nid = str(b[`emp_${i}`], 20);
+      const action = ATT_ACTIONS.includes(b[`act_${i}`]) ? b[`act_${i}`] : 'skip';
+      if (action === 'skip' || !valid.has(nid)) return;
+      const e = employeeById(nid);
+      if (action === 'stop' || action === 'ended') {
+        q.run('DELETE FROM payroll_lines WHERE period = ? AND national_id = ?', period, nid);
+        if (action === 'ended') { upsertEmployee(nid, { active: 0, end_date: dateOrNull(b[`end_${i}`]) || e?.end_date || null }); done.ended.push(a.name); } else done.stop.push(a.name);
+        return;
+      }
+      // المبالغ من البيان تتكرر شهرياً: تُحفظ في سجل الموظفة ويُحدَّث سطر هذا الشهر منها
+      if (b[`amt_${i}`]) {
+        const f = { basic: a.basic, housing: a.housing, transport: a.transport, nature: a.nature };
+        // فرق أقل من ريال = تقريب العرض في البيان (مثل سكن 742.5 يُكتب 743): يبقى كما في المسير
+        const ch = e ? Object.fromEntries(Object.entries(f).filter(([k, v]) => Math.abs(Number(e[k] || 0) - Number(v || 0)) >= 1)) : {};
+        if (Object.keys(ch).length) { upsertEmployee(nid, ch); S.refreshRun(period, nid); done.amounts += 1; }
+      }
+      const extra = num0(b[`ded_${i}`]); if (extra) done.deduct += 1;
+      const fields = { extra_deduct: extra, note: str(b[`note_${i}`], 200) || null };
+      if (action === 'leaving') {
+        const end = dateOrNull(b[`end_${i}`]);
+        if (end) upsertEmployee(nid, { end_date: end });
+        Object.assign(fields, { leaving: 1, days: daysInPeriod(period, { start: e?.start_date, end: end || e?.end_date }) });
+        done.leaving.push(a.name);
+      } else done.pay += 1;
+      S.putLine(period, nid, fields);
+    });
+    S.renumberBank(period);
+  });
+  S.dropPending(p.id);
+  const parts = [`${done.pay + done.leaving.length} موظفة في المسير`, done.amounts ? `حُدّثت مبالغ ${done.amounts}` : '', done.deduct ? `خصم لمرة لـ ${done.deduct}` : '',
+    done.leaving.length ? `ينتهي عقدها هذا الشهر: ${done.leaving.join('، ')}` : '', done.stop.length ? `لا يُصرف لها هذا الشهر: ${done.stop.join('، ')}` : '', done.ended.length ? `انتهى عقدها (أُزيلت): ${done.ended.join('، ')}` : ''].filter(Boolean);
+  audit(req, { action: 'statement_payroll', entityType: 'payroll', summary: `بيان الحضور والغياب لشهر ${fmtPeriod(period)} (${p.data.file}): ${parts.join(' · ')}` });
+  flash(req, 'success', `طُبق بيان الحضور على مسير ${fmtPeriod(period)}: ${parts.join(' · ')}`);
+  res.redirect(back(period, '#run'));
+});
+
 // ---------- كشف العمل الإضافي ----------
 router.post(`${BASE}/ot`, (req, res) => multipart(req, res, 'files', 1, (period, files) => {
   if (!S.runOf(period)) { flash(req, 'error', 'أنشئي مسير الشهر أولاً'); return res.redirect(back(period)); }
   if (!files.length) { flash(req, 'error', 'اختاري ملف كشف ساعات العمل الإضافي'); return res.redirect(back(period, '#ot')); }
-  const ot = parseOvertime(files[0].buf);
+  const ot = parseOvertime(files[0].wb);
   if (!ot.length) { flash(req, 'error', 'لم أجد عمود «قيمة العمل الاضافى» في الملف'); return res.redirect(back(period, '#ot')); }
   const lines = S.linesOf(period);
   const score = (o, l) => Math.max(simAr(o.name, l.name_ar), ...S.otNames(l.national_id).map((n) => (n === o.name ? 1.2 : simAr(o.name, n))));
@@ -395,7 +560,7 @@ router.post(`${BASE}/ot/:id/apply`, (req, res) => {
 // ---------- الموظفات الجديدات من ملف بيانات الموظفات ----------
 router.post(`${BASE}/hires`, (req, res) => multipart(req, res, 'files', 1, (period, files) => {
   if (!files.length) { flash(req, 'error', 'اختاري ملف بيانات الموظفات'); return res.redirect(back(period, '#hires')); }
-  const rows = parseHires(files[0].buf);
+  const rows = parseHires(files[0].wb);
   if (!rows.length) { flash(req, 'error', 'لم أجد صف عناوين فيه "الاسم" و"الهوية" في ورقة1'); return res.redirect(back(period, '#hires')); }
   for (const r of rows) r.exists = !!employeeById(r.national_id);
   const id = S.putPending('hires', period, { file: files[0].name, rows });

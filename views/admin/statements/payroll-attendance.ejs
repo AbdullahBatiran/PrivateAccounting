@@ -1,0 +1,70 @@
+<%- include('../../partials/head', { wide: true }) %>
+<% const rows = p.data.rows;
+   const LEAVE = { late: 'تأخير', annual: 'سنوية', sick: 'تقرير طبي', emergency: 'طارئة', absent: 'بدون عذر' };
+   const ACT = { pay: 'تُصرف كاملة', leaving: 'ينتهي عقدها هذا الشهر', stop: 'لا يُصرف لها هذا الشهر', ended: 'انتهى عقدها (تُزال)', skip: 'خارج المسير' };
+   const withNotes = rows.filter((r) => r.note).length; const groups = [...new Set(rows.map((r) => r.group).filter(Boolean))]; %>
+<div class="page-head">
+  <h1><%- icon('calendar') %> بيان الحضور والغياب — <%= fmtPeriod(period) %></h1>
+  <div class="head-actions"><a class="btn btn-ghost" href="/admin/statements/payroll?period=<%= period %>#attendance"><%- icon('right') %> رجوع</a></div>
+</div>
+<p class="muted small"><%= p.data.file %>: <%= rows.length %> موظفة، منها <b><%= withNotes %> بملاحظات</b><%= groups.length ? ` · مجموعة مستقلة خارج المسير: ${groups.join('، ')}` : '' %>.
+  الأيام 30 لكل موظفة (الإجازات والتأخير للاطلاع ولا تُخصم). «طبيعة عمل» = طبيعة العمل + الخطر + التكليف، وتتكرر كل الأشهر حتى تتغير. الخصم من الملاحظة لهذا الشهر فقط.
+  يُطبق على مسير <%= fmtPeriod(period) %> فقط، ولا يتغير مسير أي شهر سابق.</p>
+
+<% const noted = rows.map((r, i) => ({ r, i })).filter(({ r }) => r.note); if (noted.length) { %>
+<div class="card">
+  <h2><%- icon('alert') %> الملاحظات (<%= noted.length %>) — راجعيها أولاً</h2>
+  <div class="table-scroll"><table class="table compact">
+    <thead><tr><th>#</th><th>الاسم</th><th>الملاحظة</th><th>ما فهمته منها</th></tr></thead>
+    <tbody>
+    <% noted.forEach(function ({ r, i }) { const h = r.hint; const said = [];
+         if (h.deduct) said.push(`خصم ${fmtAmount(h.deduct)} ريال لهذا الشهر`);
+         if (r.assignFromNote) said.push(`بدل تكليف ${fmtAmount(r.assign)} يُضاف لطبيعة العمل`);
+         if (h.stop) said.push('لا يُصرف لها راتب هذا الشهر');
+         if (h.ended) said.push(`انتهى العقد${h.endDate ? ` في ${h.endDate}` : ''}${h.endDate && h.endDate < period + '-01' ? ' (قبل هذا الشهر: تُزال من المسير)' : ''}`);
+         if (r.group) said.push(`ضمن «${r.group}»: خارج المسير`); %>
+      <tr class="<%= said.length ? '' : 'row-yellow' %>"><td><a href="#a<%= i %>"><%= i + 1 %></a></td><td><%= r.name %></td><td><%= r.note %></td>
+        <td><%= said.length ? said.join(' · ') : 'للاطلاع فقط (لا تغيير تلقائي) — اكتبي الخصم أو اختاري الإجراء في سطرها إن لزم' %></td></tr>
+    <% }) %>
+    </tbody>
+  </table></div>
+</div>
+<% } %>
+
+<% if (missing.length) { %>
+<div class="alert alert-warn"><%- icon('alert') %><span>في مسير <%= fmtPeriod(period) %> وليست في البيان (تبقى كما هي، راجعيها): <%= missing.map((l) => l.name_ar).join('، ') %></span></div>
+<% } %>
+
+<form method="post" action="/admin/statements/payroll/attendance/<%= p.id %>/apply">
+  <input type="hidden" name="_csrf" value="<%= csrf %>">
+  <div class="table-scroll"><table class="table compact">
+    <thead><tr><th>#</th><th>الاسم في البيان</th><th>الموظفة في المسير</th><th>الأساسي</th><th>السكن</th><th>المواصلات</th><th>طبيعة عمل</th><th>تحديث المبالغ</th><th>إجازات</th><th>الإجراء</th><th>تاريخ انتهاء العقد</th><th>خصم لمرة</th><th>ملاحظة المسير</th></tr></thead>
+    <tbody>
+    <% rows.forEach(function (r, i) {
+         const cur = r.nid ? byNid.get(r.nid) : null;
+         const diff = (k) => cur && Math.abs(Number(cur[k] || 0) - Number(r[k] || 0)) >= 1; // أقل من ريال = تقريب العرض
+         const anyDiff = ['basic', 'housing', 'transport', 'nature'].some(diff);
+         const cell = (k) => `${fmtAmount(r[k])}${diff(k) ? ` <span class="tag tag-yellow" title="الحالي في المسير">كان ${fmtAmount(cur[k] || 0)}</span>` : ''}`;
+         const leaves = Object.entries(r.leave).filter(([, v]) => v).map(([k, v]) => `${LEAVE[k]} ${v}`).join('، ');
+         const natTitle = `طبيعة ${r.natureBase} + خطر ${r.danger} + تكليف ${r.assign}`; %>
+      <tr id="a<%= i %>" class="<%= r.group || r.action === 'skip' ? 'row-muted' : (!r.sure || r.note ? 'row-yellow' : '') %>">
+        <td><%= i + 1 %></td>
+        <td><%= r.name %><%= r.group ? '' : '' %><% if (r.group) { %><br><span class="tag"><%= r.group %></span><% } %></td>
+        <td><select name="emp_<%= i %>" aria-label="الموظفة"><option value="">— لم أجدها —</option><% lines.forEach(function (l) { %><option value="<%= l.national_id %>" <%= l.national_id === r.nid ? 'selected' : '' %>><%= l.name_ar %> (<%= l.sheet %>)</option><% }) %></select>
+          <% if (!r.nid && !r.group) { %><br><span class="tag tag-red">ليست في المسير — إن كانت جديدة أضيفيها من الخطوة 5</span><% } else if (r.nid && !r.sure) { %><br><span class="tag tag-yellow">تأكدي من الاسم</span><% } %></td>
+        <td><%- cell('basic') %></td><td><%- cell('housing') %></td><td><%- cell('transport') %></td>
+        <td title="<%= natTitle %>"><%- cell('nature') %></td>
+        <td><% if (anyDiff) { %><label class="small"><input type="checkbox" name="amt_<%= i %>" value="1" aria-label="تحديث المبالغ من البيان"> من البيان</label><% } else { %><span class="muted">—</span><% } %></td>
+        <td class="small"><%= leaves || '—' %></td>
+        <td><select name="act_<%= i %>" aria-label="الإجراء"><% Object.entries(ACT).forEach(function ([k, t]) { %><option value="<%= k %>" <%= k === r.action ? 'selected' : '' %>><%= t %></option><% }) %></select></td>
+        <td><input type="date" name="end_<%= i %>" value="<%= r.hint.endDate || '' %>" aria-label="تاريخ انتهاء العقد"></td>
+        <td><input type="text" inputmode="decimal" name="ded_<%= i %>" value="<%= r.hint.deduct || '' %>" size="6" aria-label="خصم لمرة"></td>
+        <td><input type="text" name="note_<%= i %>" value="<%= r.note %>" size="24" aria-label="ملاحظة المسير"></td>
+      </tr>
+    <% }) %>
+    </tbody>
+  </table></div>
+  <p class="small muted">من تختلف مبالغها في البيان عن المسير بريال أو أكثر تظهر بعلامة «كان»، وتبقى مبالغ المسير ما لم تعلّمي «من البيان» (فروق الكسور مثل 742.5 و743 تقريب ولا تُعد اختلافاً). «لا يُصرف لها هذا الشهر» تُزيلها من مسير هذا الشهر فقط، و«انتهى عقدها» تُزيلها وتُنهيها في السجل.</p>
+  <p><button class="btn btn-primary" type="submit"><%- icon('check') %> تطبيق على مسير <%= fmtPeriod(period) %></button></p>
+</form>
+<%- include('../../partials/foot') %>
