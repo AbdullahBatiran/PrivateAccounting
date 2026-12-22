@@ -193,6 +193,17 @@ test('أصل قديم مجمعه = التكلفة − 1 بقرار المشرف�
   assert.equal(db.prepare('SELECT open_accum FROM fixed_assets WHERE id = ?').get(id).open_accum, 299);
 });
 
+test('أصل جديد مجمعه في نهاية سنة بقرار المشرفة: إهلاك تلك السنة = المجمع المحدد، ثم يكمل بالقسط الثابت', async () => {
+  const { KEEP_ACCUM_NOTE } = await import('../src/fixedAssets.js');
+  const add = (notes) => Number(db.prepare(`INSERT INTO fixed_assets (name, category, grp, cost, purchase_date, open_accum, open_year, notes)
+    VALUES ('أثاث دار جديد تجريبي', 'أثاث', 'furniture', 1000, ?, 50.18, ?, ?)`).run(`${YEAR}-07-08`, YEAR, notes).lastInsertRowid);
+  const kept = add(KEEP_ACCUM_NOTE); const auto = add(null);
+  assert.deepEqual(netFixedAssets(YEAR).perAsset.get(kept), { prior: 0, dep: 50.18, accum: 50.18, nbv: 949.82 });
+  assert.equal(netFixedAssets(YEAR).perAsset.get(auto).dep, 50); // بلا علامة المشرفة: من شهر الشراء كالمعتاد
+  assert.deepEqual(netFixedAssets(YEAR + 1).perAsset.get(kept), { prior: 50.18, dep: 100, accum: 150.18, nbv: 849.82 });
+  db.prepare('UPDATE fixed_assets SET deleted_at = created_at WHERE id IN (?, ?)').run(kept, auto);
+});
+
 test('مطابقة السجل مع القوائم المالية: المستبعد قبل الرصيد المعتمد لا يدخل، والفرق الباقي سطر مستقل، والمستبعد لاحقاً بمجمعه الفعلي', async () => {
   const { registerMatch, importRegister } = await import('../src/fixedAssets.js');
   db.exec('UPDATE fixed_assets SET deleted_at = created_at WHERE deleted_at IS NULL; DELETE FROM fixed_asset_opening; DELETE FROM fixed_asset_dep_override');

@@ -81,11 +81,13 @@ function assetDepTable(a, rate, toYear) {
   if (!a.depreciable || !rate || !/^\d{4}-\d{2}/.test(start || '')) return out;
   const sy = Number(start.slice(0, 4)); const sm = Number(start.slice(5, 7));
   const dy = yearOf(a.disposed_date);
+  // مجمع حددته المشرفة لهذا الأصل في 31/12 من سنة (open_year): إهلاك تلك السنة = المجمع المحدد − ما قبله
+  const keepYear = KEEP_ACCUM.test(a.notes || '') && a.open_accum != null && a.open_year >= sy ? a.open_year : null;
   let acc = 0;
   for (let y = sy; y <= toYear; y++) {
     if (dy && y >= dy) break; // لا إهلاك في سنة الاستبعاد وما بعدها
     const months = y === sy ? 13 - sm : 12;
-    const d = r2(Math.min(a.cost * (rate / 100) * (months / 12), a.cost - acc));
+    const d = y === keepYear ? r2(Math.min(a.open_accum, a.cost) - acc) : r2(Math.min(a.cost * (rate / 100) * (months / 12), a.cost - acc));
     if (d <= 0) break;
     acc = r2(acc + d); out.set(y, d);
   }
