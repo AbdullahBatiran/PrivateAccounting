@@ -104,6 +104,75 @@ test('المحتوى المحلي: فرز المصروفات وطرح الضري
   assert.ok(db.prepare("SELECT 1 FROM audit_log WHERE action = 'local_content_update'").get());
 });
 
+test('يوميات دعم الإيواء تدخل ورقة «دعم الايواء» في الصفحة وExcel، ولا تأخذها الحكومية ولا السلع', async () => {
+  const branchId = db.prepare('SELECT id FROM branches LIMIT 1').get().id; const uid = db.prepare('SELECT id FROM users LIMIT 1').get().id;
+  const before = localContent(YEAR);
+  const ids = [[700, 'يوميات دعم إيواء دار تجريبية', 'موظفة أ'], [300.5, 'يوميات دعم بيشه', 'موظفة ب'], [90, 'سداد يوميات دعم الايواء', 'موظفة ج'], [40, 'دعم الرصيد في البنك', 'بنك']].map(([amount, reason, payee]) => {
+    const s = db.prepare(`INSERT INTO submissions (branch_id, period, amount, uploaded_by, expense_type, expense_reason, payee, expense_date) VALUES (?,?,?,?,'قيود يومية',?,?,?)`)
+      .run(branchId, `${YEAR}-07`, amount, uid, reason, payee, `${YEAR}-07-02`);
+    return Number(db.prepare('INSERT INTO expense_entries (invoice_submission_id) VALUES (?)').run(s.lastInsertRowid).lastInsertRowid);
+  });
+  const lc = localContent(YEAR);
+  assert.deepEqual(lc.bySheet.shelter.map((l) => [l.supplier, l.amount, l.kind, l.notes]), [['موظفة أ', 700, 'Service', ''], ['موظفة ب', 300.5, 'Service', ''], ['موظفة ج', 90, 'Service', '']]);
+  assert.equal(lc.totals.shelter, 1090.5);
+  assert.deepEqual([lc.totals.gov, Math.round((lc.totals.other - before.totals.other) * 100) / 100], [before.totals.gov, 40]);
+  const r = await req('GET', `/admin/local-content?year=${YEAR}`);
+  assert.match(r.text, /دعم الايواء — 1,090\.50/);
+  const x = await req('GET', `/admin/local-content/excel?year=${YEAR}`);
+  const sh = XLSX.read(x.buf, { type: 'buffer' }).Sheets['دعم الايواء'];
+  assert.deepEqual([sh.C5.v, sh.I5.v, sh.J5.v, sh.I6.v, sh.H8.v, sh.I8.v], ['موظفة أ', 700, `يوميات دعم إيواء دار تجريبية — ${YEAR}-07-02`, 300.5, 'الإجمالي', 1090.5]);
+  for (const id of ids) db.prepare('DELETE FROM expense_entries WHERE id = ?').run(id);
+});
+
+test('بند يدوي في المحتوى المحلي: إضافة وتعديل ونقل وحذف، ويدخل Excel ولا يدخل التقرير المالي', async () => {
+  const { reportRows } = await import('../src/expenses.js');
+  const rep = reportRows({ year: YEAR }).length; const t0 = localContent(YEAR).total;
+  const y = String(YEAR); const form = { year: y, sheet: 'kind_aid', supplier: 'متبرع تجريبي', date: `${y}-08-01`, gross: '1,150', amount: '1000', extra: 'أجهزة', notes: 'ملاحظة', kind: 'Goods', local: 'Local' };
+  await req('GET', `/admin/local-content?year=${y}`);
+  for (const bad of [{ supplier: ' ' }, { date: `${YEAR - 1}-08-01` }, { date: '' }, { gross: 'abc' }, { gross: '-5' }, { gross: '' }, { amount: '2000' }, { sheet: 'x' }]) await req('POST', '/admin/local-content/add', { ...form, ...bad });
+  assert.equal(localContent(YEAR).lines.filter((l) => l.manual).length, 0, 'المدخل غير الصحيح لا يُحفظ');
+  let r = await req('POST', '/admin/local-content/add', form);
+  assert.equal(r.status, 302);
+  let [l] = localContent(YEAR).lines.filter((x) => x.manual);
+  assert.deepEqual([l.sheet, l.supplier, l.gross, l.amount, l.vat, l.extra, l.notes, l.edited], ['kind_aid', 'متبرع تجريبي', 1150, 1000, 150, 'أجهزة', 'ملاحظة', false]);
+  assert.equal(Math.round((localContent(YEAR).total - t0) * 100) / 100, 1000);
+  assert.equal(reportRows({ year: YEAR }).length, rep);
+  r = await req('GET', `/admin/local-content/excel?year=${y}`);
+  assert.equal(XLSX.read(r.buf, { type: 'buffer' }).Sheets['المساعدات العينية'].F5.v, 1000);
+  // تعديل: مسح الملاحظات ونقله لورقة الإيواء، والمبلغ الفارغ بدون الضريبة = الكامل
+  await req('GET', `/admin/local-content?year=${y}`);
+  await req('POST', '/admin/local-content/line', { year: y, key: l.key, supplier: 'موظفة تجريبية', nationalId: '123', date: `${y}-08-02`, gross: '900', amount: '', extra: '', notes: '', kind: 'Service', local: 'Local', sheet: 'shelter' });
+  [l] = localContent(YEAR).lines.filter((x) => x.manual);
+  assert.deepEqual([l.sheet, l.supplier, l.nationalId, l.date, l.gross, l.amount, l.extra, l.notes, l.kind], ['shelter', 'موظفة تجريبية', '123', `${y}-08-02`, 900, 900, '', '', 'Service']);
+  r = await req('GET', `/admin/local-content?year=${y}`);
+  assert.match(r.text, />يدوي<\/span>/);
+  await req('POST', `/admin/local-content/manual/${l.source.manual}/delete`, { year: y });
+  assert.equal(localContent(YEAR).lines.filter((x) => x.manual).length, 0);
+  assert.equal(localContent(YEAR).total, t0);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action IN ('local_content_add','local_content_delete')").get().n, 2);
+});
+
+test('ورقة منصة الإيجار: للمنصة فقط بلا فنادق، واسم المؤجر ورقم هويته مطلوبان', async () => {
+  const branchId = db.prepare('SELECT id FROM branches LIMIT 1').get().id; const uid = db.prepare('SELECT id FROM users LIMIT 1').get().id; const y = String(YEAR);
+  const add = (type, reason, payee) => { const s = db.prepare(`INSERT INTO submissions (branch_id, period, amount, uploaded_by, expense_type, expense_reason, payee, expense_date) VALUES (?,?,100,?,?,?,?,?)`).run(branchId, `${y}-09`, uid, type, reason, payee, `${y}-09-01`);
+    return `expense:${db.prepare('INSERT INTO expense_entries (invoice_submission_id) VALUES (?)').run(s.lastInsertRowid).lastInsertRowid}`; };
+  const hotel = add('قيود يومية', 'ايجار فندق تجريبي', 'فندق'); const aid = add('مساعدات', 'مساعدة ايجار سكن', 'حالة'); const plat = add('مساعدات', 'مساعدة', 'منصة ايجار');
+  const get = (k) => localContent(YEAR).lines.find((l) => l.key === k);
+  assert.deepEqual([get(hotel).sheet, get(aid).sheet, get(plat).sheet], ['other', 'cash_aid', 'rent']);
+  assert.deepEqual([get(plat).missing.length, get(hotel).missing.length], [2, 0]);
+  let r = await req('GET', `/admin/local-content?year=${y}`);
+  assert.match(r.text, /سطر واحد ينقصه/);
+  const post = (key, f) => req('POST', '/admin/local-content/line', { year: y, key, ...f });
+  await post(plat, { supplier: 'مؤجر تجريبي', nationalId: '123' }); assert.equal(get(plat).edited, false, 'رقم الهوية الناقص لا يُحفظ');
+  await post(hotel, { sheet: 'rent' }); assert.equal(get(hotel).sheet, 'other');
+  await post(plat, { supplier: 'مؤجر تجريبي', nationalId: '١٠٠٠٠٠٠٠٠١' });
+  assert.deepEqual([get(plat).supplier, get(plat).nationalId, get(plat).missing], ['مؤجر تجريبي', '1000000001', []]);
+  await post(plat, { sheet: 'cash_aid' }); assert.equal(get(plat).sheet, 'cash_aid');
+  const man = { year: y, sheet: 'rent', supplier: 'مؤجر آخر', date: `${y}-09-02`, gross: '50' };
+  await req('POST', '/admin/local-content/add', man); assert.equal(localContent(YEAR).bySheet.rent.length, 0);
+  await req('POST', '/admin/local-content/add', { ...man, nationalId: '1000000002' }); assert.equal(localContent(YEAR).bySheet.rent.length, 1);
+});
+
 test('الأصول: عمود "أصل" في التقرير المالي يُخرج المصروف من المحتوى المحلي ويُدخله جرد الأصول السنوي', async () => {
   const sub = db.prepare("SELECT id FROM submissions WHERE expense_reason = 'شراء قرطاسية'").get().id;
   const entry = db.prepare('SELECT id FROM expense_entries WHERE invoice_submission_id = ?').get(sub).id;

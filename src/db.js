@@ -385,6 +385,25 @@ CREATE TABLE IF NOT EXISTS local_content_overrides (
   updated_at TEXT
 );
 
+-- المحتوى المحلي: بنود تضيفها المشرفة يدوياً (لا تدخل التقرير المالي)
+CREATE TABLE IF NOT EXISTS local_content_manual (
+  id INTEGER PRIMARY KEY,
+  sheet TEXT NOT NULL,
+  supplier TEXT NOT NULL,
+  national_id TEXT,
+  date TEXT NOT NULL,
+  gross REAL NOT NULL,
+  amount REAL NOT NULL,
+  extra TEXT,
+  notes TEXT,
+  goods_service TEXT NOT NULL DEFAULT 'Goods' CHECK (goods_service IN ('Goods','Service')),
+  local_foreign TEXT NOT NULL DEFAULT 'Local' CHECK (local_foreign IN ('Local','Foreign')),
+  created_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at TEXT,
+  deleted_at TEXT
+);
+
 -- ======================= الموازنة التقديرية =======================
 -- بنود الموازنة السنوية: إيرادات الجمعية حسب المصدر، ومصروفات كل برنامج/قسم (مدينة) حسب البند
 CREATE TABLE IF NOT EXISTS budget_lines (

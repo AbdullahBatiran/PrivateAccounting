@@ -71,6 +71,8 @@ export const ACTION_LABELS = {
   cases_extract: 'تعديل أو ملاحظات على مستخلص',
   budget_update: 'تعديل الموازنة التقديرية',
   local_content_update: 'تعديل تصنيف المحتوى المحلي',
+  local_content_add: 'إضافة بند يدوي في المحتوى المحلي',
+  local_content_delete: 'حذف بند يدوي من المحتوى المحلي',
   income_sync: 'قراءة مصروفات الدور من قيود',
   asset_count: 'جرد الأصول',
   fixed_asset_update: 'تعديل الأصول الثابتة',

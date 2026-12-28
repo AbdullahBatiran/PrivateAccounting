@@ -18,7 +18,7 @@
 
 <div class="card" id="summary" data-collapsible>
   <h2><%- icon('excel') %> الملخص حسب التصنيف</h2>
-  <p class="muted small">يتم الفرز تلقائياً من التقرير المالي: كل فاتورة تُرفع وتُقرأ تدخل تقرير الضريبة، ثم تظهر هنا <b>بدون الضريبة</b> إن كانت فاتورة ضريبية، وإلا <b>بالمبلغ كاملاً</b>. يمكنك تعديل أي خانة في السطر (زر <b>تعديل</b>)، ونقله لورقة أخرى، وإرجاعه للتلقائي بزر ↺.</p>
+  <p class="muted small">يتم الفرز تلقائياً من التقرير المالي: كل فاتورة تُرفع وتُقرأ تدخل تقرير الضريبة، ثم تظهر هنا <b>بدون الضريبة</b> إن كانت فاتورة ضريبية، وإلا <b>بالمبلغ كاملاً</b>. يمكنك تعديل أي خانة في السطر (زر <b>تعديل</b>)، ونقله لورقة أخرى، وإرجاعه للتلقائي بزر ↺. ولإضافة بند غير موجود في التقرير المالي افتحي الورقة واضغطي <b>إضافة بند</b>؛ يظهر هنا وفي Excel فقط، ولا يدخل التقرير المالي.</p>
   <div class="table-scroll"><table class="table">
     <thead><tr><th>الورقة</th><th>عدد السطور</th><th>الإجمالي بدون الضريبة</th></tr></thead>
     <tbody>
@@ -30,21 +30,24 @@
   </table></div>
 </div>
 
+<% const nameLabel = function (k) { return { cash_aid: 'اسم الحالة', volunteer: 'اسم المتطوع', gov: 'اسم المصروف', shelter: 'اسم الموظف', rent: 'اسم المؤجر' }[k] || 'اسم المورد'; }; %>
 <% SHEETS.forEach(function (s) { const ls = lc.bySheet[s.key]; %>
 <div class="card" id="<%= s.key %>" data-collapsible <%= ls.length ? '' : 'data-collapsed' %>>
   <h2><%- icon('file') %> <%= s.name %> — <%= fmtAmount(lc.totals[s.key]) %> <span class="muted small">(<%= ls.length %> سطر)</span></h2>
-  <% if (s.key === 'shelter') { %><p class="muted small">رواتب موظفات دور الإيواء غير مسجلة في النظام، فتبقى هذه الورقة فاضية في ملف Excel لتعبئتها يدوياً.</p><% } %>
+  <% if (s.key === 'shelter') { %><p class="muted small">تدخل هنا تلقائياً كل «يوميات دعم إيواء» في التقرير المالي. أما الجنسية والمسمى الوظيفي والراتب الشهري وعدد الأشهر فتُعبأ يدوياً في ملف Excel.</p><% } %>
+  <% if (s.key === 'rent') { const miss = ls.filter(function (l) { return l.missing.length; }).length; %><p class="muted small">لمنصة الإيجار فقط، ولا تدخلها الفنادق ولا الإيجارات الأخرى. اسم المؤجر ورقم هويته مطلوبان في كل سطر.<% if (miss) { %> <b class="lc-miss"><%= miss === 1 ? 'سطر واحد ينقصه' : miss + ' سطور ينقصها' %> اسم المؤجر أو رقم هويته.</b><% } %></p><% } %>
   <% if (!ls.length) { %><p class="muted small">لا توجد مصروفات في هذا التصنيف لسنة <%= year %>.</p><% } else { %>
   <div class="table-scroll"><table class="table lc-table">
-    <thead><tr><th>م.</th><th><%= s.key === 'cash_aid' ? 'اسم الحالة' : s.key === 'volunteer' ? 'اسم المتطوع' : s.key === 'gov' ? 'اسم المصروف' : 'اسم المورد' %></th><th>التاريخ</th><th>المبلغ الكامل</th><th>بدون الضريبة</th><th>البيان</th><th>التصنيف</th><th></th></tr></thead>
+    <thead><tr><th>م.</th><th><%= nameLabel(s.key) %></th><th>التاريخ</th><th>المبلغ الكامل</th><th>بدون الضريبة</th><th>البيان</th><th>التصنيف</th><th></th></tr></thead>
     <tbody>
     <% ls.forEach(function (l, i) { const fid = 'lc-' + s.key + '-' + i; const ed = function (f) { return l.editedFields[f] ? ' lc-edited' : ''; }; %>
-      <tr class="bl-locked <%= l.unread || /لم تُقرأ/.test(l.notes || '') ? 'row-warn' : '' %>" data-bl-row>
+      <tr class="bl-locked <%= l.unread || l.missing.length || /لم تُقرأ/.test(l.notes || '') ? 'row-warn' : '' %>" data-bl-row>
         <td><%= i + 1 %></td>
         <td class="lc-name">
           <input form="<%= fid %>" name="supplier" value="<%= l.supplier %>" class="lc-strong<%= ed('supplier') %>" readonly aria-label="الاسم" title="الاسم">
           <input form="<%= fid %>" name="extra" value="<%= l.extra || '' %>" class="lc-sub<%= ed('extra') %>" placeholder="البيان (النوع/المدينة)" readonly aria-label="البيان" title="البيان">
-          <% if (['rent', 'cash_aid', 'volunteer'].includes(l.sheet)) { %><input form="<%= fid %>" name="nationalId" value="<%= l.nationalId || '' %>" class="lc-sub<%= ed('nationalId') %>" placeholder="رقم الهوية" dir="ltr" readonly aria-label="رقم الهوية"><% } %>
+          <% if (['shelter', 'rent', 'cash_aid', 'volunteer'].includes(l.sheet)) { %><input form="<%= fid %>" name="nationalId" value="<%= l.nationalId || '' %>" class="lc-sub<%= ed('nationalId') %>" placeholder="رقم الهوية" dir="ltr" readonly aria-label="رقم الهوية"><% } %>
+          <% if (l.missing.length) { %><span class="small lc-miss">ينقص: <%= l.missing.join('، ') %></span><% } %>
         </td>
         <td><input form="<%= fid %>" type="date" name="date" value="<%= l.date || '' %>" class="<%= ed('date') %>" readonly aria-label="التاريخ"></td>
         <td><input form="<%= fid %>" name="gross" value="<%= l.gross ?? '' %>" dir="ltr" inputmode="decimal" size="9" class="<%= ed('gross') %>" readonly aria-label="المبلغ الكامل"></td>
@@ -61,6 +64,12 @@
             <button class="btn btn-sm btn-primary" type="submit" title="حفظ التعديل" data-bl-save hidden><%- icon('check') %> حفظ</button>
           </form>
           <button class="btn btn-sm btn-ghost" type="button" title="تعديل السطر" data-bl-edit><%- icon('edit') %></button>
+          <% if (l.manual) { %>
+          <form method="post" action="/admin/local-content/manual/<%= l.source.manual %>/delete" class="inline" data-confirm="حذف البند «<%= l.supplier %>»؟">
+            <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="year" value="<%= year %>">
+            <button class="btn btn-sm btn-ghost" type="submit" title="حذف البند"><%- icon('trash') %></button>
+          </form>
+          <span class="tag tag-green" title="بند أضيف يدوياً، ولا يظهر في التقرير المالي">يدوي</span><% } %>
           <% if (l.edited) { %>
           <form method="post" action="/admin/local-content/reset" class="inline" data-confirm="إرجاع هذا السطر لقيمه التلقائية من التقرير المالي؟">
             <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="year" value="<%= year %>"><input type="hidden" name="key" value="<%= l.key %>"><input type="hidden" name="sheet" value="<%= l.sheet %>">
@@ -73,6 +82,22 @@
     </tbody>
   </table></div>
   <% } %>
+  <details class="lc-add" id="add-<%= s.key %>">
+    <summary class="btn btn-sm"><%- icon('plus') %> إضافة بند</summary>
+    <form method="post" action="/admin/local-content/add">
+      <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="year" value="<%= year %>"><input type="hidden" name="sheet" value="<%= s.key %>">
+      <label class="lc-wide"><%= nameLabel(s.key) %> *<input name="supplier" required maxlength="300"></label>
+      <% if (['shelter', 'rent', 'cash_aid', 'volunteer'].includes(s.key)) { %><label><%= s.key === 'rent' ? 'رقم هوية المؤجر *' : 'رقم الهوية' %><input name="nationalId" dir="ltr" maxlength="30" <%- s.key === 'rent' ? 'required pattern="[0-9٠-٩]{10}" title="10 أرقام"' : '' %>></label><% } %>
+      <label>التاريخ *<input type="date" name="date" required min="<%= year %>-01-01" max="<%= year %>-12-31"></label>
+      <label>المبلغ الكامل *<input name="gross" required dir="ltr" inputmode="decimal"></label>
+      <label>بدون الضريبة<input name="amount" dir="ltr" inputmode="decimal" placeholder="إن وُجدت ضريبة"></label>
+      <label>البيان<input name="extra" maxlength="300" placeholder="النوع/المدينة"></label>
+      <label>ملاحظات<input name="notes" maxlength="300"></label>
+      <label>سلعة أم خدمة<select name="kind"><option value="Goods">سلعة</option><option value="Service" <%= ['shelter', 'rent', 'volunteer', 'gov'].includes(s.key) ? 'selected' : '' %>>خدمة</option></select></label>
+      <label>محلي أم أجنبي<select name="local"><option value="Local">محلي</option><option value="Foreign">أجنبي</option></select></label>
+      <button class="btn btn-primary" type="submit"><%- icon('check') %> حفظ البند</button>
+    </form>
+  </details>
 </div>
 <% }) %>
 <%- include('../partials/foot') %>

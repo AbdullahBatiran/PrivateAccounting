@@ -618,6 +618,15 @@ input.qy-acc::placeholder { color: #9aa1ac; }
 .lc-form { display: inline-flex; gap: .3rem; align-items: center; }
 .lc-form select { padding: .2rem .35rem; font-size: .85rem; }
 .lc-table tr.row-warn td { background: #fff8e1; }
+.lc-add { margin-top: .8rem; }
+.lc-miss { color: #9a3412; }
+.lc-add > summary { list-style: none; cursor: pointer; }
+.lc-add > summary::-webkit-details-marker { display: none; }
+.lc-add form { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: .7rem; align-items: end; margin-top: .7rem; }
+.lc-add label { display: flex; flex-direction: column; gap: .2rem; font-size: .84rem; margin: 0; }
+.lc-add input, .lc-add select { width: 100%; }
+.lc-add .lc-wide { grid-column: span 2; }
+@media (max-width: 480px) { .lc-add .lc-wide { grid-column: auto; } }
 
 /* ---------- إيرادات تقارير الحالات ---------- */
 .row-total td { border-top: 2px solid var(--border); background: var(--surface-2); font-size: 1.02rem; }
