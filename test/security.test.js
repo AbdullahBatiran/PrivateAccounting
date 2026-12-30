@@ -166,3 +166,20 @@ test('تنبيه الرفع المكرر: الموظفة لا ترى تفاصي�
   const adm = duplicateMessage(dups, { isAdmin: true });
   assert.match(adm, /رفع #11 .*فرع أ.*رفعه شخص آخر/);
 });
+
+test('الخط من داخل النظام: لا تطلب الصفحة شيئاً من الإنترنت، وكل ملفات الخط موجودة', async () => {
+  const page = await fetch(`${base}/login`);
+  const html = await page.text();
+  assert.doesNotMatch(html, /<(link|script|img)[^>]+https?:\/\//);
+  assert.doesNotMatch(page.headers.get('content-security-policy'), /https?:/);
+  assert.match(html, /\/static\/fonts\/fonts\.css/);
+  const css = await (await fetch(`${base}/static/fonts/fonts.css`)).text();
+  const files = [...css.matchAll(/url\(([^)]+)\)/g)].map((m) => m[1]);
+  assert.equal(files.length, 12);
+  for (const f of files) {
+    const r = await fetch(new URL(f, `${base}/static/fonts/fonts.css`));
+    assert.deepEqual([r.status, r.headers.get('content-type')], [200, 'font/woff2']);
+    assert.match(r.headers.get('cache-control'), /immutable/);
+    assert.equal(Buffer.from(await r.arrayBuffer()).subarray(0, 4).toString(), 'wOF2');
+  }
+});

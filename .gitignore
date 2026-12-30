@@ -4,3 +4,9 @@ data/
 .env
 .env.*
 !.env.example
+# ملفات العمل في جذر المشروع (بيانات، لا تُرفع)
+/*.xlsx
+/*.xls
+/*.docx
+/*.pdf
+/*.png

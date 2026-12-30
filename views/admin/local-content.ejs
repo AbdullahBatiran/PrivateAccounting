@@ -12,7 +12,7 @@
 <div class="stats">
   <div class="stat"><div class="stat-n"><%= fmtAmount(lc.total) %></div><div class="stat-l">إجمالي المصروفات بدون الضريبة</div></div>
   <div class="stat"><div class="stat-n"><%= fmtAmount(lc.vatRemoved) %></div><div class="stat-l">الضريبة المطروحة (فواتير ضريبية)</div></div>
-  <div class="stat"><div class="stat-n"><%= lc.lines.length %></div><div class="stat-l">عدد السطور</div></div>
+  <div class="stat"><div class="stat-n"><%= lc.count %></div><div class="stat-l">عدد السطور</div></div>
   <div class="stat <%= lc.unread ? 'warn' : '' %>"><div class="stat-n"><%= lc.unread %></div><div class="stat-l">سطور فواتيرها لم تُقرأ (المبلغ كاملاً)</div></div>
 </div>
 
@@ -23,19 +23,21 @@
     <thead><tr><th>الورقة</th><th>عدد السطور</th><th>الإجمالي بدون الضريبة</th></tr></thead>
     <tbody>
     <% SHEETS.forEach(function (s) { %>
-      <tr><td><a href="#<%= s.key %>"><b><%= s.name %></b></a></td><td><%= lc.bySheet[s.key].length %></td><td><%= fmtAmount(lc.totals[s.key]) %></td></tr>
+      <tr><td><a href="#<%= s.key %>"><b><%= s.name %></b></a></td><td><%= lc.counts[s.key] %></td><td><%= fmtAmount(lc.totals[s.key]) %></td></tr>
     <% }) %>
-      <tr class="muted"><td><b>الإجمالي</b></td><td><b><%= lc.lines.length %></b></td><td><b><%= fmtAmount(lc.total) %></b></td></tr>
+      <tr class="muted"><td><b>الإجمالي</b></td><td><b><%= lc.count %></b></td><td><b><%= fmtAmount(lc.total) %></b></td></tr>
     </tbody>
   </table></div>
 </div>
 
 <% const nameLabel = function (k) { return { cash_aid: 'اسم الحالة', volunteer: 'اسم المتطوع', gov: 'اسم المصروف', shelter: 'اسم الموظف', rent: 'اسم المؤجر' }[k] || 'اسم المورد'; }; %>
 <% SHEETS.forEach(function (s) { const ls = lc.bySheet[s.key]; %>
-<div class="card" id="<%= s.key %>" data-collapsible <%= ls.length ? '' : 'data-collapsed' %>>
-  <h2><%- icon('file') %> <%= s.name %> — <%= fmtAmount(lc.totals[s.key]) %> <span class="muted small">(<%= ls.length %> سطر)</span></h2>
-  <% if (s.key === 'shelter') { %><p class="muted small">تدخل هنا تلقائياً كل «يوميات دعم إيواء» في التقرير المالي. أما الجنسية والمسمى الوظيفي والراتب الشهري وعدد الأشهر فتُعبأ يدوياً في ملف Excel.</p><% } %>
+<div class="card" id="<%= s.key %>" data-collapsible <%= lc.counts[s.key] ? '' : 'data-collapsed' %>>
+  <h2><%- icon('file') %> <%= s.name %> — <%= fmtAmount(lc.totals[s.key]) %> <span class="muted small">(<%= lc.counts[s.key] %> <%= s.key === 'shelter' ? 'موظف/ة' : 'سطر' %>)</span></h2>
+  <% if (s.key === 'shelter') { %><p class="muted small">سطر لكل موظف/ة: «يوميات دعم إيواء» في التقرير المالي تدخل شهرها تلقائياً. ولتعديل أي خانة أو كتابة شهر سابق اضغطي زر التعديل؛ المكتوب يدوياً مظلل، ومسحه يعيد مبلغ التقرير. وإن ظهر شخص باسمين، فاكتبي في أحد السطرين الاسم كما في الآخر ليُدمجا.</p>
+  <%- include('_local-content-shelter') %><% } %>
   <% if (s.key === 'rent') { const miss = ls.filter(function (l) { return l.missing.length; }).length; %><p class="muted small">لمنصة الإيجار فقط، ولا تدخلها الفنادق ولا الإيجارات الأخرى. اسم المؤجر ورقم هويته مطلوبان في كل سطر.<% if (miss) { %> <b class="lc-miss"><%= miss === 1 ? 'سطر واحد ينقصه' : miss + ' سطور ينقصها' %> اسم المؤجر أو رقم هويته.</b><% } %></p><% } %>
+  <% if (s.key === 'shelter' && ls.length) { %><details class="lc-src"><summary class="small">سطور التقرير المالي التي جُمعت منها الورقة (<%= ls.length %>)</summary><% } %>
   <% if (!ls.length) { %><p class="muted small">لا توجد مصروفات في هذا التصنيف لسنة <%= year %>.</p><% } else { %>
   <div class="table-scroll"><table class="table lc-table">
     <thead><tr><th>م.</th><th><%= nameLabel(s.key) %></th><th>التاريخ</th><th>المبلغ الكامل</th><th>بدون الضريبة</th><th>البيان</th><th>التصنيف</th><th></th></tr></thead>
@@ -82,6 +84,7 @@
     </tbody>
   </table></div>
   <% } %>
+  <% if (s.key === 'shelter') { if (ls.length) { %></details><% } } else { %>
   <details class="lc-add" id="add-<%= s.key %>">
     <summary class="btn btn-sm"><%- icon('plus') %> إضافة بند</summary>
     <form method="post" action="/admin/local-content/add">
@@ -98,6 +101,7 @@
       <button class="btn btn-primary" type="submit"><%- icon('check') %> حفظ البند</button>
     </form>
   </details>
+  <% } %>
 </div>
 <% }) %>
 <%- include('../partials/foot') %>

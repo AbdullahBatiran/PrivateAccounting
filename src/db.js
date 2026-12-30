@@ -404,6 +404,38 @@ CREATE TABLE IF NOT EXISTS local_content_manual (
   deleted_at TEXT
 );
 
+-- ورقة دعم الايواء (تحليل اليوميات): بيانات كل موظف/ة، والمبالغ المكتوبة يدوياً (الفارغ = من التقرير المالي)
+CREATE TABLE IF NOT EXISTS local_content_shelter (
+  id INTEGER PRIMARY KEY,
+  year INTEGER NOT NULL,
+  key TEXT NOT NULL,
+  name TEXT NOT NULL,
+  national_id TEXT,
+  nationality TEXT,
+  saudi TEXT,
+  gender TEXT,
+  m1 REAL,
+  m2 REAL,
+  m3 REAL,
+  m4 REAL,
+  m5 REAL,
+  m6 REAL,
+  m7 REAL,
+  m8 REAL,
+  m9 REAL,
+  m10 REAL,
+  m11 REAL,
+  m12 REAL,
+  eos REAL,
+  leaves REAL,
+  tickets REAL,
+  other REAL,
+  merged_into TEXT,
+  updated_by INTEGER REFERENCES users(id),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  UNIQUE (year, key)
+);
+
 -- ======================= الموازنة التقديرية =======================
 -- بنود الموازنة السنوية: إيرادات الجمعية حسب المصدر، ومصروفات كل برنامج/قسم (مدينة) حسب البند
 CREATE TABLE IF NOT EXISTS budget_lines (

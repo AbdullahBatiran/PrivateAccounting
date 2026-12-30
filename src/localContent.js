@@ -2,6 +2,7 @@
 // والمبلغ بدون الضريبة إن كانت الفاتورة ضريبية (من قراءة الفواتير / تقرير الضريبة)، وإلا المبلغ كاملاً
 import { q } from './db.js';
 import { reportRows, branchKind } from './expenses.js';
+import { shelterTable } from './shelterDaily.js';
 import { readsForSubmission, custodySheet } from './invoices.js';
 
 /** أوراق الملف بنفس أسمائها وترتيبها */
@@ -151,9 +152,14 @@ export function localContent(year) {
   lines.sort((a, b) => String(a.date).localeCompare(String(b.date)));
   const bySheet = Object.fromEntries(SHEETS.map((s) => [s.key, lines.filter((l) => l.sheet === s.key)]));
   const totals = Object.fromEntries(SHEETS.map((s) => [s.key, r2(bySheet[s.key].reduce((x, l) => x + l.amount, 0))]));
+  // ورقة الإيواء جدول شهري لكل موظف/ة، وإجماليها منه (فيه المكتوب يدوياً)
+  const shelter = shelterTable(year, bySheet.shelter);
+  totals.shelter = shelter.total;
+  const counts = Object.fromEntries(SHEETS.map((s) => [s.key, s.key === 'shelter' ? shelter.rows.length : bySheet[s.key].length]));
   return {
-    year, lines, bySheet, totals,
-    total: r2(lines.reduce((x, l) => x + l.amount, 0)),
+    year, lines, bySheet, totals, shelter, counts,
+    count: Object.values(counts).reduce((x, n) => x + n, 0),
+    total: r2(Object.values(totals).reduce((x, n) => x + n, 0)),
     vatRemoved: r2(lines.reduce((x, l) => x + (l.vat || 0), 0)),
     unread: lines.filter((l) => l.unread || /لم تُقرأ/.test(l.notes)).length,
   };

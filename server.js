@@ -52,8 +52,8 @@ export function createApp() {
       'Content-Security-Policy': [
         "default-src 'self'",
         "script-src 'self'",
-        "style-src 'self' https://fonts.googleapis.com",
-        "font-src 'self' https://fonts.gstatic.com",
+        "style-src 'self'",
+        "font-src 'self'",
         "img-src 'self' data: blob:",
         "frame-src 'self'",
         "object-src 'self'",
@@ -66,6 +66,8 @@ export function createApp() {
     next();
   });
 
+  // الخط محفوظ داخل النظام: لا تنتظر الصفحات الإنترنت (ملفاته لا تتغيّر فتُحفظ في المتصفح سنة)
+  app.use('/static/fonts', express.static(path.join(config.root, 'public', 'fonts'), { setHeaders: (res, f) => { if (f.endsWith('.woff2')) res.set('Cache-Control', 'public, max-age=31536000, immutable'); } }));
   app.use('/static', express.static(path.join(config.root, 'public'), { maxAge: '1h' }));
   app.get('/favicon.ico', (_req, res) => res.redirect('/static/favicon.png'));
 

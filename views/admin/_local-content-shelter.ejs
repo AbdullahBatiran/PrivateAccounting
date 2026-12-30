@@ -1,0 +1,42 @@
+<% const T = lc.shelter; const n = function (v) { return v ? fmtAmount(v).replace(/\.00$/, '') : ''; }; %>
+<% if (T.rows.length) { %>
+<div class="table-scroll sd-wrap"><table class="table sd-table">
+  <thead><tr><th>م</th><th class="sd-name">اسم الموظف</th><th>رقم الاقامة</th><th>الجنسية</th><th>سعودي / غير سعودي</th><th>ذكر / أنثى</th><% MONTHS_AR.forEach(function (m) { %><th><%= m %></th><% }) %><% SHELTER_EXTRAS.forEach(function (e) { %><th><%= e[1] %></th><% }) %><th>الاجمالي السنوي</th><th></th></tr></thead>
+  <tbody>
+  <% T.rows.forEach(function (r, i) { const fid = 'sd-' + i; %>
+    <tr class="bl-locked" data-bl-row>
+      <td><%= i + 1 %></td>
+      <td class="sd-name"><input form="<%= fid %>" name="name" value="<%= r.name %>" class="lc-strong" required maxlength="200" readonly aria-label="اسم الموظف" title="<%= r.name %>">
+        <% r.merged.forEach(function (m) { if (m.name === r.name) return; %><form method="post" action="/admin/local-content/shelter/unmerge" class="sd-merged" data-confirm="فصل «<%= m.name %>» عن «<%= r.name %>»؟"><input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="year" value="<%= year %>"><input type="hidden" name="key" value="<%= m.key %>">= <%= m.name %> <button type="submit" class="link-btn" title="فصل الاسمين">فصل</button></form><% }) %></td>
+      <td><input form="<%= fid %>" name="nationalId" value="<%= r.nationalId %>" dir="ltr" size="11" maxlength="30" readonly aria-label="رقم الاقامة"></td>
+      <td><input form="<%= fid %>" name="nationality" value="<%= r.nationality %>" size="7" maxlength="40" readonly aria-label="الجنسية"></td>
+      <td><select form="<%= fid %>" name="saudi" disabled aria-label="سعودي أم غير سعودي"><% ['', 'سعودي', 'غير سعودي'].forEach(function (o) { %><option <%= r.saudi === o ? 'selected' : '' %>><%= o %></option><% }) %></select></td>
+      <td><select form="<%= fid %>" name="gender" disabled aria-label="ذكر أم أنثى"><% ['', 'أنثى', 'ذكر'].forEach(function (o) { %><option <%= r.gender === o ? 'selected' : '' %>><%= o %></option><% }) %></select></td>
+      <% SHELTER_COLS.forEach(function (c, ci) { const x = r.cells[c]; const lab = ci < 12 ? MONTHS_AR[ci] : SHELTER_EXTRAS[ci - 12][1]; %>
+      <td><input form="<%= fid %>" name="<%= c %>" value="<%= x.edited ? fmtAmount(x.value).replace(/\.00$/, '') : n(x.value) %>" placeholder="-" dir="ltr" inputmode="decimal" size="6" class="sd-num<%= x.edited ? ' lc-edited' : '' %>" readonly aria-label="<%= lab %>" title="<%= lab %><%= x.edited && ci < 12 ? ' — مكتوب يدوياً، وفي التقرير ' + fmtAmount(x.auto) : '' %>"></td>
+      <% }) %>
+      <td class="nowrap"><b><%= fmtAmount(r.total) %></b></td>
+      <td class="nowrap">
+        <form id="<%= fid %>" method="post" action="/admin/local-content/shelter/save" class="inline"><input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="year" value="<%= year %>"><input type="hidden" name="key" value="<%= r.key %>"><button class="btn btn-sm btn-primary" type="submit" data-bl-save hidden><%- icon('check') %> حفظ</button></form>
+        <button class="btn btn-sm btn-ghost" type="button" title="تعديل السطر" data-bl-edit><%- icon('edit') %></button>
+        <% if (!r.lines || r.edited) { %><form method="post" action="/admin/local-content/shelter/clear" class="inline" data-confirm="<%= r.lines ? 'إرجاع مبالغ «' + r.name + '» كما في التقرير المالي؟' : 'حذف «' + r.name + '» من الورقة؟' %>"><input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="year" value="<%= year %>"><input type="hidden" name="key" value="<%= r.key %>"><button class="btn btn-sm btn-ghost" type="submit" title="<%= r.lines ? 'إرجاع المبالغ كما في التقرير المالي' : 'حذف السطر' %>"><% if (r.lines) { %>↺<% } else { %><%- icon('trash') %><% } %></button></form><% } %>
+      </td>
+    </tr>
+  <% }) %>
+    <tr class="sd-total"><td></td><td class="sd-name"><b>الإجمالي</b></td><td></td><td></td><td></td><td></td><% SHELTER_COLS.forEach(function (c) { %><td class="nowrap"><b><%= n(T.totals[c]) || '-' %></b></td><% }) %><td class="nowrap"><b><%= fmtAmount(T.total) %></b></td><td></td></tr>
+  </tbody>
+</table></div>
+<% } %>
+<details class="lc-add" id="add-shelter">
+  <summary class="btn btn-sm"><%- icon('plus') %> إضافة موظف/ة</summary>
+  <form method="post" action="/admin/local-content/shelter/add">
+    <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="year" value="<%= year %>">
+    <label class="lc-wide">اسم الموظف *<input name="name" required maxlength="200"></label>
+    <label>رقم الاقامة<input name="nationalId" dir="ltr" maxlength="30"></label>
+    <label>الجنسية<input name="nationality" maxlength="40"></label>
+    <label>سعودي / غير سعودي<select name="saudi"><option></option><option>سعودي</option><option>غير سعودي</option></select></label>
+    <label>ذكر / أنثى<select name="gender"><option></option><option>أنثى</option><option>ذكر</option></select></label>
+    <% SHELTER_COLS.forEach(function (c, ci) { %><label><%= ci < 12 ? MONTHS_AR[ci] : SHELTER_EXTRAS[ci - 12][1] %><input name="<%= c %>" dir="ltr" inputmode="decimal"></label><% }) %>
+    <button class="btn btn-primary" type="submit"><%- icon('check') %> حفظ</button>
+  </form>
+</details>

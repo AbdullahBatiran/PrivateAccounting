@@ -120,12 +120,56 @@ test('يوميات دعم الإيواء تدخل ورقة «دعم الايوا
   assert.match(r.text, /دعم الايواء — 1,090\.50/);
   const x = await req('GET', `/admin/local-content/excel?year=${YEAR}`);
   const sh = XLSX.read(x.buf, { type: 'buffer' }).Sheets['دعم الايواء'];
-  assert.deepEqual([sh.C5.v, sh.I5.v, sh.J5.v, sh.I6.v, sh.H8.v, sh.I8.v], ['موظفة أ', 700, `يوميات دعم إيواء دار تجريبية — ${YEAR}-07-02`, 300.5, 'الإجمالي', 1090.5]);
+  assert.deepEqual([sh.D4.v, sh.H4.v, sh.S4.v, sh.T4.v, sh.X4.v], ['رقم الاقامة', 'يناير', 'ديسمبر', 'نهاية الخدمة المكونة', 'الاجمالي السنوي']);
+  assert.deepEqual([sh.C5.v, sh.H5.v, sh.N5.v, sh.X5.v, sh.X5.f, sh.N6.v, sh.C8.v, sh.N8.v, sh.X8.v], ['موظفة أ', '-', 700, 700, 'SUM(H5:W5)', 300.5, 'الإجمالي', 1090.5, 1090.5]);
   for (const id of ids) db.prepare('DELETE FROM expense_entries WHERE id = ?').run(id);
+});
+
+test('ورقة دعم الايواء: سطر لكل موظف/ة بالشهور، والمكتوب يدوياً يغلب التقرير، ودمج الاسمين وفصلهما', async () => {
+  const branchId = db.prepare('SELECT id FROM branches LIMIT 1').get().id; const uid = db.prepare('SELECT id FROM users LIMIT 1').get().id; const y = String(YEAR);
+  const ids = [[100, 'نورة  أحمد التجريبية', '03'], [50, 'نوره احمد التجريبيه', '03'], [70, 'نورة أحمد التجريبية', '04'], [30, 'نورة التجريبية', '05']].map(([a, p, m]) => {
+    const s = db.prepare(`INSERT INTO submissions (branch_id, period, amount, uploaded_by, expense_type, expense_reason, payee, expense_date) VALUES (?,?,?,?,'قيود يومية','يوميات دعم إيواء دار تجريبية',?,?)`).run(branchId, `${y}-${m}`, a, uid, p, `${y}-${m}-05`);
+    return Number(db.prepare('INSERT INTO expense_entries (invoice_submission_id) VALUES (?)').run(s.lastInsertRowid).lastInsertRowid);
+  });
+  const T = () => localContent(YEAR).shelter; const row = (n) => T().rows.find((r) => r.name === n); const msg = async () => (await req('GET', `/admin/local-content?year=${y}`)).text;
+  const post = (p, f) => req('POST', `/admin/local-content/shelter/${p}`, { year: y, ...f });
+  assert.equal(T().rows.length, 2, 'فروق الهمزة والتاء والمسافات شخص واحد');
+  const [a, b] = T().rows;
+  assert.deepEqual([a.cells.m3.value, a.cells.m4.value, a.total, b.cells.m5.value], [150, 70, 220, 30]);
+  // تعديل: شهر سابق، ومبلغ مساوٍ للتقرير لا يُحفظ يدوياً، ونهاية الخدمة
+  await msg();
+  await post('save', { key: a.key, name: a.name, nationalId: '١٠٠٠٠٠٠٠٠٣', nationality: 'سعودية', saudi: 'سعودي', gender: 'أنثى', m1: '1,000', m3: '150', m4: '0', eos: '500' });
+  let x = row(a.name);
+  assert.deepEqual([x.cells.m1.value, x.cells.m3.edited, x.cells.m4.value, x.cells.m4.edited, x.cells.eos.value, x.total, x.nationalId, x.gender], [1000, false, 0, true, 500, 1650, '1000000003', 'أنثى']);
+  const lc = localContent(YEAR);
+  assert.equal(lc.totals.shelter, 1680); assert.equal(lc.total, Math.round(Object.values(lc.totals).reduce((s, n) => s + n, 0) * 100) / 100);
+  await post('save', { key: a.key, name: a.name, nationalId: '12' }); await post('save', { key: a.key, name: a.name, m1: 'x' }); await post('save', { key: a.key, name: ' ' });
+  assert.equal(row(a.name).total, 1650, 'المدخل غير الصحيح لا يُحفظ');
+  // الدمج: كتابة الاسم نفسه، ثم الفصل
+  await post('save', { key: b.key, name: a.name, m2: '9' });
+  assert.equal(T().rows.length, 1); x = T().rows[0];
+  assert.deepEqual([x.cells.m5.value, x.cells.m2.value, x.total, x.merged[0].name, x.nationalId], [30, 9, 1689, b.name, '1000000003']);
+  assert.match(await msg(), /فصل الاسمين/);
+  await post('unmerge', { key: b.key });
+  assert.equal(T().rows.length, 2); assert.equal(row(b.name).cells.m5.value, 30);
+  // لا دمج إن كُتب الشهر نفسه يدوياً في السطرين
+  await post('save', { key: b.key, name: a.name, m1: '5' });
+  assert.equal(T().rows.length, 2); assert.match(await msg(), /لم يُدمج الاسمان/);
+  // إرجاع لأرقام التقرير، وإضافة موظفة وحذفها، ولا تكرار
+  await post('clear', { key: a.key });
+  assert.deepEqual([row(a.name).total, row(a.name).nationalId], [220, '1000000003']);
+  await post('clear', { key: b.key });
+  await post('add', { name: 'موظفة جديدة', m12: '400' }); await post('add', { name: 'موظفه جديده', m12: '900' });
+  assert.deepEqual([T().rows.length, row('موظفة جديدة').total, T().total], [3, 400, 650]);
+  await post('clear', { key: row('موظفة جديدة').key });
+  assert.equal(T().rows.length, 2);
+  for (const id of ids) db.prepare('DELETE FROM expense_entries WHERE id = ?').run(id);
+  db.exec('DELETE FROM local_content_shelter');
 });
 
 test('بند يدوي في المحتوى المحلي: إضافة وتعديل ونقل وحذف، ويدخل Excel ولا يدخل التقرير المالي', async () => {
   const { reportRows } = await import('../src/expenses.js');
+  const logged = () => db.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action IN ('local_content_add','local_content_delete')").get().n; const before = logged();
   const rep = reportRows({ year: YEAR }).length; const t0 = localContent(YEAR).total;
   const y = String(YEAR); const form = { year: y, sheet: 'kind_aid', supplier: 'متبرع تجريبي', date: `${y}-08-01`, gross: '1,150', amount: '1000', extra: 'أجهزة', notes: 'ملاحظة', kind: 'Goods', local: 'Local' };
   await req('GET', `/admin/local-content?year=${y}`);
@@ -149,7 +193,7 @@ test('بند يدوي في المحتوى المحلي: إضافة وتعديل 
   await req('POST', `/admin/local-content/manual/${l.source.manual}/delete`, { year: y });
   assert.equal(localContent(YEAR).lines.filter((x) => x.manual).length, 0);
   assert.equal(localContent(YEAR).total, t0);
-  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action IN ('local_content_add','local_content_delete')").get().n, 2);
+  assert.equal(logged() - before, 2);
 });
 
 test('ورقة منصة الإيجار: للمنصة فقط بلا فنادق، واسم المؤجر ورقم هويته مطلوبان', async () => {

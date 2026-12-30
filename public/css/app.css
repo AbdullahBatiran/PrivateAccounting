@@ -620,6 +620,24 @@ input.qy-acc::placeholder { color: #9aa1ac; }
 .lc-table tr.row-warn td { background: #fff8e1; }
 .lc-add { margin-top: .8rem; }
 .lc-miss { color: #9a3412; }
+.lc-src { margin-top: .8rem; }
+.lc-src > summary { cursor: pointer; }
+.sd-wrap { max-height: 75vh; overflow: auto; }
+.sd-table th, .sd-table td { padding: .3rem .35rem; white-space: nowrap; }
+.sd-table thead th { position: sticky; top: 0; z-index: 2; }
+.sd-table input, .sd-table select { font: inherit; font-size: .82rem; padding: .2rem .3rem; width: auto; }
+.sd-table input.sd-num { width: 5.2rem; text-align: center; }
+.sd-table .sd-name { position: sticky; right: 0; z-index: 1; background: #fff; min-width: 190px; }
+.sd-table thead .sd-name { z-index: 3; background: var(--surface-2); }
+.sd-table .sd-name input { width: 100%; font-weight: 700; }
+.sd-table .lc-edited { background: #fff8d6 !important; }
+.sd-table tr:not(.bl-locked) input, .sd-table tr:not(.bl-locked) select { background: #fff; }
+.sd-table .sd-total td { background: var(--surface-2); position: sticky; bottom: 0; z-index: 1; text-align: center; }
+.sd-table .sd-total td.sd-name { z-index: 2; text-align: right; }
+.sd-table input[name=nationalId] { width: 7.2rem; }
+.sd-table input[name=nationality] { width: 5rem; }
+.sd-merged { font-size: .74rem; color: var(--muted); }
+.link-btn { background: none; border: 0; padding: 0; color: var(--primary); text-decoration: underline; font: inherit; cursor: pointer; }
 .lc-add > summary { list-style: none; cursor: pointer; }
 .lc-add > summary::-webkit-details-marker { display: none; }
 .lc-add form { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: .7rem; align-items: end; margin-top: .7rem; }

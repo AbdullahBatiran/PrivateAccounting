@@ -4,8 +4,9 @@ import { Router } from 'express';
 import { requireLogin, requireAdmin, flash } from '../auth.js';
 import { audit } from '../audit.js';
 import { contentDisposition } from '../files.js';
-import { toInt, str, fmtAmount, currentPeriod, parseAmount } from '../util.js';
+import { MONTHS_AR, toInt, str, fmtAmount, currentPeriod, parseAmount } from '../util.js';
 import { localContent, setOverride, resetOverride, saveManual, deleteManual, rentMissing, SHEETS, OV_FIELDS } from '../localContent.js';
+import { saveShelter, mergeShelter, unmergeShelter, clearShelter, personKey, MONEY_COLS, EXTRAS } from '../shelterDaily.js';
 import { S, buildXlsx, newSheet } from '../xlsxWriter.js';
 
 export const router = Router();
@@ -19,7 +20,7 @@ const KIND_AR = { Goods: 'سلعة', Service: 'خدمة' };
 
 router.get('/admin/local-content', (req, res) => {
   const year = pickYear(req.query.year);
-  res.render('admin/local-content', { title: 'المحتوى المحلي', year, years: yearsList(year), lc: localContent(year), SHEETS, KIND_AR, fmtAmount });
+  res.render('admin/local-content', { title: 'المحتوى المحلي', year, years: yearsList(year), lc: localContent(year), SHEETS, KIND_AR, fmtAmount, MONTHS_AR, SHELTER_COLS: MONEY_COLS, SHELTER_EXTRAS: EXTRAS });
 });
 
 // تعديل أي خانة في سطر: الاسم، رقم الهوية، التاريخ، المبلغان، البيان، الملاحظات، سلعة/خدمة، محلي/أجنبي، والورقة
@@ -124,6 +125,81 @@ router.post('/admin/local-content/line', (req, res) => {
   back(v.sheet || line.auto.sheet);
 });
 
+// ---------- ورقة دعم الايواء: سطر لكل موظف/ة وشهور السنة ----------
+const colName = (c) => (/^m\d/.test(c) ? MONTHS_AR[Number(c.slice(1)) - 1] : EXTRAS.find(([k]) => k === c)[1]);
+/** خانات سطر الموظف/ة؛ المبلغ الفارغ أو المساوي للتقرير = null (تلقائي) */
+function readShelter(body, row) {
+  const t = (x, n) => str(x, n).replace(/\s+/g, ' ').trim();
+  const err = [];
+  const v = { name: t(body.name, 200), nationalId: digits(t(body.nationalId, 30)), nationality: t(body.nationality, 40),
+    saudi: ['سعودي', 'غير سعودي'].includes(body.saudi) ? body.saudi : '', gender: ['ذكر', 'أنثى'].includes(body.gender) ? body.gender : '' };
+  if (!personKey(v.name)) err.push('اسم الموظف مطلوب');
+  if (v.nationalId && !/^\d{10}$/.test(v.nationalId)) err.push('رقم الاقامة أو الهوية يجب أن يكون 10 أرقام');
+  for (const c of MONEY_COLS) {
+    const x = t(body[c], 30);
+    if (x === '' || x === '-') { v[c] = null; continue; }
+    const n = parseAmount(x);
+    if (n === null || !Number.isFinite(n) || n < 0) { err.push(`${colName(c)}: اكتبي رقماً صحيحاً`); continue; }
+    v[c] = Math.abs(n - (row?.cells[c].auto || 0)) < 0.005 ? null : Math.round(n * 100) / 100;
+  }
+  return { v, err };
+}
+const shelterRow = (year, key) => localContent(year).shelter.rows.find((r) => r.key === key);
+const backShelter = (res, year) => res.redirect(`/admin/local-content?year=${year}#shelter`);
+
+router.post('/admin/local-content/shelter/add', (req, res) => {
+  const year = pickYear(req.body.year);
+  const { v, err } = readShelter(req.body, null);
+  const key = personKey(v.name);
+  if (!err.length && localContent(year).shelter.rows.some((r) => r.key === key || personKey(r.name) === key || r.merged.some((m) => m.key === key))) err.push(`«${v.name}» موجود في الورقة: عدّلي سطره`);
+  if (err.length) { flash(req, 'error', err.join('، ')); return backShelter(res, year); }
+  saveShelter(year, key, v, req.user.id);
+  audit(req, { action: 'local_content_add', entityType: 'local_content', summary: `إضافة موظف/ة في ورقة دعم الايواء ${year} (${fmtAmount(shelterRow(year, key).total)})` });
+  flash(req, 'success', 'تمت الإضافة');
+  backShelter(res, year);
+});
+
+router.post('/admin/local-content/shelter/save', (req, res) => {
+  const year = pickYear(req.body.year);
+  const row = shelterRow(year, str(req.body.key, 200));
+  if (!row) { flash(req, 'error', 'السطر غير موجود'); return backShelter(res, year); }
+  const { v, err } = readShelter(req.body, row);
+  if (err.length) { flash(req, 'error', err.join('، ')); return backShelter(res, year); }
+  const k = personKey(v.name);
+  const other = k !== row.key && localContent(year).shelter.rows.find((r) => r.key !== row.key && (r.key === k || personKey(r.name) === k));
+  saveShelter(year, row.key, other ? { ...v, name: row.name } : v, req.user.id);
+  const now = shelterRow(year, row.key);
+  const details = Object.fromEntries(MONEY_COLS.filter((c) => row.cells[c].value !== now.cells[c].value).map((c) => [colName(c), [row.cells[c].value, now.cells[c].value]]));
+  // كتابة اسم موجود = الاسمان لشخص واحد
+  const clash = other ? mergeShelter(year, row.key, other.key, other.name, req.user.id) : [];
+  audit(req, { action: 'local_content_update', entityType: 'local_content', summary: `تعديل سطر في ورقة دعم الايواء ${year}${other && !clash.length ? ' ودمجه مع اسم آخر' : ''}`, details });
+  if (clash.length) flash(req, 'error', `لم يُدمج الاسمان: في السطرين معاً مبالغ مكتوبة يدوياً (${clash.map(colName).join('، ')}). امسحيها من أحدهما ثم أعيدي الدمج.`);
+  else flash(req, 'success', other ? `تم الحفظ ودمج الاسم مع «${other.name}»` : 'تم حفظ التعديل');
+  backShelter(res, year);
+});
+
+router.post('/admin/local-content/shelter/unmerge', (req, res) => {
+  const year = pickYear(req.body.year);
+  if (unmergeShelter(year, str(req.body.key, 200))) {
+    audit(req, { action: 'local_content_update', entityType: 'local_content', summary: `فصل اسمين مدموجين في ورقة دعم الايواء ${year}` });
+    flash(req, 'success', 'تم فصل الاسمين');
+  }
+  backShelter(res, year);
+});
+
+router.post('/admin/local-content/shelter/clear', (req, res) => {
+  const year = pickYear(req.body.year);
+  const row = shelterRow(year, str(req.body.key, 200));
+  if (!row) flash(req, 'error', 'السطر غير موجود');
+  else {
+    clearShelter(year, row.key, row.lines > 0);
+    audit(req, { action: row.lines ? 'local_content_update' : 'local_content_delete', entityType: 'local_content',
+      summary: `${row.lines ? 'إرجاع مبالغ سطر لما في التقرير المالي' : 'حذف سطر'} في ورقة دعم الايواء ${year} (${fmtAmount(row.total)})` });
+    flash(req, 'success', row.lines ? 'أُرجعت المبالغ كما في التقرير المالي' : 'تم حذف السطر');
+  }
+  backShelter(res, year);
+});
+
 // إرجاع السطر لقيمه التلقائية
 router.post('/admin/local-content/reset', (req, res) => {
   const year = pickYear(req.body.year);
@@ -140,7 +216,7 @@ router.post('/admin/local-content/reset', (req, res) => {
 const AMOUNT_H = 'اجمالي المصاريف بدون ضريبة القيمة المضافة';
 const HEADS = {
   other: ['م.', 'اسم المورد', 'مورد محلي أم أجنبي\n(Local/Foreign)', 'سلعة أم خدمة\n(Goods/Service)', AMOUNT_H, 'التاريخ', 'يومية أم مساعدات', 'ملاحظات', 'مرفقات'],
-  shelter: ['م.', 'اسم الموظف', 'رقم الهوية', 'الجنسية', 'المسمى الوظيفي', 'الراتب الشهري', 'عدد الأشهر', 'الإجمالي', 'ملاحظات'],
+  shelter: ['م', 'اسم الموظف', 'رقم الاقامة', 'الجنسية', 'سعودي / غير سعودي', 'ذكر / أنثى', ...MONTHS_AR, ...EXTRAS.map(([, n]) => n), 'الاجمالي السنوي'],
   custody: ['م.', 'اسم المورد', 'مورد محلي أم أجنبي\n(Local/Foreign)', 'سلعة أم خدمة\n(Goods/Service)', AMOUNT_H, 'التاريخ', 'المدينة', 'ملاحظات'],
   rent: ['م.', 'اسم المستفيد / المؤجر', 'رقم الهوية', 'مورد محلي أم أجنبي\n(Local/Foreign)', 'سلعة أم خدمة\n(Goods/Service)', AMOUNT_H, 'التاريخ', 'المدينة', 'ملاحظات'],
   cash_aid: ['م.', 'اسم الحالة', 'رقم الهوية', 'مورد محلي أم أجنبي\n(Local/Foreign)', 'سلعة أم خدمة\n(Goods/Service)', AMOUNT_H, 'التاريخ', 'ملاحظات'],
@@ -158,8 +234,6 @@ const rowOf = (key, l, i) => {
     case 'cash_aid': case 'volunteer': return [i, l.supplier, l.nationalId || '', l.local, l.kind, m, d, l.notes || ''];
     case 'kind_aid': return [i, l.supplier, l.local, l.kind, m, d, l.notes || ''];
     case 'gov': return [i, l.supplier, m, d, l.notes || ''];
-    // الملف بلا عمود تاريخ: البيان والتاريخ في الملاحظات، وبيانات الموظف الباقية تُعبأ يدوياً
-    case 'shelter': return [i, l.supplier, l.nationalId || '', '', '', '', '', m, [l.extra, l.date, l.notes].filter(Boolean).join(' — ')];
     default: return [];
   }
 };
@@ -170,17 +244,19 @@ router.get('/admin/local-content/excel', (req, res) => {
   const sheets = SHEETS.map((s) => {
     const heads = HEADS[s.key];
     const sh = newSheet(s.name, [2, 6, 34, ...heads.slice(2).map((h) => (h === AMOUNT_H ? 20 : /ملاحظات/.test(h) ? 32 : 16))]);
+    if (s.key === 'shelter') sh.cols.splice(3, Infinity, 16, 12, 12, 10, ...MONTHS_AR.map(() => 12), 16, 12, 12, 12, 16);
     const last = heads.length;
     sh.set(2, 1, { v: s.title.replace('{y}', year), s: S.title }, 26);
     for (let c = 2; c <= last; c++) sh.set(2, c, { s: S.title });
     sh.merges.push(`B2:${String.fromCharCode(65 + last)}2`);
     heads.forEach((h, i) => sh.set(4, 1 + i, { v: h, s: S.head }, 34));
     let r = 5;
+    if (s.key === 'shelter') { shelterSheet(sh, lc.shelter); return sh; }
     bySheetRows(lc, s.key).forEach((l, i) => {
       rowOf(s.key, l, i + 1).forEach((v, c) => sh.set(r, 1 + c, typeof v === 'object' && v !== null ? v : { v, s: c === 1 ? S.name : S.cell }, 20));
       r++;
     });
-    const amtCol = heads.indexOf(heads.find((h) => h === AMOUNT_H || h === 'القيمة' || h === 'الإجمالي'));
+    const amtCol = heads.indexOf(heads.find((h) => h === AMOUNT_H || h === 'القيمة'));
     if (amtCol >= 0 && r > 5) {
       const L = String.fromCharCode(66 + amtCol);
       sh.set(r, 1 + amtCol - 1, { v: 'الإجمالي', s: S.total }, 22);
@@ -192,4 +268,19 @@ router.get('/admin/local-content/excel', (req, res) => {
   res.set({ 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': contentDisposition('attachment', `بيانات المحتوى المحلي لعام ${year}م.xlsx`) });
   res.send(buildXlsx(sheets));
 });
+/** سطر لكل موظف/ة: الشهر بلا مبلغ "-"، والإجمالي السنوي معادلة، وآخره سطر إجمالي */
+function shelterSheet(sh, t) {
+  const L = (c) => String.fromCharCode(65 + c); // رقم العمود من 0
+  const M0 = 7; const TOT = M0 + MONEY_COLS.length;
+  let r = 5;
+  t.rows.forEach((x, i) => {
+    [i + 1, x.name, x.nationalId, x.nationality, x.saudi, x.gender].forEach((v, c) => sh.set(r, 1 + c, { v, s: c === 1 ? S.name : S.cell }, 20));
+    MONEY_COLS.forEach((k, c) => sh.set(r, M0 + c, x.cells[k].value ? { v: x.cells[k].value, s: S.money } : { v: c < 12 ? '-' : '', s: S.cell }));
+    sh.set(r, TOT, { f: `SUM(${L(M0)}${r}:${L(TOT - 1)}${r})`, v: x.total, s: S.money });
+    r++;
+  });
+  if (r === 5) return;
+  sh.set(r, 2, { v: 'الإجمالي', s: S.total }, 22);
+  [...MONEY_COLS.map((k) => t.totals[k]), t.total].forEach((v, c) => sh.set(r, M0 + c, { f: `SUM(${L(M0 + c)}5:${L(M0 + c)}${r - 1})`, v, s: S.moneyT }));
+}
 const bySheetRows = (lc, key) => lc.bySheet[key] || [];
